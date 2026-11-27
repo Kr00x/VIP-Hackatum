@@ -1,0 +1,147 @@
+{
+  "id": "tia-teacher-anxious",
+  "title": "Twenty Minutes in the Classroom",
+  "specialty": "neurology",
+  "setting": "desk",
+  "scenarioCard": "You're seeing Margaret Hughes, a 58-year-old primary-school teacher, at a desk in the neurology outpatient clinic. She had a brief episode at school five days ago and feels back to normal today. Take a focused history, examine her, and explain the next steps.",
+  "studentTask": "Clarify the timing and nature of the episode, check for residual deficits, and explain the likely diagnosis and the need for urgent evaluation and prevention.",
+  "patient": {
+    "name": "Margaret Hughes",
+    "age": 58,
+    "sex": "F",
+    "occupation": "Primary-school teacher",
+    "personality": "Anxious and chatty. She over-explains small details and asks questions while trying to make sense of what happened.",
+    "speechStyle": "Quick conversational sentences with little asides and worried follow-up questions.",
+    "avatar": { "url": "/avatars/julia.glb", "body": "F" },
+    "voice": "marin",
+    "baselineMood": "fear"
+  },
+  "diagnosis": "Transient ischaemic attack (TIA)",
+  "openingLine": "I feel perfectly fine today, which is the odd thing. Do you want me to start with what happened in class?",
+  "facts": [
+    {
+      "id": "episode_onset",
+      "category": "complaint",
+      "text": "Symptoms began abruptly while teaching five days ago.",
+      "layPhrase": "It was five days ago, in the middle of a lesson. I was up at the board and it just happened, all at once.",
+      "disclose": { "type": "on_ask" },
+      "critical": true
+    },
+    {
+      "id": "right_hand_weakness",
+      "category": "complaint",
+      "text": "Sudden right hand weakness made her drop the whiteboard marker.",
+      "layPhrase": "The pen dropped straight out of my right hand. I picked it up with my left, and I remember thinking, well, that's never happened before.",
+      "disclose": { "type": "on_ask" },
+      "critical": true
+    },
+    {
+      "id": "word_finding",
+      "category": "complaint",
+      "text": "Had trouble finding words during the episode but could understand what others were saying.",
+      "layPhrase": "One of the children asked me something and I knew exactly what she meant. I went to answer and couldn't get the word out. It was an easy word, too.",
+      "disclose": { "type": "on_ask" },
+      "critical": true
+    },
+    {
+      "id": "full_resolution",
+      "category": "complaint",
+      "text": "Both symptoms resolved completely within about 20 minutes and have not recurred.",
+      "layPhrase": "By the time my colleague came back to check on me, I was talking normally and could hold the pen again. About twenty minutes altogether. It hasn't happened since.",
+      "disclose": { "type": "on_ask" },
+      "critical": true
+    },
+    {
+      "id": "no_headache",
+      "category": "history",
+      "text": "No headache during or immediately after the episode.",
+      "layPhrase": "No, my head didn't hurt. I kept waiting for a headache, actually, but there wasn't one.",
+      "disclose": { "type": "on_ask" }
+    },
+    {
+      "id": "hypertension",
+      "category": "history",
+      "text": "Has a history of hypertension.",
+      "layPhrase": "My GP says my blood pressure's high. It's been a few years now, I think.",
+      "disclose": { "type": "on_ask" }
+    },
+    {
+      "id": "irregular_bp_medication",
+      "category": "medication",
+      "text": "Takes her prescribed blood pressure medication irregularly, often missing doses when rushing to school.",
+      "layPhrase": "I'm supposed to take it every morning. I do when I remember, but on school days I'm halfway out the door before I think of it. Could that have mattered?",
+      "disclose": { "type": "trust", "min": 55 },
+      "critical": true
+    },
+    {
+      "id": "school_stress",
+      "category": "social",
+      "text": "Reports high stress at school recently while covering for an absent colleague.",
+      "layPhrase": "I've been covering another class and trying to keep up with my own marking. I thought maybe it was just the stress. Can stress do that?",
+      "disclose": { "type": "on_ask" }
+    },
+    {
+      "id": "mother_dementia",
+      "category": "concern",
+      "text": "Her mother had dementia. Margaret worries that trouble finding words means she is developing dementia too.",
+      "layPhrase": "Mum had dementia. She used to get stuck on words, and when that happened to me I thought, oh God, am I losing my mind too?",
+      "disclose": { "type": "trust", "min": 50 },
+      "critical": true
+    },
+    {
+      "id": "palpitations",
+      "category": "history",
+      "text": "Occasionally feels her heart flutter for a few seconds, without a clear link to the classroom episode.",
+      "layPhrase": "Every so often my heart does this little flutter and then settles down. I don't remember it happening in class that day.",
+      "disclose": { "type": "on_ask" },
+      "critical": true
+    }
+  ],
+  "cues": [
+    {
+      "id": "hesitates_about_tablets",
+      "factId": "irregular_bp_medication",
+      "triggerTopic": "How often she takes her blood pressure tablets",
+      "cue": "hesitates",
+      "correctReading": "She may be embarrassed about missing doses. Ask what makes it hard to take the tablets regularly."
+    },
+    {
+      "id": "fidgets_about_memory",
+      "factId": "mother_dementia",
+      "triggerTopic": "What she thinks the trouble finding words might mean",
+      "cue": "fidgets",
+      "correctReading": "She may be worried about a specific explanation. Ask what came to mind when she couldn't find the words."
+    }
+  ],
+  "exam": [
+    { "test": "smile", "finding": "Smile is symmetric.", "deficit": "none" },
+    { "test": "raise_arms", "finding": "Holds both arms up without pronation or drift.", "deficit": "none" },
+    { "test": "follow_finger", "finding": "Both eyes track the finger fully in all directions.", "deficit": "none" },
+    { "test": "squeeze_hands", "finding": "Grip is full and symmetric.", "deficit": "none" },
+    { "test": "walk", "finding": "Walks steadily with a normal stride and turns without difficulty.", "deficit": "none" }
+  ],
+  "symptoms": [],
+  "badNews": {
+    "severe": false,
+    "news": "The episode was most likely a TIA. Even though you feel back to normal, we need to investigate urgently and start measures to reduce your risk of a stroke.",
+    "reaction": "shock",
+    "question": "Margaret asks, 'But if I feel fine now, why do we need to do all this today?' What should you address first?",
+    "options": [
+      "Explain why the episode still matters and what the urgent tests are for.",
+      "Wait for symptoms to return before discussing the next steps.",
+      "Focus the conversation on reducing stress at school."
+    ],
+    "correctIndex": 0,
+    "explanation": "The symptoms going away is reassuring about how she feels today. Explain that the episode still signals a risk of stroke and check what she understands about the plan."
+  },
+  "record": {
+    "summary": "Neurology outpatient assessment after a transient episode at school five days ago. No ongoing symptoms reported.",
+    "history": ["Hypertension."],
+    "medications": ["Daily antihypertensive prescribed."],
+    "allergies": ["No known medication allergies."],
+    "relatives": [],
+    "notes": ["Attended the appointment alone."]
+  },
+  "outcome": {},
+  "trust": { "start": 45 }
+}

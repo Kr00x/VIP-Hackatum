@@ -1,0 +1,330 @@
+import { Euler, Object3D, Quaternion, Vector3 } from 'three';
+import type { BodyAction, CaseFile, CueType, Deficit, ExamTest, Mood, Setting } from '../../../shared/types';
+import { bedBackAngle, bedReclineZ, bedTop, chairTop, doorPosition, visitorChair } from './room';
+
+type Posture = 'bed' | 'upright' | 'chair' | 'standing';
+type Side = 'Left' | 'Right';
+const sides: Side[] = ['Left', 'Right'];
+const origin = new Vector3();
+const standingAtBedside = new Vector3(0.78, 0, 0.10);
+const ease = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+const envelope = (age: number, duration: number) => Math.min(ease(age / 450), ease((duration - age) / 450));
+
+export function createPatient(head: any, c: CaseFile, setting: Setting) {
+  const armature: Object3D = head.armature;
+  const hips = armature.getObjectByName('Hips');
+  const bones = new Map<string, Object3D>();
+  armature.traverse(bone => bones.set(bone.name, bone));
+  const baseline = setting === 'bed' ? 'bed' : 'chair';
+  const symptoms = new Set(c.symptoms);
+  const findings = new Map(c.exam.map(finding => [finding.test, finding.deficit]));
+  const point = new Vector3();
+  const direction = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  const parentRotation = new Quaternion();
+  const correction = new Quaternion();
+  const identity = new Quaternion();
+  const euler = new Euler();
+  let posture: Posture = baseline;
+  let seatWeight = 0;
+  let seatY = setting === 'bed' ? bedTop + 0.10 : chairTop + 0.10;
+  let seatZ = 0;
+  let elapsed = 0;
+  let mood = c.patient.baselineMood;
+  let cue: { type: CueType; start: number; duration: number } | undefined;
+  let exam: { test: ExamTest; start: number; deficit: Deficit } | undefined;
+  let speaking = false;
+  let walk: { route: Vector3[]; finish: 'leave' | 'chair' | 'exam'; start: number; limp: boolean } | undefined;
+  let leftRoom = false;
+  const applied = new Set<string>();
+
+  // TalkingHead's sitting template is a floor pose. Build chair and bed poses
+  // from its standing template so its normal morphs, gestures and gaze still run.
+  for (const seated of ['bed', 'upright', 'chair'] as const) {
+    const props = { ...head.poseTemplates.straight.props };
+    const recline = seated === 'bed' ? bedBackAngle : 0;
+    props['Hips.position'] = { x: 0, y: seated === 'chair' ? chairTop + 0.1 : bedTop + 0.10, z: 0 };
+    props['Hips.rotation'] = { x: 0, y: 0, z: 0 };
+    props['Spine.rotation'] = { x: -recline * 0.82, y: 0, z: 0 };
+    props['Spine1.rotation'] = { x: -recline * 0.18, y: 0, z: 0 };
+    props['Spine2.rotation'] = { x: 0, y: 0, z: 0 };
+    props['Neck.rotation'] = { x: recline * 0.45, y: 0, z: 0 };
+    props['Head.rotation'] = { x: recline * 0.33, y: 0, z: 0 };
+    for (const side of sides) {
+      props[side + 'UpLeg.rotation'] = { x: seated === 'chair' ? -1.45 : -1.55, y: 0, z: Math.PI };
+      props[side + 'Leg.rotation'] = { x: seated === 'chair' ? -1.48 : -0.04, y: 0, z: 0 };
+      props[side + 'Foot.rotation'] = { x: seated === 'chair' ? 1.15 : 0.62, y: 0, z: 0 };
+    }
+    head.poseTemplates['vip-' + seated] = { sitting: true, props };
+  }
+
+  function pose(next: Posture) {
+    posture = next;
+    const key = next === 'standing' ? 'straight' : 'vip-' + next;
+    void head.playPose(key, null, Infinity).catch((error: unknown) => {
+      console.warn('[scene] Patient pose failed', error);
+      if (posture !== next || leftRoom) return;
+      posture = 'standing';
+      if (setting === 'bed' && !walk) armature.position.copy(standingAtBedside);
+      void head.playPose('straight', null, Infinity).catch((fallbackError: unknown) => {
+        console.warn('[scene] Standing pose failed', fallbackError);
+      });
+    });
+  }
+
+  function setMood(next: Mood) {
+    mood = next;
+    head.setMood(next);
+  }
+
+  function gesture(name: string, seconds = 1.5, mirror = false) {
+    head.playGesture(name, seconds, mirror, 350);
+  }
+
+  function showCue(type: CueType) {
+    cue = { type, start: elapsed, duration: type === 'tears_up' ? 2800 : 2000 };
+    head.setMood(type === 'hesitates' || type === 'sighs' || type === 'tears_up' ? 'sad' : mood);
+    if (type === 'rubs_arm' || type === 'fidgets') head.stopGesture(250);
+  }
+
+  function gazeOverride(): { x: number; y: number } | undefined {
+    if (exam?.test === 'follow_finger') {
+      const age = elapsed - exam.start;
+      const x = Math.sin(age / 480) * 0.85;
+      return { x: exam.deficit === 'gaze_palsy' || symptoms.has('gaze_palsy') ? Math.max(-0.12, x) : x, y: -0.12 };
+    }
+    switch (cue?.type) {
+      case 'looks_away': return { x: 0.95, y: 0.30 };
+      case 'hesitates':
+      case 'sighs':
+      case 'quiet_voice': return { x: -0.22, y: 0.95 };
+      case 'tears_up': return { x: 0.40, y: 0.55 };
+    }
+  }
+
+  function move(finish: 'leave' | 'chair' | 'exam', limp: boolean) {
+    const route = [armature.position.clone()];
+    if (armature.position.x < 0.60) route.push(standingAtBedside);
+    if (finish === 'leave') {
+      route.push(new Vector3(0.83, 0, -1.59), new Vector3(-0.92, 0, -1.72), doorPosition);
+    } else if (finish === 'chair') {
+      route.push(visitorChair);
+    } else {
+      route.push(new Vector3(1.37, 0, -0.57), new Vector3(0.73, 0, -0.47), origin);
+    }
+    walk = { route, finish, start: elapsed, limp };
+    head.stopGesture(250);
+    pose('standing');
+  }
+
+  function performExam(test: ExamTest) {
+    const deficit = findings.get(test) ?? 'none';
+    exam = { test, start: elapsed, deficit };
+    if (test === 'walk') move('exam', deficit === 'limp' || symptoms.has('limp'));
+  }
+
+  function bodyAction(action: BodyAction) {
+    if (action === 'wave_off') {
+      gesture('handup', 1.4, true);
+      return;
+    }
+    exam = undefined;
+    walk = undefined;
+    if (action === 'leave_room' || action === 'limp_to_chair') {
+      move(action === 'leave_room' ? 'leave' : 'chair', action === 'limp_to_chair' || symptoms.has('limp'));
+    } else if (action === 'stand_up') {
+      if (posture === 'bed' || posture === 'upright') armature.position.copy(standingAtBedside);
+      pose('standing');
+    } else if (action === 'sit_up' || action === 'lie_back') {
+      armature.position.copy(origin);
+      armature.rotation.y = 0;
+      pose(setting === 'desk' ? 'chair' : action === 'sit_up' ? 'upright' : 'bed');
+    }
+  }
+
+  function turnToward(yaw: number, dt: number) {
+    const delta = yaw - armature.rotation.y;
+    armature.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.min(1, dt / 130);
+  }
+
+  function advanceWalking(dt: number) {
+    if (!walk) return;
+    const seconds = Math.max(0, (elapsed - walk.start - 700) / 1000);
+    // Unequal steps cover less distance during the affected half of each stride.
+    let distance = seconds * (walk.limp ? 0.72 : 0.91);
+    if (walk.limp) distance -= Math.sin(seconds * 2 * Math.PI * 1.15) * 0.055;
+    for (let i = 1; i < walk.route.length; i++) {
+      const from = walk.route[i - 1];
+      const to = walk.route[i];
+      const length = from.distanceTo(to);
+      if (distance >= length) {
+        distance -= length;
+        continue;
+      }
+      armature.position.lerpVectors(from, to, distance / length);
+      turnToward(Math.atan2(to.x - from.x, to.z - from.z), dt);
+      const phase = seconds * 2 * Math.PI * (walk.limp ? 1.15 : 1.0);
+      const stride = Math.min(1, seconds * 5);
+      for (const side of sides) {
+        const step = Math.sin(phase + (side === 'Left' ? 0 : Math.PI));
+        const amplitude = walk.limp && side === 'Left' ? 0.20 : 0.40;
+        rotate(side + 'UpLeg', -step * amplitude * stride, 0, 0, true);
+        rotate(side + 'Leg', -Math.max(0, -step) * amplitude * 1.25 * stride, 0, 0);
+        rotate(side + 'Arm', 0, -step * 0.16 * stride, 0, true);
+      }
+      armature.position.y = Math.abs(Math.sin(phase)) * (walk.limp ? 0.045 : 0.024) * stride;
+      return;
+    }
+    const { finish, route } = walk;
+    walk = undefined;
+    armature.position.copy(route[route.length - 1]);
+    armature.rotation.y = 0;
+    if (finish === 'leave') {
+      leftRoom = true;
+      armature.visible = false;
+    } else {
+      pose(finish === 'chair' ? 'chair' : baseline);
+    }
+  }
+
+  function rotate(name: string, x: number, y: number, z: number, parentSpace = false) {
+    const bone = bones.get(name);
+    if (!bone) return;
+    correction.setFromEuler(euler.set(x, y, z));
+    if (parentSpace) bone.quaternion.premultiply(correction);
+    else bone.quaternion.multiply(correction);
+  }
+
+  function aim(name: string, x: number, y: number, z: number, amount: number) {
+    const bone = bones.get(name);
+    if (!bone?.parent || amount <= 0) return;
+    bone.parent.getWorldQuaternion(parentRotation).invert();
+    direction.set(x, y, z).normalize().applyQuaternion(armature.quaternion).applyQuaternion(parentRotation);
+    point.copy(up).applyQuaternion(bone.quaternion);
+    correction.setFromUnitVectors(point, direction);
+    correction.slerp(identity, 1 - amount);
+    bone.quaternion.premultiply(correction);
+  }
+
+  function blend(key: string, value: number) {
+    const target = head.mtAvatar[key];
+    if (!target) return;
+    target.realtime = value;
+    target.needsUpdate = true;
+    applied.add(key);
+  }
+
+  function update(dt: number, lipSyncActive: boolean) {
+    if (leftRoom) return;
+    elapsed += dt;
+    advanceWalking(dt);
+
+    // TalkingHead balances the hips over the feet. Seated poses instead keep
+    // the hips on the mattress or chair while the skeleton continues to animate.
+    const seated = posture !== 'standing';
+    seatWeight += ((seated ? 1 : 0) - seatWeight) * Math.min(1, dt / 105);
+    if (seated) {
+      seatY = posture === 'chair' ? chairTop + 0.105 : bedTop + 0.09;
+      seatZ = posture === 'bed' ? bedReclineZ + 0.055 : 0;
+    }
+    if (hips && seatWeight > 0.001) {
+      hips.position.x *= 1 - seatWeight;
+      hips.position.y += (seatY - hips.position.y) * seatWeight;
+      hips.position.z += (seatZ - hips.position.z) * seatWeight;
+    }
+
+    for (const key of applied) {
+      head.mtAvatar[key].realtime = null;
+      head.mtAvatar[key].needsUpdate = true;
+    }
+    applied.clear();
+
+    const cueAge = cue ? elapsed - cue.start : 0;
+    if (cue && cueAge >= cue.duration) {
+      cue = undefined;
+      head.setMood(mood);
+    }
+    const age = exam ? elapsed - exam.start : 0;
+    const duration = exam?.test === 'raise_arms' ? 4800 : 2900;
+    if (age >= duration) exam = undefined;
+    const amount = exam ? envelope(age, duration) : 0;
+    const smiling = exam?.test === 'smile' || exam?.test === 'show_teeth';
+    for (const side of sides) {
+      const droop = (side === 'Left' ? 'left_facial_droop' : 'right_facial_droop') satisfies Deficit;
+      const weak = symptoms.has(droop) || (smiling && exam?.deficit === droop);
+      if (weak) {
+        blend('mouthFrown' + side, 0.34 + (smiling ? 0.41 * amount : 0));
+        blend('mouthSmile' + side, smiling ? 0.10 * amount : 0);
+      } else if (smiling) {
+        blend('mouthSmile' + side, 0.78 * amount);
+        if (exam?.test === 'show_teeth') {
+          blend('mouthUpperUp' + side, 0.45 * amount);
+          blend('mouthLowerDown' + side, 0.40 * amount);
+        }
+      }
+      if (exam?.test === 'raise_arms') {
+        const drift = side === 'Left' ? 'left_arm_drift' : 'right_arm_drift';
+        const weakArm = exam.deficit === drift || symptoms.has(drift);
+        const sign = side === 'Left' ? 1 : -1;
+        const drop = weakArm ? ease((age - 950) / 2300) : 0;
+        aim(side + 'Arm', sign * 0.23, -0.60 * drop, 1, amount);
+        aim(side + 'ForeArm', sign * 0.14, -0.82 * drop, 1, amount);
+        rotate(side + 'Hand', 0, sign * drop * amount * 0.45, 0);
+      } else if (exam?.test === 'squeeze_hands') {
+        aim(side + 'Arm', 0, -0.60, 1, amount);
+        aim(side + 'ForeArm', 0, 0.15, 1, amount);
+        blend('handFist' + side, amount * (0.70 + Math.sin(age / 140) * 0.30));
+      }
+      if ((symptoms.has('tremor') || exam?.deficit === 'tremor') && side === 'Right' && !walk) {
+        rotate('RightHand', Math.sin(elapsed * 0.032) * 0.10, 0, Math.sin(elapsed * 0.035) * 0.07);
+      }
+    }
+
+    if (cue && !exam && !walk) {
+      const weight = envelope(cueAge, cue.duration);
+      if (cue.type === 'rubs_arm') {
+        aim('RightArm', 0.42, -0.72, 0.5, weight);
+        aim('RightForeArm', 0.92, 0.18 + Math.sin(cueAge / 125) * 0.24, 0.12, weight);
+      } else if (cue.type === 'fidgets') {
+        aim('RightArm', 0.16, -0.8, 0.3, weight);
+        aim('RightForeArm', 0.37, -0.1, 0.7, weight);
+        rotate('RightHand', Math.sin(cueAge / 55) * weight * 0.26, 0, 0);
+      } else if (cue.type === 'hesitates' || cue.type === 'sighs' || cue.type === 'quiet_voice') {
+        rotate('Head', weight * 0.22, 0, 0);
+      }
+    }
+
+    if (speaking && !lipSyncActive) {
+      const pulse = Math.max(0, Math.sin(elapsed * 0.023) + 0.35 * Math.sin(elapsed * 0.043));
+      blend('jawOpen', pulse * (cue?.type === 'quiet_voice' ? 0.10 : 0.24));
+    } else if (!speaking && (cue?.type === 'sighs' || exam?.test === 'show_teeth')) {
+      blend('jawOpen', exam?.test === 'show_teeth' ? 0.17 * amount : 0.22 * envelope(cueAge, 2000));
+    }
+  }
+
+  pose(baseline);
+
+  return {
+    update, setMood, showCue, performExam, bodyAction, gazeOverride,
+    get departed() { return leftRoom; },
+    get moving() { return !!walk; },
+    get standing() { return posture === 'standing'; },
+    setSpeaking(on: boolean, lipSyncActive: boolean) {
+      if (speaking === on) return;
+      speaking = on;
+      head.isSpeaking = on;
+      if (on && !exam && !walk && !cue && !lipSyncActive) gesture('side', 1.35);
+    },
+    clear() {
+      head.stopGesture(0);
+      head.isSpeaking = false;
+      for (const key of applied) {
+        head.mtAvatar[key].realtime = null;
+        head.mtAvatar[key].needsUpdate = true;
+      }
+    },
+  };
+}

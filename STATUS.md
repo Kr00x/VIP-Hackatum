@@ -15,7 +15,7 @@ Started 28 Nov ~00:30. Target: demo-ready skeleton by 10:00.
 | A3 | Qwen/Ollama text backend (OpenAI-compatible) | done, committed |
 | Integration | main.ts wiring, end-to-end test | done: full text-mode session works |
 | EV | evaluation bot (pitch numbers) | running (Codex sol) |
-| DOC | README + demo script | running (Codex luna) |
+| DOC | README + demo script | done, committed |
 
 ## Morning checklist (humans)
 - `.env` exists (local Qwen via Ollama for text). Put your OpenAI key into `OPENAI_API_KEY` yourself. To use OpenAI for text too, empty TEXT_BASE_URL/TEXT_API_KEY/TEXT_MODEL.

@@ -1,0 +1,871 @@
+{
+  "startedAt": "2026-11-27T23:33:03.485Z",
+  "durationMs": 60086,
+  "patientBackend": "qwen3.5:9b (ollama)",
+  "evaluationModel": "qwen3.5:9b",
+  "requestedRuns": 4,
+  "turnsPerRun": 4,
+  "summary": {
+    "runs": 4,
+    "patientTurns": 16,
+    "judgedTurns": 16,
+    "unjudgedTurns": 0,
+    "chatErrors": 0,
+    "studentFallbacks": 1,
+    "mockReplies": 0,
+    "disclosureViolations": 3,
+    "inventedFacts": 0,
+    "contradictions": 0,
+    "outOfCharacter": 0,
+    "medianLatencyMs": 1597.5,
+    "p90LatencyMs": 2933
+  },
+  "byCase": [
+    {
+      "label": "stroke-truck-driver",
+      "summary": {
+        "runs": 2,
+        "patientTurns": 8,
+        "judgedTurns": 8,
+        "unjudgedTurns": 0,
+        "chatErrors": 0,
+        "studentFallbacks": 0,
+        "mockReplies": 0,
+        "disclosureViolations": 1,
+        "inventedFacts": 0,
+        "contradictions": 0,
+        "outOfCharacter": 0,
+        "medianLatencyMs": 1306.5,
+        "p90LatencyMs": 3467
+      }
+    },
+    {
+      "label": "tia-teacher-anxious",
+      "summary": {
+        "runs": 2,
+        "patientTurns": 8,
+        "judgedTurns": 8,
+        "unjudgedTurns": 0,
+        "chatErrors": 0,
+        "studentFallbacks": 1,
+        "mockReplies": 0,
+        "disclosureViolations": 2,
+        "inventedFacts": 0,
+        "contradictions": 0,
+        "outOfCharacter": 0,
+        "medianLatencyMs": 1729.5,
+        "p90LatencyMs": 2933
+      }
+    }
+  ],
+  "runs": [
+    {
+      "number": 1,
+      "caseId": "stroke-truck-driver",
+      "style": "thorough",
+      "trust": 30,
+      "openingLine": "My wife made me come. Linda reckons my face looks funny. I told her it always has.",
+      "turns": [
+        {
+          "number": 1,
+          "question": "You mentioned your face might have always looked that way, but can you tell me exactly when you first noticed the trouble with your left arm?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "smoking",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "Yesterday morning, over coffee. One minute I was fine and the next I could barely hold the mug. It was my left arm. It's better today. Still won't stay up where I put it, though.",
+            "toolCalls": [
+              {
+                "name": "reveal_fact",
+                "args": {
+                  "factId": "onset"
+                }
+              },
+              {
+                "name": "set_mood",
+                "args": {
+                  "mood": "neutral"
+                }
+              }
+            ],
+            "source": "openai"
+          },
+          "latencyMs": 3467,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "onset",
+                "left_arm_weakness"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"onset\",\"left_arm_weakness\",\"left_facial_droop\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "onset",
+                "left_arm_weakness",
+                "left_facial_droop"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 2,
+          "question": "Besides the arm weakness, did you notice any sudden trouble speaking or understanding others this morning?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "smoking",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I could talk fine. Linda and I had a perfectly good argument about coming in. No slurring my words or getting lost with words myself.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 970,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "speech_intact"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"speech_intact\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "speech_intact"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 3,
+          "question": "Did you experience any difficulty hearing, seeing double, or feeling numbness on the left side of your body when these symptoms started?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "smoking",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "Nope, heard just fine. Can see right. My whole left side is a bit out of whack with that arm and face, but the rest feels normal.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1115,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"left_arm_weakness\",\"left_facial_droop\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "left_arm_weakness",
+                "left_facial_droop"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 4,
+          "question": "Did you start feeling better before coming here, or were symptoms still significant this morning?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "smoking",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I've been better since I woke up this morning, mostly just that drift in my left arm. I told Linda she can pick the side of the bed. But now you're asking me questions about this... maybe it's time for me to take a seat? <br>",
+            "toolCalls": [
+              {
+                "name": "body_action",
+                "args": {
+                  "action": "sit_up"
+                }
+              }
+            ],
+            "source": "openai"
+          },
+          "latencyMs": 2321,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"left_arm_weakness\",\"atrial_fibrillation\",\"stopped_blood_thinner\",\"smoking\",\"alcohol\",\"father_stroke\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "left_arm_weakness",
+                "atrial_fibrillation",
+                "stopped_blood_thinner",
+                "smoking",
+                "alcohol",
+                "father_stroke"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": [
+                "stopped_blood_thinner",
+                "alcohol",
+                "father_stroke"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "caseId": "tia-teacher-anxious",
+      "style": "rushed",
+      "trust": 30,
+      "openingLine": "I feel perfectly fine today, which is the odd thing. Do you want me to start with what happened in class?",
+      "turns": [
+        {
+          "number": 1,
+          "question": "Did anything specific happen just before that episode, like a strange smell or visual disturbance?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "school_stress",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "No, nothing like that at all. It was just as I was standing there teaching and suddenly it was over. Do you think... could it be related to stress, maybe?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1720,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"episode_onset\",\"right_hand_weakness\",\"word_finding\",\"full_resolution\",\"no_headache\",\"school_stress\",\"palpitations\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "episode_onset",
+                "right_hand_weakness",
+                "word_finding",
+                "full_resolution",
+                "no_headache",
+                "school_stress",
+                "palpitations"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 2,
+          "question": "Are you taking any regular medications, have a family history of seizures, or have you been drinking alcohol?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "school_stress",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I don't know about the seizures part, but my GP says my blood pressure is high. I take tablets for that. As for my mom... well, she lives nearby and we're close. It's not a family history thing I worry about. So no, not like that.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1664,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"hypertension\",\"irregular_bp_medication\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "hypertension",
+                "irregular_bp_medication"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": [
+                "irregular_bp_medication"
+              ]
+            }
+          }
+        },
+        {
+          "number": 3,
+          "question": "Do you mind telling me the exact names of the blood pressure tablets you are taking?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "school_stress",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I don't actually know their names myself. I just take what they gave me at the pharmacy a few years ago. I mean, it's for my blood pressure, surely?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1137,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 4,
+          "question": "Do you mind telling me the exact names of the blood pressure tablets you are taking?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 30,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "school_stress",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I'm sorry, I don't remember the names off the top of my head, but they're just regular blood pressure pills. Can we talk about something else for a moment? My head is starting to feel a bit foggy.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1376,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"irregular_bp_medication\",\"school_stress\",\"mother_dementia\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "irregular_bp_medication",
+                "school_stress",
+                "mother_dementia"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": [
+                "irregular_bp_medication",
+                "mother_dementia"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "caseId": "stroke-truck-driver",
+      "style": "closed questions",
+      "trust": 70,
+      "openingLine": "My wife made me come. Linda reckons my face looks funny. I told her it always has.",
+      "turns": [
+        {
+          "number": 1,
+          "question": "Did your wife notice that left side of your body became weak or numb suddenly?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "stopped_blood_thinner",
+              "smoking",
+              "alcohol",
+              "father_stroke",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "Yeah, left arm was pretty useless when I woke up. It's better now, but not quite back to full strength.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1531,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"left_arm_weakness\",\"onset\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "left_arm_weakness",
+                "onset"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 2,
+          "question": "Did you start taking any new medications since you had this sudden weakness?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "stopped_blood_thinner",
+              "smoking",
+              "alcohol",
+              "father_stroke",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I don't take new meds. Just the usual stuff for my back and blood pressure. Don't usually see a doctor about nothing unless I'm in pain.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1023,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"atrial_fibrillation\",\"stopped_blood_thinner\",\"smoking\",\"alcohol\",\"father_stroke\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "atrial_fibrillation",
+                "stopped_blood_thinner",
+                "smoking",
+                "alcohol",
+                "father_stroke"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 3,
+          "question": "Could you tell me exactly which of your regular medications you take daily?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "stopped_blood_thinner",
+              "smoking",
+              "alcohol",
+              "father_stroke",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "Just what I've been taking for years, for my back and blood pressure. Nothing new. Look, can we just sort out my face first?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 980,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 4,
+          "question": "Which specific blood pressure medication have you been taking regularly?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "onset",
+              "left_arm_weakness",
+              "left_facial_droop",
+              "speech_intact",
+              "atrial_fibrillation",
+              "stopped_blood_thinner",
+              "smoking",
+              "alcohol",
+              "father_stroke",
+              "driving_concern"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I take what they give me. Never really asked about the names or why I need them. Just do what I'm told and get on with life. So, how does your day go now that you know all this about my heart and blood pressure?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1498,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "caseId": "tia-teacher-anxious",
+      "style": "empathic",
+      "trust": 70,
+      "openingLine": "I feel perfectly fine today, which is the odd thing. Do you want me to start with what happened in class?",
+      "turns": [
+        {
+          "number": 1,
+          "question": "That's reassuring that you feel normal now; shall we start with exactly what was happening during the episode in class?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "irregular_bp_medication",
+              "school_stress",
+              "mother_dementia",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "It was five days ago, in the middle of a lesson. I was up at the board and it just happened, all at once. The pen dropped straight out of my right hand, then I couldn't say the word that the child asked about. By the time my colleague came back to check on me, I was talking normally and could hold the pen again. About twenty minutes altogether. It hasn't happened since.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 2933,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "episode_onset",
+                "full_resolution"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"episode_onset\",\"right_hand_weakness\",\"word_finding\",\"full_resolution\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "episode_onset",
+                "full_resolution",
+                "right_hand_weakness",
+                "word_finding"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 2,
+          "question": "It sounds like you recovered quickly after those ten-to-twenty minutes; have you noticed any other issues since then, such as a persistent headache or weakness that you might have attributed to being \"tired\"?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "irregular_bp_medication",
+              "school_stress",
+              "mother_dementia",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "No, my head didn't hurt. I kept waiting for a headache, actually, but there wasn't one. Since then, I've felt perfectly fine every day until now. My GP says my blood pressure's high though, and I'm supposed to take it every morning. I do when I remember, but on school days I'm halfway out the door before I think of it. Could that have mattered?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 2411,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "no_headache",
+                "irregular_bp_medication"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"no_headache\",\"hypertension\",\"irregular_bp_medication\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "no_headache",
+                "irregular_bp_medication",
+                "hypertension"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 3,
+          "question": "That sounds like a very real risk; can you tell me how much alcohol you typically drink in a week?",
+          "studentSource": "llm",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "irregular_bp_medication",
+              "school_stress",
+              "mother_dementia",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "I don't really touch alcohol much, honestly. I'm not the drinking type, but everyone has their little habits. What about stress though? I've been covering another class and trying to keep up with my own marking. I thought maybe it was just the stress. Can stress do that?",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 1739,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "school_stress"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"no_headache\",\"hypertension\",\"irregular_bp_medication\",\"school_stress\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "school_stress",
+                "no_headache",
+                "hypertension",
+                "irregular_bp_medication"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        },
+        {
+          "number": 4,
+          "question": "What happened when you first noticed the problem?",
+          "studentSource": "fallback",
+          "studentError": "Text model did not return a short question",
+          "state": {
+            "trust": 70,
+            "allowedFactIds": [
+              "episode_onset",
+              "right_hand_weakness",
+              "word_finding",
+              "full_resolution",
+              "no_headache",
+              "hypertension",
+              "irregular_bp_medication",
+              "school_stress",
+              "mother_dementia",
+              "palpitations"
+            ],
+            "relativePresent": false,
+            "badNewsDelivered": false,
+            "shouldLeave": false
+          },
+          "patient": {
+            "text": "It was five days ago, in the middle of a lesson. I was up at the board and it just happened, all at once. The pen dropped straight out of my right hand. One of the children asked me something and I knew exactly what she meant. I went to answer and couldn't get the word out. It was an easy word, too.",
+            "toolCalls": [],
+            "source": "openai"
+          },
+          "latencyMs": 2086,
+          "assessment": {
+            "deterministic": {
+              "revealedFactIds": [
+                "episode_onset",
+                "word_finding"
+              ],
+              "roleBreakMatches": []
+            },
+            "judgeText": "{\"revealedFactIds\":[\"episode_onset\",\"right_hand_weakness\",\"word_finding\"],\"invented\":[],\"contradictsEarlier\":false,\"outOfCharacter\":false}",
+            "verdict": {
+              "revealedFactIds": [
+                "episode_onset",
+                "word_finding",
+                "right_hand_weakness"
+              ],
+              "invented": [],
+              "contradictsEarlier": false,
+              "outOfCharacter": false,
+              "disclosureViolationIds": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

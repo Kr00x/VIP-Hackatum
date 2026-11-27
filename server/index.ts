@@ -1,0 +1,175 @@
+import 'dotenv/config';
+import { readFile, readdir } from 'node:fs/promises';
+import express from 'express';
+import type { ErrorRequestHandler, Request, Response } from 'express';
+import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionLog } from '../shared/types';
+import { mockChat } from './mock';
+import { createOpenAI } from './openai';
+import { heuristicReport } from './report';
+
+const key = process.env.OPENAI_API_KEY?.trim();
+const health: Health = {
+  openai: Boolean(key),
+  realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1-mini',
+  textModel: process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5-mini',
+};
+const openai = key ? createOpenAI({
+  key, realtimeModel: health.realtimeModel, textModel: health.textModel,
+  transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL?.trim() || 'gpt-4o-mini-transcribe',
+}) : undefined;
+const casesDir = new URL('../cases/', import.meta.url);
+
+async function loadCases(): Promise<CaseFile[]> {
+  const entries = await readdir(casesDir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') console.error('[cases] Could not list cases:', error.message);
+    return [];
+  });
+  const cases = await Promise.all(entries.filter(entry => entry.isFile() && entry.name.endsWith('.json'))
+    .sort((a, b) => a.name.localeCompare(b.name)).map(async entry => {
+      try {
+        const data = JSON.parse(await readFile(new URL(encodeURIComponent(entry.name), casesDir), 'utf8'));
+        if (!isCaseFile(data)) throw new Error('Invalid case data');
+        return data;
+      } catch (error) {
+        console.error(`[cases] Skipping ${entry.name}:`, error instanceof Error ? error.message : error);
+        return undefined;
+      }
+    }));
+  return cases.filter((item): item is CaseFile => item !== undefined);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isCaseFile(value: unknown): value is CaseFile {
+  if (!isRecord(value) || !isRecord(value.patient)) return false;
+  const { patient, facts, cues, exam, badNews } = value;
+  return typeof value.id === 'string' && typeof value.title === 'string' &&
+    (value.setting === 'bed' || value.setting === 'desk') &&
+    typeof value.diagnosis === 'string' && typeof value.openingLine === 'string' &&
+    typeof patient.name === 'string' && typeof patient.age === 'number' && typeof patient.voice === 'string' &&
+    typeof patient.personality === 'string' && typeof patient.speechStyle === 'string' &&
+    Array.isArray(facts) && facts.every(fact => isRecord(fact) && typeof fact.id === 'string' &&
+      typeof fact.text === 'string' && typeof fact.layPhrase === 'string') &&
+    Array.isArray(cues) && cues.every(cue => isRecord(cue) && typeof cue.id === 'string' &&
+      typeof cue.factId === 'string' && typeof cue.triggerTopic === 'string' && typeof cue.cue === 'string') &&
+    Array.isArray(exam) && exam.every(item => isRecord(item) && typeof item.finding === 'string' &&
+      ['smile', 'raise_arms', 'follow_finger', 'squeeze_hands', 'show_teeth', 'walk'].includes(String(item.test))) &&
+    (badNews === undefined || (isRecord(badNews) && typeof badNews.news === 'string' &&
+      ['shock', 'denial', 'anger', 'silence'].includes(String(badNews.reaction)) &&
+      typeof badNews.question === 'string' && typeof badNews.explanation === 'string' &&
+      typeof badNews.correctIndex === 'number' && Array.isArray(badNews.options) &&
+      badNews.options.every(option => typeof option === 'string')));
+}
+
+function isState(value: unknown): value is PatientState {
+  return isRecord(value) && typeof value.trust === 'number' &&
+    Array.isArray(value.allowedFactIds) && value.allowedFactIds.every(id => typeof id === 'string') &&
+    typeof value.relativePresent === 'boolean' && typeof value.badNewsDelivered === 'boolean' &&
+    typeof value.shouldLeave === 'boolean' && (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string');
+}
+
+function isChatRequest(value: unknown): value is ChatRequest {
+  return isRecord(value) && typeof value.caseId === 'string' && isState(value.state) &&
+    Array.isArray(value.messages) && value.messages.every(message => isRecord(message) &&
+      (message.role === 'student' || message.role === 'patient') && typeof message.text === 'string');
+}
+
+async function findCase(id: string, res: Response): Promise<CaseFile | undefined> {
+  const c = (await loadCases()).find(item => item.id === id);
+  if (!c) res.status(404).json({ error: 'Case not found.' });
+  return c;
+}
+
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+app.get('/api/health', (_req, res) => res.json(health));
+app.get('/api/cases', async (_req, res) => {
+  const summaries: CaseSummary[] = (await loadCases()).map(({ id, title, setting, patient }) =>
+    ({ id, title, setting, patientName: patient.name, age: patient.age }));
+  res.json(summaries);
+});
+app.get('/api/cases/:id', async (req, res) => {
+  const c = await findCase(req.params.id, res);
+  if (c) res.json(c);
+});
+
+app.post('/api/realtime/session', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!isRecord(body) || typeof body.caseId !== 'string' || !isState(body.state) ||
+    typeof body.sdp !== 'string' || !body.sdp.trim()) {
+    res.status(400).json({ error: 'Expected an SDP offer, caseId, and patient state.' });
+    return;
+  }
+  if (!openai) {
+    res.status(503).json({ error: 'Voice is unavailable. Use text chat.' });
+    return;
+  }
+  const c = await findCase(body.caseId, res);
+  if (!c) return;
+  try {
+    const sdp = await openai.realtime(c, body.state, body.sdp);
+    res.type('text/plain').send(sdp);
+  } catch (error) {
+    console.error('[realtime] Session setup failed:', error);
+    res.status(502).json({ error: 'Voice setup failed. Use text chat.' });
+  }
+});
+
+app.post('/api/chat', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!isChatRequest(body)) {
+    res.status(400).json({ error: 'Expected a caseId, patient state, and chat messages.' });
+    return;
+  }
+  const c = await findCase(body.caseId, res);
+  if (!c) return;
+  if (openai) {
+    try {
+      res.json(await openai.chat(c, body));
+      return;
+    } catch (error) {
+      console.error('[chat] Using the scripted patient:', error);
+    }
+  }
+  res.json(mockChat(c, body));
+});
+
+app.post('/api/report', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!isRecord(body) || typeof body.caseId !== 'string') {
+    res.status(400).json({ error: 'Expected a session log with a caseId.' });
+    return;
+  }
+  const c = await findCase(body.caseId, res);
+  if (!c) return;
+  const log = body as unknown as SessionLog;
+  const report = heuristicReport(c, log);
+  if (openai) {
+    try {
+      res.json(await openai.grade(c, log, report));
+      return;
+    } catch (error) {
+      console.error('[report] Using heuristic grading:', error);
+    }
+  }
+  res.json(report);
+});
+
+const handleError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON.' });
+  } else if (error.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Request body is too large.' });
+  } else {
+    console.error('[server] Request failed:', error);
+    res.status(500).json({ error: 'Request failed.' });
+  }
+};
+app.use(handleError);
+
+const port = Number(process.env.PORT || 8787);
+app.listen(port, () => console.log(`VIP server listening on port ${port} (${openai ? 'OpenAI' : 'mock'} mode)`));

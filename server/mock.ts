@@ -1,0 +1,114 @@
+import type { CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall } from '../shared/types';
+import { keywords, overlap } from './keywords';
+
+const examRequests: Record<ExamTest, RegExp> = {
+  smile: /\bsmil(?:e|ing)\b/i,
+  raise_arms: /\b(?:rais\w*|lift\w*|hold\w*|stretch\w*|extend\w*|put)\b.*\barms?\b/i,
+  follow_finger: /\b(?:follow|track|watch|look at|keep .*eyes on)\b.*\b(?:finger|pen|hand)\b/i,
+  squeeze_hands: /\b(?:squeeze|grip)\b.*\b(?:hands?|fingers?)\b|\btest your grip\b/i,
+  show_teeth: /\b(?:show|bare|see)\b.*\bteeth\b/i,
+  walk: /\b(?:take (?:a few|some|three|two) steps|walk(?! me through\b))\b/i,
+};
+
+const examReplies: Record<ExamTest, string> = {
+  smile: 'Like this?',
+  raise_arms: 'Both arms up like this?',
+  follow_finger: 'Okay, I’ll follow it.',
+  squeeze_hands: 'I’m squeezing as hard as I can.',
+  show_teeth: 'All right, here you go.',
+  walk: 'Okay, I’ll take a few steps.',
+};
+
+const reactions = {
+  shock: { mood: 'fear', text: 'Wait. Can you say that again? I wasn’t expecting that.' },
+  denial: { mood: 'fear', text: 'Are you sure? I keep thinking there must be some other explanation.' },
+  anger: { mood: 'angry', text: 'You can’t just drop that on me. What am I supposed to do now?' },
+  silence: { mood: 'sad', text: '…' },
+} satisfies Record<string, { mood: Mood; text: string }>;
+
+function deflect(c: CaseFile, turn: number): string {
+  const style = `${c.patient.personality} ${c.patient.speechStyle}`;
+  const lines = /dry|humou?r|jok|sarcas|downplay/i.test(style)
+    ? ['That’s a bit personal, doc. Can we stick to what brought me in?', 'You don’t waste time, do you? Can we come back to that?']
+    : /anxious|nervous|chatty|worr|over.explain/i.test(style)
+      ? ['Is that important? Sorry, I just need a minute before we talk about it.', 'I’m getting a little flustered. Can we come back to that?']
+      : /guarded|reserved|quiet|shy|stoic/i.test(style)
+        ? ['I’d rather leave that for now.', 'Can we talk about something else?']
+        : ['I’m not sure I want to get into that just yet.', 'Can we come back to that in a minute?'];
+  return lines[turn % lines.length];
+}
+
+export function mockChat(c: CaseFile, { state, messages }: ChatRequest): ChatResponse {
+  const studentTurns = messages.filter(message => message.role === 'student');
+  const latest = messages.at(-1);
+  const question = latest?.role === 'student' ? latest.text.trim() : '';
+  const toolCalls: PatientToolCall[] = [];
+  const reply = (text: string): ChatResponse => ({ text, toolCalls, source: 'mock' });
+
+  if (state.shouldLeave) {
+    toolCalls.push({ name: 'body_action', args: { action: 'leave_room' } });
+    return reply('I’ve had enough for now. I’m going to go.');
+  }
+  if (!question && !messages.some(message => message.role === 'patient')) return reply(c.openingLine);
+
+  const query = keywords(question);
+  if (c.badNews && !state.badNewsDelivered && !question.endsWith('?')) {
+    const news = keywords(c.badNews.news);
+    const diagnosis = keywords(c.diagnosis);
+    const directDelivery = /\b(?:you (?:likely |probably )?(?:had|have|need|must|can’t|can't|cannot|will need)|you(?:’|')ve had|(?:it|this|the episode) was|we (?:found|believe|think|need)|the (?:diagnosis|results?))\b/i.test(question);
+    const matchesNews = overlap(query, news) >= Math.min(2, Math.max(1, news.size));
+    const matchesDiagnosis = overlap(query, news) > 0 && overlap(query, diagnosis) > 0;
+    if (directDelivery && (matchesNews || matchesDiagnosis)) {
+      const { reaction } = c.badNews;
+      toolCalls.push({ name: 'bad_news_received', args: { reaction } });
+      toolCalls.push({ name: 'set_mood', args: { mood: reactions[reaction].mood } });
+      return reply(reactions[reaction].text);
+    }
+  }
+
+  if (studentTurns.length > 0 && studentTurns.length % 3 === 0) {
+    toolCalls.push({ name: 'think', args: { text: state.trust >= 55
+      ? 'I think they’re listening to me.' : 'I’m still trying to get a feel for them.' } });
+  }
+
+  const exam = c.exam.find(item => examRequests[item.test].test(question) &&
+    /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
+  if (exam) {
+    toolCalls.push({ name: 'perform_exam', args: { test: exam.test } });
+    return reply(`${examReplies[exam.test]} ${exam.finding}`);
+  }
+
+  const isQuestion = /\?|^\s*(?:what|when|where|why|who|how|have|has|do|did|does|are|is|can|could|would|were|was|any|tell|describe|walk me)\b/i.test(question);
+  if (isQuestion) {
+    const category = /\b(?:what brings you|what happened|how can i help|how are you feeling|what (?:seems to be|is) the problem|why (?:are you|did you come) here|your symptoms)\b/i.test(question) ? 'complaint'
+      : /\b(?:family history|run in your family)\b/i.test(question) ? 'family'
+        : /\b(?:medical history|health conditions|medical problems|past illnesses)\b/i.test(question) ? 'history'
+          : /\b(?:any|what|which) (?:daily |regular )?(?:pills|tablets|medications?|medicines?|meds)\b/i.test(question) ? 'medication' : undefined;
+    const ranked = c.facts.map(fact => {
+      const cue = c.cues.find(item => item.factId === fact.id && overlap(query, keywords(item.triggerTopic)) > 0);
+      const score = 3 * overlap(query, keywords(fact.id))
+        + overlap(query, keywords(fact.text)) + overlap(query, keywords(fact.layPhrase))
+        + (cue ? 2 * overlap(query, keywords(cue.triggerTopic)) : 0) + (category === fact.category ? 1 : 0);
+      return { fact, cue, score };
+    }).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
+    const best = ranked.find(item => item.score === ranked[0].score && state.allowedFactIds.includes(item.fact.id)) ?? ranked[0];
+    if (best && state.allowedFactIds.includes(best.fact.id)) {
+      toolCalls.push({ name: 'reveal_fact', args: { factId: best.fact.id } });
+      return reply(best.fact.layPhrase);
+    }
+    if (best) {
+      const cue = best.cue ?? c.cues.find(item => item.factId === best.fact.id);
+      if (cue) toolCalls.push({ name: 'show_cue', args: { cue: cue.cue, factId: cue.factId } });
+      return reply(deflect(c, studentTurns.length));
+    }
+  }
+
+  if (state.nonverbalNote && /\b(?:door|standing over|turned away|looking away|screen)\b/i.test(state.nonverbalNote)) {
+    return reply('Could you come a little closer? I’d be more comfortable talking face to face.');
+  }
+  if (/\b(?:thank you|thanks|i understand|take your time|i’m sorry|i'm sorry)\b/i.test(question)) {
+    return reply('I appreciate you saying that.');
+  }
+  if (messages.every(message => message.role !== 'patient')) return reply(c.openingLine);
+  return reply(isQuestion ? 'I’m not sure. Could you ask me a bit more specifically?' : 'Okay. What would you like to know?');
+}

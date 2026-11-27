@@ -1,0 +1,39 @@
+{
+  "name": "@met4citizen/headaudio",
+  "version": "1.1.0",
+  "description": "An audio node/processor for real-time audio-driven viseme detection and lip-sync in browsers.",
+  "type": "module",
+  "main": "dist/headaudio.min.js",
+  "files": [
+    "README.md",
+    "LICENSE",
+    "modules/",
+    "dist/"
+  ],
+  "scripts": {
+    "build": "webpack --config webpack.config.js",
+    "test": "node --experimental-vm-modules node_modules/.bin/jest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/met4citizen/HeadAudio.git"
+  },
+  "keywords": [
+    "lip-sync",
+    "visemes",
+    "talkinghead",
+    "mfcc"
+  ],
+  "author": "Mika Suominen",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/met4citizen/HeadAudio/issues"
+  },
+  "homepage": "https://github.com/met4citizen/HeadAudio#readme",
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "terser-webpack-plugin": "^5.6.1",
+    "webpack": "^5.112.0",
+    "webpack-cli": "^7.2.3"
+  }
+}

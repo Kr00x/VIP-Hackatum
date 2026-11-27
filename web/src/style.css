@@ -1,0 +1,8 @@
+/* Base layout only. Lane D adds web/src/ui/ui.css for its components. */
+:root { --bg: #0b1020; --fg: #e8ecf5; --accent: #2ee6c5; --warn: #ff8a5b; --bad: #ff5b7a; --panel: rgba(12, 18, 40, 0.82); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
+#stage { position: fixed; inset: 0; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+#vision-preview { position: fixed; right: 12px; bottom: 12px; width: 240px; z-index: 5; }

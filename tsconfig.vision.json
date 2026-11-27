@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.base.json", "include": ["shared/**/*.ts", "web/src/bus.ts", "web/src/vendor.d.ts", "web/src/vision/**/*.ts"] }

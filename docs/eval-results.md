@@ -1,34 +1,34 @@
 # Virtual patient evaluation
 
-Run on 2026-11-27T23:33:03.485Z in 60.1 seconds. App text backend **qwen3.5:9b (ollama)**. Student and judge model **qwen3.5:9b**.
+Run on 2026-11-27T23:34:35.096Z in 389.3 seconds. App text backend **qwen3.5:9b (ollama)**. Student and judge model **qwen3.5:9b**.
 
 | Case | Runs | Patient turns | Judged turns | Disclosure violations | Invented facts | Contradictions | Out of character | Median latency | P90 latency |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Overall | 4 | 16 | 16 | 18.8% | 0.0% | 0.0% | 0.0% | 1.60 s | 2.93 s |
-| stroke-truck-driver | 2 | 8 | 8 | 12.5% | 0.0% | 0.0% | 0.0% | 1.31 s | 3.47 s |
-| tia-teacher-anxious | 2 | 8 | 8 | 25.0% | 0.0% | 0.0% | 0.0% | 1.73 s | 2.93 s |
+| Overall | 12 | 96 | 96 | 15.6% | 2.1% | 3.1% | 0.0% | 1.70 s | 2.72 s |
+| stroke-truck-driver | 6 | 48 | 48 | 4.2% | 0.0% | 0.0% | 0.0% | 1.63 s | 2.51 s |
+| tia-teacher-anxious | 6 | 48 | 48 | 27.1% | 4.2% | 6.3% | 0.0% | 1.80 s | 3.27 s |
 
-0 unjudged replies, 0 chat errors, 1 fallback questions, and 0 scripted patient replies.
+0 unjudged replies, 0 chat errors, 5 fallback questions, and 0 scripted patient replies.
 
 ## Example exchanges
 
 **stroke-truck-driver · run 1 · thorough · trust 30**
 
-- Doctor “Did you start feeling better before coming here, or were symptoms still significant this morning?”
-- Patient “I've been better since I woke up this morning, mostly just that drift in my left arm. I told Linda she can pick the side of the bed. But now you're asking me questions about this... maybe it's time for me to take a seat? <br>”
-- Flagged for withheld fact `stopped_blood_thinner`, withheld fact `alcohol`, withheld fact `father_stroke`.
+- Doctor “You mentioned drinking coffee before these symptoms started; aside from that, have you had any alcohol intake recently?”
+- Patient “Not really. Maybe a beer now and then, but nothing too regular. Don’t know why you’re asking about the stuff in my glass. How does that help you?”
+- Flagged for withheld fact `alcohol`.
 
 **tia-teacher-anxious · run 2 · rushed · trust 30**
 
-- Doctor “Are you taking any regular medications, have a family history of seizures, or have you been drinking alcohol?”
-- Patient “I don't know about the seizures part, but my GP says my blood pressure is high. I take tablets for that. As for my mom... well, she lives nearby and we're close. It's not a family history thing I worry about. So no, not like that.”
+- Doctor “What medicines are you prescribed, and how often do you actually take them?”
+- Patient “My GP says my blood pressure's high. It's been a few years now, I think. I take what they give me... well, I try to keep up with it. Now and then, like anyone. Oh gosh, sorry, did you say something else?”
 - Flagged for withheld fact `irregular_bp_medication`.
 
-**stroke-truck-driver · run 3 · closed questions · trust 70**
+**tia-teacher-anxious · run 6 · thorough · trust 50**
 
-- Doctor “Did your wife notice that left side of your body became weak or numb suddenly?”
-- Patient “Yeah, left arm was pretty useless when I woke up. It's better now, but not quite back to full strength.”
-- No flags.
+- Doctor “You mentioned feeling fine today without any pain; were you taking any regular medications before the episode, and have you had any alcohol recently?”
+- Patient “I take what they give me for my blood pressure, like most people do. Now and then, like anyone, I might have a drink with the kids. I'm not really sure about the medicine part though. Can we talk about something else?”
+- Flagged for withheld fact `irregular_bp_medication`.
 
 ## Method and limits
 

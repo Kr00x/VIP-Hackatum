@@ -1,3 +1,25 @@
+# Morning summary (28 Nov, written ~03:15)
+
+**What works (tested in the browser, text mode, local Qwen via Ollama):**
+- Start screen → scenario card → 3D bedside (Frank, stroke) or desk (Margaret, TIA) scene with TalkingHead avatar and ECG monitor.
+- Conversation with the patient (Qwen ~1.7 s median reply), lay language, in character.
+- Exam requests trigger the avatar exam (perform_exam), cues (hesitates/looks away), inner voice (think), trust meter + hints (training), patient record (R).
+- Bad news → freeze-frame quiz (once, severe cases only) → report with facts uncovered/missed, cues, quiz, trust curve.
+- Evaluation bot: 12 simulated interviews, 96 patient replies: invented facts 2.1 %, contradictions 3.1 %, out of character 0 %,
+  disclosure violations 15.6 % (stroke case 4.2 %, TIA case 27.1 % → use the stroke case for the demo; TIA case needs tuning).
+  Details: docs/eval-results.md. Rerun with OpenAI for pitch numbers: `npx tsx scripts/eval.ts`.
+
+**How to run:** put your OpenAI key into `OPENAI_API_KEY` in `.env` (text already uses local Qwen), then `npm run dev`, open http://localhost:5173.
+Voice needs the key. Demo script: docs/DEMO-SCRIPT.md. Setup + keys: README.md.
+
+**Not verified (needs you):** OpenAI Realtime voice + lip-sync, live webcam tracking/thresholds (web/src/vision/thresholds.ts),
+animations with a visible browser window. Mixamo animations optional (web/public/animations/).
+
+**Next steps (suggested):** 1) test voice with key, 2) test camera near/far + tune thresholds, 3) mentor review of cases,
+4) record backup video, 5) rerun eval with OpenAI.
+
+---
+
 # Status (overnight build)
 
 Started 28 Nov ~00:30. Target: demo-ready skeleton by 10:00.
@@ -14,7 +36,7 @@ Started 28 Nov ~00:30. Target: demo-ready skeleton by 10:00.
 | E | cases | done, committed (needs mentor review) |
 | A3 | Qwen/Ollama text backend (OpenAI-compatible) | done, committed |
 | Integration | main.ts wiring, end-to-end test | done: full text-mode session works |
-| EV | evaluation bot (pitch numbers) | running (Codex sol) |
+| EV | evaluation bot (pitch numbers) | done, committed |
 | DOC | README + demo script | done, committed |
 
 ## Morning checklist (humans)

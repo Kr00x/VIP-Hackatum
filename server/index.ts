@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionLog } from '../shared/types';
-import { mockChat } from './mock';
+import { mockChat, requiredToolCalls } from './mock';
 import { createOpenAI } from './openai';
 import { heuristicReport } from './report';
 import { createTextBackend } from './text';
@@ -142,7 +142,11 @@ app.post('/api/chat', async (req: Request, res) => {
   if (!c) return;
   if (textBackend) {
     try {
-      res.json(await textBackend.chat(c, body));
+      const answer = await textBackend.chat(c, body);
+      for (const call of requiredToolCalls(c, body)) {
+        if (!answer.toolCalls.some(existing => existing.name === call.name)) answer.toolCalls.push(call);
+      }
+      res.json(answer);
       return;
     } catch (error) {
       console.error('[chat] Using the scripted patient:', error);

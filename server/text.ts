@@ -12,13 +12,13 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
     // Leave an invalid URL to the request fallback so the server can still start.
   }
 
-  async function complete(body: object) {
+  async function complete(body: object, timeoutMs = 30_000) {
     const url = new URL(config.baseUrl);
     url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`;
     const headers = new Headers({ 'Content-Type': 'application/json' });
     if (config.key) headers.set('Authorization', `Bearer ${config.key}`);
     const response = await fetch(url, {
-      method: 'POST', headers, signal: AbortSignal.timeout(60_000),
+      method: 'POST', headers, signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         model: config.model,
         ...(url.hostname === 'api.openai.com' ? {} : { reasoning_effort: 'none' }),
@@ -55,7 +55,30 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
         if (parsed && canEmit(parsed, c, state, toolCalls)) toolCalls.push(parsed);
       }
       if (!text && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
-      return { text: text || '…', toolCalls, source: 'openai' };
+      let spoken = text;
+      if (!spoken && calls.length) {
+        // Small models often answer with tool calls only. Send the tool results back and ask for the spoken line.
+        try {
+          const followUp = await complete({
+            messages: [
+              ...messages,
+              { role: 'assistant', content: '', tool_calls: calls },
+              ...calls.map((call: any, i: number) => ({
+                role: 'tool',
+                tool_call_id: typeof call?.id === 'string' ? call.id : `call_${i}`,
+                content: '{"ok":true}',
+              })),
+            ],
+            tools: toChatTools(),
+            tool_choice: 'none',
+          }, 20_000);
+          spoken = followUp.text;
+        } catch {
+          // Keep the filler below.
+        }
+      }
+      if (!spoken) spoken = toolCalls.some(call => call.name === 'perform_exam') ? 'Like this?' : '…';
+      return { text: spoken, toolCalls, source: 'openai' };
     },
 
     async grade(c: CaseFile, log: SessionLog, baseline: Report): Promise<Report> {
@@ -69,7 +92,7 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
           ].join(' ') },
           { role: 'user', content: JSON.stringify({ caseFile: c, log, baseline }) },
         ],
-      });
+      }, 20_000);
       return parseReport(text, baseline);
     },
   };

@@ -334,9 +334,8 @@ export function createTextConnection(): PatientConnection {
       try {
         if ('text' in input) {
           session.messages.push({ role: 'student', text: input.text });
-          bus.emit('student:speaking', { speaking: true });
+          // Typed messages never count as interrupting the patient, so no student:speaking events here.
           transcript('student', input.text);
-          bus.emit('student:speaking', { speaking: false });
         }
         // ChatRequest carries nonverbal context in PatientState.
         const state = 'note' in input ? { ...session.state, nonverbalNote: input.note } : session.state;

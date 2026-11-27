@@ -3,10 +3,10 @@ import { keywords, overlap } from './keywords';
 
 const examRequests: Record<ExamTest, RegExp> = {
   smile: /\bsmil(?:e|ing)\b/i,
-  raise_arms: /\b(?:rais\w*|lift\w*|hold\w*|stretch\w*|extend\w*|put)\b.*\barms?\b/i,
-  follow_finger: /\b(?:follow|track|watch|look at|keep .*eyes on)\b.*\b(?:finger|pen|hand)\b/i,
-  squeeze_hands: /\b(?:squeeze|grip)\b.*\b(?:hands?|fingers?)\b|\btest your grip\b/i,
-  show_teeth: /\b(?:show|bare|see)\b.*\bteeth\b/i,
+  raise_arms: /\b(?:rais\w*|lift\w*|hold\w*|stretch\w*|extend\w*|put)\b[^.?!]{0,60}\barms?\b/i,
+  follow_finger: /\b(?:follow|track|watch|look at|keep [^.?!]{0,20}eyes on)\b[^.?!]{0,60}\b(?:finger|pen|hand)\b/i,
+  squeeze_hands: /\b(?:squeeze|grip)\b[^.?!]{0,60}\b(?:hands?|fingers?)\b|\btest your grip\b/i,
+  show_teeth: /\b(?:show|bare|see)\b[^.?!]{0,60}\bteeth\b/i,
   walk: /\b(?:take (?:a few|some|three|two) steps|walk(?! me through\b))\b/i,
 };
 

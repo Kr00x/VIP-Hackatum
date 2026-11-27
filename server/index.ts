@@ -6,15 +6,23 @@ import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionL
 import { mockChat } from './mock';
 import { createOpenAI } from './openai';
 import { heuristicReport } from './report';
+import { createTextBackend } from './text';
 
 const key = process.env.OPENAI_API_KEY?.trim();
+const textBaseUrl = process.env.TEXT_BASE_URL?.trim();
+const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5-mini';
+const textBackend = textBaseUrl || key ? createTextBackend({
+  baseUrl: textBaseUrl || 'https://api.openai.com/v1',
+  key: process.env.TEXT_API_KEY?.trim() || key,
+  model: textModel,
+}) : undefined;
 const health: Health = {
   openai: Boolean(key),
   realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1-mini',
-  textModel: process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5-mini',
+  textModel: textBackend?.label ?? 'mock',
 };
 const openai = key ? createOpenAI({
-  key, realtimeModel: health.realtimeModel, textModel: health.textModel,
+  key, realtimeModel: health.realtimeModel,
   transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL?.trim() || 'gpt-4o-mini-transcribe',
 }) : undefined;
 const casesDir = new URL('../cases/', import.meta.url);
@@ -70,10 +78,16 @@ function isState(value: unknown): value is PatientState {
     typeof value.shouldLeave === 'boolean' && (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string');
 }
 
+// Limits keep the paid LLM proxy and the mock regexes cheap.
+const MAX_MESSAGES = 80;
+const MAX_MESSAGE_CHARS = 2000;
+
 function isChatRequest(value: unknown): value is ChatRequest {
   return isRecord(value) && typeof value.caseId === 'string' && isState(value.state) &&
-    Array.isArray(value.messages) && value.messages.every(message => isRecord(message) &&
-      (message.role === 'student' || message.role === 'patient') && typeof message.text === 'string');
+    Array.isArray(value.messages) && value.messages.length <= MAX_MESSAGES &&
+    value.messages.every(message => isRecord(message) &&
+      (message.role === 'student' || message.role === 'patient') && typeof message.text === 'string' &&
+      message.text.length <= MAX_MESSAGE_CHARS);
 }
 
 async function findCase(id: string, res: Response): Promise<CaseFile | undefined> {
@@ -83,7 +97,7 @@ async function findCase(id: string, res: Response): Promise<CaseFile | undefined
 }
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '512kb' }));
 
 app.get('/api/health', (_req, res) => res.json(health));
 app.get('/api/cases', async (_req, res) => {
@@ -126,9 +140,9 @@ app.post('/api/chat', async (req: Request, res) => {
   }
   const c = await findCase(body.caseId, res);
   if (!c) return;
-  if (openai) {
+  if (textBackend) {
     try {
-      res.json(await openai.chat(c, body));
+      res.json(await textBackend.chat(c, body));
       return;
     } catch (error) {
       console.error('[chat] Using the scripted patient:', error);
@@ -147,9 +161,9 @@ app.post('/api/report', async (req: Request, res) => {
   if (!c) return;
   const log = body as unknown as SessionLog;
   const report = heuristicReport(c, log);
-  if (openai) {
+  if (textBackend) {
     try {
-      res.json(await openai.grade(c, log, report));
+      res.json(await textBackend.grade(c, log, report));
       return;
     } catch (error) {
       console.error('[report] Using heuristic grading:', error);
@@ -172,4 +186,5 @@ const handleError: ErrorRequestHandler = (error, _req, res, next) => {
 app.use(handleError);
 
 const port = Number(process.env.PORT || 8787);
-app.listen(port, () => console.log(`VIP server listening on port ${port} (${openai ? 'OpenAI' : 'mock'} mode)`));
+// Bind to localhost only: the demo runs on the presenter's laptop; Vite proxies /api.
+app.listen(port, '127.0.0.1', () => console.log(`VIP server listening on port ${port} (text: ${health.textModel})`));

@@ -93,3 +93,90 @@ export function heuristicReport(c: CaseFile, log?: Partial<SessionLog> | null): 
     strengths, improvements, diagnosis: c.diagnosis,
   };
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function firstJsonObject(text: string): Record<string, unknown> {
+  let start = 0;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (depth === 0) {
+      if (char === '{') {
+        start = i;
+        depth = 1;
+      }
+    } else if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === '{') {
+      depth++;
+    } else if (char === '}' && --depth === 0) {
+      try {
+        return JSON.parse(text.slice(start, i + 1));
+      } catch {
+        // Keep looking if the surrounding prose contained braces.
+      }
+    }
+  }
+  throw new Error('Text backend returned no JSON report object');
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+function isNonverbalRow(value: unknown): value is Report['nonverbal'][number] {
+  return isRecord(value) && typeof value.label === 'string' && typeof value.detail === 'string' &&
+    (value.verdict === 'good' || value.verdict === 'bad' || value.verdict === 'neutral');
+}
+
+function assessmentRows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+export function parseReport(text: string, baseline: Report): Report {
+  const parsed = firstJsonObject(text);
+  const score = { ...baseline.score };
+  const scores = ['total', 'history', 'nonverbal', 'cues', 'empathy'] as const;
+  if (isRecord(parsed.score)) {
+    for (const name of scores) {
+      const value = parsed.score[name];
+      if (typeof value === 'number' && value >= 0 && value <= 100) score[name] = value;
+    }
+  }
+  const factRows = assessmentRows(parsed.facts);
+  const facts = baseline.facts.map(fact => {
+    const row = factRows.find(item => item.id === fact.id);
+    return {
+      ...fact,
+      uncovered: typeof row?.uncovered === 'boolean' ? row.uncovered : fact.uncovered,
+      evidence: typeof row?.evidence === 'string' ? row.evidence : fact.evidence,
+    };
+  });
+  const cueRows = assessmentRows(parsed.cues);
+  const cues = baseline.cues.map(cue => {
+    const row = cueRows.find(item => item.id === cue.id);
+    return {
+      ...cue,
+      noticed: typeof row?.noticed === 'boolean' ? row.noticed : cue.noticed,
+      evidence: typeof row?.evidence === 'string' ? row.evidence : cue.evidence,
+    };
+  });
+  const nonverbal = Array.isArray(parsed.nonverbal) && parsed.nonverbal.every(isNonverbalRow)
+    ? parsed.nonverbal.map(({ label, verdict, detail }) => ({ label, verdict, detail }))
+    : baseline.nonverbal;
+
+  return {
+    ...baseline, generatedBy: 'llm', score, facts, cues, nonverbal,
+    strengths: isStringArray(parsed.strengths) ? parsed.strengths : baseline.strengths,
+    improvements: isStringArray(parsed.improvements) ? parsed.improvements : baseline.improvements,
+  };
+}

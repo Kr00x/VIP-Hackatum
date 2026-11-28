@@ -54,7 +54,7 @@ export function createHospitalMaterials() {
     wall: surface('wall2', 0xd4ded9),
     ceiling: surface('CEILING', 0xc9cecc),
     door: material('HospDoor_baseColor.jpeg', 0xb48d79, [0.365, 0.095, 0.415, 0.81]),
-    dispenser: material('handsani_baseColor.jpeg', 0xe2ded3, [0.16, 0.48, 0.018, 0.34]),
+    dispenser: material('handsani_baseColor.jpeg', 0xe2ded3, [0.01, 0.44, 0.1, 0.3]), // smooth white housing; the old crop hit beige UV-island gaps
     cabinet: material('cabinetDoors_baseColor.jpeg', 0xb89c79),
     sink: material('sink_baseColor.jpeg', 0xc7cbca),
     dispose() {

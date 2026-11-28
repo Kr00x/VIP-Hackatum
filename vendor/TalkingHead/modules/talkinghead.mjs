@@ -1121,14 +1121,19 @@ class TalkingHead {
     if (obj.geometry) obj.geometry.dispose();
 
     if (obj.material) {
+      // VIP patch: dispose EVERY texture slot (normal, roughness, metalness, AO, emissive …), not only `map`.
+      // Realistic MetaPerson/Avaturn avatars carry many maps; disposing only `map` leaked ~20 GPU textures per
+      // encounter switch.
+      const disposeMaterial = (m) => {
+        for (const value of Object.values(m)) {
+          if (value && value.isTexture) value.dispose();
+        }
+        m.dispose();
+      };
       if (Array.isArray(obj.material)) {
-        obj.material.forEach(m => {
-          if (m.map) m.map.dispose();
-          m.dispose();
-        });
+        obj.material.forEach(disposeMaterial);
       } else {
-        if (obj.material.map) obj.material.map.dispose();
-        obj.material.dispose();
+        disposeMaterial(obj.material);
       }
     }
   }

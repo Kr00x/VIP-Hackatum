@@ -375,6 +375,8 @@ export function createScene(): SceneController {
           modelPixelRatio: Math.min(1, 1.7 / (window.devicePixelRatio || 1)),
           update: tick,
         });
+        // Dev-only handle for performance checks (draw calls, triangles, GPU memory) from the browser console.
+        if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __vipHead?: unknown }).__vipHead = head;
       } catch (error) {
         status('3D scene unavailable');
         report('3D renderer initialization failed', error);

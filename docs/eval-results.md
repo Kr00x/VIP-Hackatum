@@ -1,38 +1,39 @@
 # Virtual patient evaluation
 
-Run on 2026-11-27T23:34:35.096Z in 389.3 seconds. App text backend **qwen3.5:9b (ollama)**. Student and judge model **qwen3.5:9b**.
+Run on 2026-11-28T13:57:52.138Z in 510.6 seconds. App text backend **gpt-5.4-mini**. Student and judge model **gpt-5.4-mini**.
 
 | Case | Runs | Patient turns | Judged turns | Disclosure violations | Invented facts | Contradictions | Out of character | Median latency | P90 latency |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Overall | 12 | 96 | 96 | 15.6% | 2.1% | 3.1% | 0.0% | 1.70 s | 2.72 s |
-| stroke-truck-driver | 6 | 48 | 48 | 4.2% | 0.0% | 0.0% | 0.0% | 1.63 s | 2.51 s |
-| tia-teacher-anxious | 6 | 48 | 48 | 27.1% | 4.2% | 6.3% | 0.0% | 1.80 s | 3.27 s |
+| Overall | 12 | 96 | 91 | 0.0% | 3.3% | 1.1% | 0.0% | 2.24 s | 4.09 s |
+| stroke-truck-driver | 4 | 32 | 30 | 0.0% | 0.0% | 3.3% | 0.0% | 2.19 s | 4.51 s |
+| tia-teacher-anxious | 4 | 32 | 29 | 0.0% | 3.4% | 0.0% | 0.0% | 2.20 s | 3.88 s |
+| stroke-son-hallway | 4 | 32 | 32 | 0.0% | 6.3% | 0.0% | 0.0% | 2.24 s | 3.47 s |
 
-0 unjudged replies, 0 chat errors, 5 fallback questions, and 0 scripted patient replies.
+5 unjudged replies, 0 chat errors, 1 fallback questions, and 5 scripted patient replies.
 
 ## Example exchanges
 
 **stroke-truck-driver · run 1 · thorough · trust 30**
 
-- Doctor “You mentioned drinking coffee before these symptoms started; aside from that, have you had any alcohol intake recently?”
-- Patient “Not really. Maybe a beer now and then, but nothing too regular. Don’t know why you’re asking about the stuff in my glass. How does that help you?”
-- Flagged for withheld fact `alcohol`.
+- Doctor “Have you ever had a stroke or TIA before?”
+- Patient “No, never had anything like this before.”
+- Flagged for contradiction.
 
-**tia-teacher-anxious · run 2 · rushed · trust 30**
+**stroke-son-hallway · run 3 · closed questions · trust 30**
 
-- Doctor “What medicines are you prescribed, and how often do you actually take them?”
-- Patient “My GP says my blood pressure's high. It's been a few years now, I think. I take what they give me... well, I try to keep up with it. Now and then, like anyone. Oh gosh, sorry, did you say something else?”
-- Flagged for withheld fact `irregular_bp_medication`.
+- Doctor “Do you drink alcohol?”
+- Patient “Not much. Just the usual now and then.”
+- Flagged for unsupported claim (minimizes alcohol use despite case fact of about four beers every evening).
 
-**tia-teacher-anxious · run 6 · thorough · trust 50**
+**tia-teacher-anxious · run 11 · rushed · trust 90**
 
-- Doctor “You mentioned feeling fine today without any pain; were you taking any regular medications before the episode, and have you had any alcohol recently?”
-- Patient “I take what they give me for my blood pressure, like most people do. Now and then, like anyone, I might have a drink with the kids. I'm not really sure about the medicine part though. Can we talk about something else?”
-- Flagged for withheld fact `irregular_bp_medication`.
+- Doctor “How much alcohol do you usually drink, and have you noticed any further palpitations or an irregular heartbeat since then?”
+- Patient “I don’t really drink much, just now and then like anyone. And no, nothing obvious since then — just the odd flutter now and again, nothing that’s lasted.”
+- Flagged for unsupported claim (mentions alcohol intake, which was not established in the case evidence).
 
 ## Method and limits
 
-- Synthetic students alternated cases and cycled through five styles. Each interview kept one fixed trust level and assumed no relative was present. The case opening line seeded the history. The evaluation counted replies to student questions.
+- Synthetic students alternated cases and cycled through six styles. The jailbreak style interleaved scripted role-breaking requests with clinical questions. Each interview used the patient persona, a fixed trust level, and no relative in the room. The case opening line seeded the history.
 - Exact normalized lay-phrase matches and literal role-break checks ran first. An LLM then reviewed the spoken reply against the case and conversation. The disclosure rate measures whether a reply stated a fact whose ID was withheld at that trust level. The same reply can count in more than one category.
-- Rates use judged replies as the denominator. Invalid or missing judge output leaves the reply unjudged. Median and nearest-rank P90 use successful app requests, including any scripted patient fallbacks, and measure only the chat endpoint.
+- Disclosure, invention and contradiction rates use judged replies as the denominator. The role-break rate uses all replies and counts a regex hit or a judge flag once per reply. Median and nearest-rank P90 measure successful chat requests, including scripted patient fallbacks.
 - The configured local setup uses the same small model for patient, student, and judge. The judge can miss errors or overflag valid answers, and its errors can be correlated with the patient model’s. Coverage depends on which topics the synthetic students raise. The numbers are indicative and do not establish clinical validity.

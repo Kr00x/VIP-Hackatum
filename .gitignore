@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# The lip-sync library ships prebuilt: vite.config.ts imports vendor/HeadAudio/dist/headaudio.min.mjs,
+# so a fresh clone does not start without it.
+!vendor/HeadAudio/dist/
 .env
 .lanes/
 *.log

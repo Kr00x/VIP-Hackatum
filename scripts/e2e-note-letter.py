@@ -74,13 +74,42 @@ async def note_flow(page):
 async def provenance_of(page, case_text):
     await page.locator('label.vip-case-card', has_text=case_text).click()
     await page.get_by_text('Review scenario').click()
-    text = await page.locator('.vip-provenance').inner_text()
+    await page.locator('section.vip-scenario > h2').wait_for()
+    provenance = page.locator('.vip-provenance')
+    text = await provenance.inner_text() if await provenance.count() else ''
     await page.goto('http://localhost:5173/')
     return text
 
+async def intro_flow(page):
+    """Scenario intro: no authored-case statements, objectives only in Training, letter tool only on setup."""
+    await page.goto('http://localhost:5173/')
+    frank = page.locator('label.vip-case-card', has_text='Day One on the Stroke Unit')
+    await frank.click(); await page.wait_for_timeout(1500)  # the selected card loads its source badge
+    assert await page.get_by_text('Team-authored case').count() == 0, 'no team-authored badge on the start screen'
+    letter_tool = page.locator('details.vip-letter')
+    assert await letter_tool.is_visible(), 'letter tool is on the setup screen'
+    await page.get_by_text('Review scenario').click()
+    await page.locator('section.vip-scenario > h2').wait_for()
+    body = await page.locator('body').inner_text()
+    assert 'Fictional case written by the team' not in body, 'no fictional-case statement on the scenario screen'
+    assert await page.locator('.vip-provenance').count() == 0, 'authored cases show no provenance line'
+    assert await page.locator('section.vip-scenario > h3', has_text='Objectives').count() == 1, 'Training shows objectives'
+    assert not await letter_tool.is_visible(), 'letter tool hidden on the scenario screen'
+    await page.get_by_role('button', name='Back to setup').click()
+    assert await letter_tool.is_visible(), 'letter tool back on setup'
+    await page.locator('input[name=vip-mode][value=test]').check()
+    await page.get_by_text('Review scenario').click()
+    await page.locator('section.vip-scenario > h2').wait_for()
+    assert await page.locator('section.vip-scenario > h3', has_text='Objectives').count() == 0, 'Test mode hides objectives'
+    assert await page.locator('section.vip-scenario > h3', has_text='Your task').count() == 1, 'Test mode still shows the task'
+    await page.screenshot(path='/tmp/e2e-intro-test-mode.png')
+    await page.get_by_role('button', name='Back to setup').click()
+    await page.locator('input[name=vip-mode][value=training]').check()
+    print('intro flow ok')
+
 async def letter_flow(page):
     await page.goto('http://localhost:5173/')
-    assert 'Fictional case written by the team' in await provenance_of(page, 'Day One on the Stroke Unit'), 'authored cards unchanged'
+    assert await provenance_of(page, 'Day One on the Stroke Unit') == '', 'authored cases carry no statement'
     tool = page.locator('details.vip-letter')
     await tool.locator('summary').click()
     generate = tool.locator('button')
@@ -116,6 +145,7 @@ async def main():
             page = await browser.new_page(viewport={'width': 1200, 'height': 760})
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
+            await intro_flow(page)
             await note_flow(page)
             stop(server); time.sleep(1)
             server = start(['npx', 'tsx', 'server/index.ts'], {'PORT': '8787', 'OPENAI_API_KEY': '',

@@ -30,7 +30,6 @@ export interface UIController {
 const settingLabels: Record<Setting, string> = { desk: 'Consultation desk', bed: 'Hospital bedside' };
 
 function caseSourceBadge(source: CaseFile['source']): HTMLElement | string {
-  if (source?.kind === 'authored') return 'Team-authored case';
   if (source?.kind === 'synthetic_letter') return 'Synthetic letter (GraSCCo)';
   if (source?.kind !== 'published_case_report') return '';
 
@@ -250,6 +249,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           scenarioScope.abort();
           scenario.remove();
           form.hidden = false;
+          letter.hidden = false;
           next.focus();
         });
         const begin = button('Begin encounter', () => {
@@ -271,6 +271,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         for (const objective of caseFile.objectives ?? []) objectives.append(element('li', '', objective.text));
         const present = caseFile.record.relatives.filter(relative => relative.present).map(relative => `${relative.name} (${relative.relation})`);
         const source = caseFile.source;
+        // Provenance only where it says something: a published case report (PMID) or a generated case.
+        // Team-authored cases carry no statement on screen (their case files keep the note).
         const provenance = element('p', 'vip-muted vip-provenance');
         if (source?.kind === 'published_case_report') {
           provenance.append(document.createTextNode('Medical story based on a published case report: '));
@@ -285,14 +287,17 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           } else provenance.append(document.createTextNode((citation || 'published case report') + '.'));
         } else if (source?.kind === 'generated') {
           provenance.textContent = `Generated from ${source.title ?? 'text provided by the examiner'}.`;
-        } else provenance.textContent = 'Fictional case written by the team.';
-        if (source?.note) provenance.append(element('span', 'vip-muted', ` ${source.note}`));
+        }
+        const showProvenance = source?.kind === 'published_case_report' || source?.kind === 'generated';
+        if (showProvenance && source?.note) provenance.append(element('span', 'vip-muted', ` ${source.note}`));
         scenario.append(title, element('p', 'vip-muted', settingLabels[caseFile.setting]),
-          element('p', '', caseFile.scenarioCard), provenance, element('h3', '', 'Your task'),
+          element('p', '', caseFile.scenarioCard), ...(showProvenance ? [provenance] : []), element('h3', '', 'Your task'),
           element('p', '', caseFile.studentTask), element('p', 'vip-muted', encounter.context),
-          ...(objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
+          // Objectives only in Training: in Test they would give away what is being graded.
+          ...(options.mode === 'training' && objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
           element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'No relatives'}`), actions, record.panel);
         form.hidden = true;
+        letter.hidden = true; // creating a patient belongs to setup, not to the scenario screen
         content.append(scenario);
         title.tabIndex = -1;
         title.focus();

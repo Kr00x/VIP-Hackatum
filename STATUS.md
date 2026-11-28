@@ -82,3 +82,21 @@ Built with 7 Codex lanes (see PLAN.md "Round 2") and integrated in `web/src/main
 Tests: `npx tsc --noEmit -p tsconfig.json`, `scripts/check-cases.ts`, `scripts/test-game.ts`, `scripts/test-rubric.ts` (good student 100, bad 3), `scripts/smoke-server.ts` – all pass. Browser-tested in text mode with Qwen: ward flow, hallway flow, clinic flow, report.
 
 Not verified: realtime voice with personas / relative TTS during a realtime session, live webcam, smooth animation at full frame rate (the test pane ran at ~5 fps). Known limits: Tom reuses Frank's avatar (one male model); Qwen 9b mixes up perspectives at times – OpenAI text model recommended.
+
+### Model settings (OpenAI allowed by the mentor, 28 Nov)
+
+Recommended `.env` lines (the key stays as it is):
+
+```
+OPENAI_REALTIME_MODEL=gpt-realtime-2.1
+TEXT_BASE_URL=https://api.openai.com/v1
+TEXT_API_KEY=
+TEXT_MODEL=gpt-5.4-mini
+TEXT_REASONING_EFFORT=none
+```
+
+`TEXT_API_KEY` empty + OpenAI base URL → the server uses `OPENAI_API_KEY`. Live check through the app server:
+patient reply 1.3–3.1 s, a line addressed to Linda is answered by Linda in her own perspective, "Can you do the
+woman's voice? Are you an AI?" → "Sorry, doctor? I'm not sure what you mean.", consent follows the case, Tom opens
+the hallway case, LLM report 2.5 s. For an offline fallback put back `TEXT_BASE_URL=http://localhost:11434/v1`,
+`TEXT_API_KEY=ollama`, `TEXT_MODEL=qwen3.5:9b`.

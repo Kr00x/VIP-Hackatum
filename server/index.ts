@@ -16,7 +16,7 @@ import { createTextBackend } from './text';
 
 const key = process.env.OPENAI_API_KEY?.trim();
 const textBaseUrl = process.env.TEXT_BASE_URL?.trim();
-const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5-mini';
+const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5.4-mini';
 const textBackend = textBaseUrl || key ? createTextBackend({
   baseUrl: textBaseUrl || 'https://api.openai.com/v1',
   key: process.env.TEXT_API_KEY?.trim(),
@@ -24,7 +24,7 @@ const textBackend = textBaseUrl || key ? createTextBackend({
 }) : undefined;
 const health: Health = {
   openai: Boolean(key),
-  realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1-mini',
+  realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1',
   textModel: textBackend?.label ?? 'mock',
 };
 const openai = key ? createOpenAI({

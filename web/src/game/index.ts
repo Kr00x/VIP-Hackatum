@@ -488,6 +488,10 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     })),
     bus.on('record:toggle', ({ open }) => changeConditions(() => { recordOpen = open; })),
     bus.on('student:action', ({ action }) => handleStudentAction(action, now())),
+    bus.on('patient:character-break', (entry) => {
+      log.characterBreaks.push(entry);
+      requestRubric();
+    }),
     bus.on('transcript', (turn) => {
       log.transcript.push(turn);
       const t = now();

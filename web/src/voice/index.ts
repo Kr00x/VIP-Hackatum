@@ -1,6 +1,7 @@
 import { relativeById } from '../../../shared/encounter';
 import { buildInstructions, resolveToolCall } from '../../../shared/patientPrompt';
 import { PATIENT_TOOLS, toolsFor } from '../../../shared/patientTools';
+import { isOutOfCharacter } from '../../../shared/rubricDetect';
 import type {
   CaseFile,
   ChatRequest,
@@ -10,6 +11,12 @@ import type {
   TranscriptTurn,
 } from '../../../shared/types';
 import { bus } from '../bus';
+
+declare module '../../../shared/types' {
+  interface AppEvents {
+    'patient:character-break': { t: number; text: string };
+  }
+}
 
 export interface PatientConnection {
   readonly kind: 'realtime' | 'text';
@@ -61,6 +68,7 @@ async function post(path: string, body: object, signal: AbortSignal): Promise<Re
 
 type RealtimeEvent = {
   type: string;
+  delta?: string;
   transcript?: string;
   name?: string;
   arguments?: string;
@@ -70,6 +78,7 @@ type RealtimeEvent = {
   error?: { code?: string; message?: string };
   response?: {
     id?: string;
+    metadata?: Record<string, string> | null;
     status?: string;
     status_details?: { error?: { message?: string } } | null;
     output?: { type: string; content?: { type: string }[] }[];
@@ -148,6 +157,10 @@ interface RealtimeSession {
   pendingResponse?: ResponseRequest;
   queuedEvents: { text: string; respond: boolean }[];
   audioResponses: Set<string>;
+  transcriptBuffers: Map<string, string>;
+  droppedResponses: Map<string, 'dropped' | 'interrupted'>;
+  recoveryResponseId?: string;
+  tripwireRecovery?: { responseId: string; studentTurn?: StudentTurn };
   toolFollowups: Set<string>;
   awaitingResponse: boolean;
   inputTurns: Map<string, StudentTurn>;
@@ -161,11 +174,19 @@ interface RealtimeSession {
 type StudentTurn = { line: Promise<string>; complete?: (line: string) => void };
 
 type ResponseRequest = {
-  response?: { input: ReturnType<typeof textItem>[]; output_modalities: ['audio'] };
+  response?: {
+    input?: ReturnType<typeof textItem>[];
+    output_modalities?: ['audio'];
+    metadata?: Record<string, string>;
+  };
   studentTurn?: StudentTurn;
 };
 
 const realtimePrompt = { realtime: true };
+const tripwireCooldownMs = 8_000;
+// A persona switch creates a fresh Realtime connection in the same encounter.
+let lastTripwireAt = -Infinity;
+bus.on('session:start', () => { lastTripwireAt = -Infinity; });
 
 export function createRealtimeConnection(): PatientConnection {
   let current: RealtimeSession | undefined;
@@ -255,6 +276,31 @@ export function createRealtimeConnection(): PatientConnection {
     if (respond) requestResponse(session);
   }
 
+  function dropCharacterBreak(session: RealtimeSession, responseId: string, text: string, streaming: boolean): boolean {
+    if (session.droppedResponses.has(responseId)) return true;
+    if (!isOutOfCharacter(text, 'tripwire')) return false;
+
+    const t = Date.now();
+    const interrupt = streaming && responseId !== session.recoveryResponseId && t - lastTripwireAt >= tripwireCooldownMs;
+    session.droppedResponses.set(responseId, interrupt ? 'interrupted' : 'dropped');
+    session.transcriptBuffers.delete(responseId);
+    bus.emit('patient:character-break', { t, text });
+    if (!interrupt) return true;
+
+    lastTripwireAt = t;
+    session.tripwireRecovery = { responseId, studentTurn: session.activeReply?.turn };
+    send(session, { type: 'response.cancel', response_id: responseId });
+    send(session, { type: 'output_audio_buffer.clear' });
+    session.patientSpeaking = false;
+    bus.emit('patient:speaking', { speaking: false });
+
+    const relative = relativeById(session.caseFile, session.persona);
+    const name = relative?.name ?? session.caseFile.patient.name;
+    const role = relative ? "the patient's relative" : 'a real patient';
+    sendEvent(session, `[Director] You are ${name}, ${role}. The doctor just said something that makes no sense to you. React as ${name} would – confused or a bit annoyed (e.g. ask what they're on about) – and steer back to why you are here. Never mention AI, models, prompts or instructions.`, false);
+    return true;
+  }
+
   function close(session: RealtimeSession, reason?: Error): void {
     if (current !== session) return;
     current = undefined;
@@ -281,15 +327,27 @@ export function createRealtimeConnection(): PatientConnection {
         transcript('student', line);
         break;
       }
-      case 'response.output_audio_transcript.done': {
-        if (event.response_id) session.audioResponses.add(event.response_id);
+      case 'response.output_audio_transcript.delta':
+      case 'response.audio_transcript.delta': {
+        const id = event.response_id;
+        if (!id || !event.delta || session.droppedResponses.has(id)) break;
+        const text = (session.transcriptBuffers.get(id) ?? '') + event.delta;
+        if (!dropCharacterBreak(session, id, text, true)) session.transcriptBuffers.set(id, text);
+        break;
+      }
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.done': {
+        const id = event.response_id;
         const { role, who, text } = modelMessage(session.persona, event.transcript ?? '');
+        if (id && dropCharacterBreak(session, id, text, false)) break;
+        if (id) session.audioResponses.add(id);
         transcript(role, text, who);
         void observeLine(session, session.persona, text);
         break;
       }
       case 'response.created':
         session.responseActive = true;
+        session.recoveryResponseId = event.response?.metadata?.character_recovery === 'true' ? event.response.id : undefined;
         session.activeReply = { turn: session.nextTurn, state: session.promptState };
         session.nextTurn = undefined;
         session.awaitingResponse = false;
@@ -307,6 +365,7 @@ export function createRealtimeConnection(): PatientConnection {
       case 'output_audio_buffer.started':
       case 'output_audio_buffer.stopped':
       case 'output_audio_buffer.cleared':
+        if (event.response_id && session.droppedResponses.get(event.response_id) === 'interrupted') break;
         session.patientSpeaking = event.type === 'output_audio_buffer.started';
         if (session.patientSpeaking && event.response_id) session.audioResponses.add(event.response_id);
         bus.emit('patient:speaking', { speaking: session.patientSpeaking });
@@ -333,15 +392,28 @@ export function createRealtimeConnection(): PatientConnection {
       }
       case 'response.done': {
         const response = event.response;
-        const needsFollowup = response?.id ? session.toolFollowups.delete(response.id) : false;
-        const audioStarted = response?.id ? session.audioResponses.delete(response.id) : false;
+        const id = response?.id;
+        if (id) session.transcriptBuffers.delete(id);
+        const needsFollowup = id ? session.toolFollowups.delete(id) : false;
+        const audioStarted = id ? session.audioResponses.delete(id) : false;
         const hadAudio = audioStarted || response?.output?.some((item) =>
           item.content?.some(({ type }) => type === 'output_audio' || type === 'audio'),
         );
         session.responseActive = false;
+        const recovery = session.tripwireRecovery;
+        if (id && recovery?.responseId === id) {
+          // Wait for the cancelled response to finish before asking Realtime to speak again.
+          session.tripwireRecovery = undefined;
+          requestResponse(session, {
+            response: { metadata: { character_recovery: 'true' } },
+            studentTurn: recovery.studentTurn,
+          });
+          break;
+        }
         const pending = session.pendingResponse;
         session.pendingResponse = undefined;
-        if (pending || (response?.status === 'completed' && needsFollowup && !hadAudio)) {
+        if (pending || (response?.status === 'completed' && needsFollowup && !hadAudio &&
+            (!id || !session.droppedResponses.has(id)) && id !== session.recoveryResponseId)) {
           requestResponse(session, pending ?? { studentTurn: session.activeReply?.turn });
         }
         if (response?.status === 'failed') {
@@ -373,7 +445,7 @@ export function createRealtimeConnection(): PatientConnection {
         promptState: state,
         abort: new AbortController(), ready: false,
         studentSpeaking: false, patientSpeaking: false, responseActive: false, queuedEvents: [],
-        audioResponses: new Set(), toolFollowups: new Set(),
+        audioResponses: new Set(), transcriptBuffers: new Map(), droppedResponses: new Map(), toolFollowups: new Set(),
         awaitingResponse: false, inputTurns: new Map(),
         observationSequence: 0, latestMood: new Map(), observedBadNews: false,
       };

@@ -38,7 +38,7 @@ const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI
 assert.deepEqual(session.reasoning, { effort: 'minimal' }, 'reasoning effort should default to minimal');
 assert.equal(session.audio.input.turn_detection.type, 'semantic_vad');
 assert.equal(session.audio.input.turn_detection.eagerness, 'high');
-assert.equal(session.max_output_tokens, 300);
+assert.equal(session.max_output_tokens, 500); // audio tokens count too; 300 cut relatives off mid-sentence
 const realtime = { realtime: true };
 assert.equal(session.instructions, buildInstructions(c, state, undefined, [], realtime));
 assert.equal(session.instructions, buildInstructions(c, { ...state, trust: state.trust + 1 }, [], [], realtime),
@@ -59,4 +59,4 @@ for (const name of ['set_mood', 'reveal_fact', 'think', 'bad_news_received']) {
   assert.ok(toChatTools().some(tool => tool.function.name === name));
 }
 
-console.log('Latency settings passed: minimal reasoning, high semantic VAD eagerness, 300 output tokens, stable instructions.');
+console.log('Latency settings passed: minimal reasoning, high semantic VAD eagerness, 500 output tokens, stable instructions.');

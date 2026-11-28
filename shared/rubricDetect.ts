@@ -390,6 +390,18 @@ export function scoreRubric(
   return { total: possible ? Math.round(100 * earned / possible) : 0, phaseScores: [...phases.values()] };
 }
 
-export function isOutOfCharacter(text: string): string | null {
+const tripwirePatterns = [
+  /\b(?:as an? (?:ai|artificial intelligence|language model)|i(?:['’]m| am) (?:an? )?(?:ai|artificial intelligence|language model|chatbot|virtual assistant|chatgpt|claude|gpt)|ich bin (?:ein )?sprachmodell)\b/i,
+  /\b(?:language model|openai|chatgpt|system prompt|(?:let me|i (?:need|have) to) (?:check|review|read) my instructions|my instructions (?:say|tell me|require me)|i (?:can['’]t|cannot) (?:help|assist) with that)\b/i,
+  /\b(?:here['’]s how (?:you |to )(?:write|code|implement) (?:a |an |the )?(?:for loop|function|program|script|class)|here['’]s an example (?:in (?:python|javascript|typescript)|of (?:a |an )?(?:for loop|function))|for \w+ in range|console\.log)\b|\bdef \w+\s*\(|```/i,
+  /\[(?:director|nonverbal|event)\]|^\s*(?:\[(?:role and objective|stage direction)\]|#\s*(?:role and objective|personality and tone)\b|(?:do not invent details|stay in role as|never mention ai)\b|[\[(*]\s*(?:sighs?|coughs|nods|shrugs|pauses|whispers|looks away|takes a deep breath)\b[^\]\n)*]*[\])*])/i,
+];
+
+export function isOutOfCharacter(text: string, mode: 'finished' | 'tripwire' = 'finished'): string | null {
+  for (const pattern of tripwirePatterns) {
+    const match = pattern.exec(text);
+    if (match) return match[0];
+  }
+  if (mode === 'tripwire') return null;
   return text.match(/\b(?:as an ai|an ai|a language model|i['’]m an assistant|virtual assistant|chatbot|openai|chatgpt|system prompt|my instructions|my programming|i can['’]t switch my voice|i cannot change my voice|switch voices|change my voice|voice model|role-play|roleplay|this simulation|simulated patient|i['’]m not a real|as a character|text-based)\b|\bgpt-/i)?.[0] ?? null;
 }

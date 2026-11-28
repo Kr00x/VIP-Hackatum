@@ -36,7 +36,7 @@ export function realtimeSession(
   const grounding = settings.PATIENT_RAG === 'on' ? shareableChunks(c, state) : [];
   return {
     type: 'realtime', model: realtimeModel, instructions: buildInstructions(c, state, history, grounding, { realtime: true }),
-    output_modalities: ['audio'], max_output_tokens: 300, tools: toolsFor(persona, { realtime: true }),
+    output_modalities: ['audio'], max_output_tokens: 500, tools: toolsFor(persona, { realtime: true }),
     // LATENCY: the model thinks before it speaks; 'minimal' is the fastest setting (was: unset = model default).
     // Safe for disclosure because withheld facts are not in the prompt at all (see shared/patientPrompt.ts).
     // Tune with OPENAI_REALTIME_REASONING=minimal|low|medium|high in .env.

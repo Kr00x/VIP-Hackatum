@@ -142,7 +142,8 @@ export function probeFacts(caseFile: CaseFile, studentText: string, previous: re
         const parts = stem.match(/[\p{L}\p{N}]+/gu) ?? [stem];
         return words.some((_, index) =>
           parts.every((part, offset) => words[index + offset]?.startsWith(part)));
-      });
+      // Same topic in other words: "medicine" asks what "medication" asks.
+      }) || fact.askedBy.some(stem => [...keywords(stem)].some(word => topicNames.has(word) && asked.has(word)));
     }
     const fromId = [...keywords(fact.id)];
     const topics = fromId.filter(word => topicNames.has(word));

@@ -1,4 +1,5 @@
 import { tuning } from './tuning';
+import { isEmpathic } from '../../../shared/empathy';
 
 export type TrustAction = keyof typeof tuning.trustDeltas;
 
@@ -31,7 +32,7 @@ export function updateTrust(value: number, action: TrustAction, elapsedMs: numbe
 
 export function verbalActions(text: string): TrustAction[] {
   const actions: TrustAction[] = [];
-  if (/\b(i understand|that sounds|must be|sorry|take your time)\b/i.test(text)) {
+  if (isEmpathic(text)) {
     actions.push('empathy');
   }
   if (/\b(my name is|i(?: am|['’]m) (?:your (?:doctor|student doctor)|(?:dr\.?|doctor)\s+\p{L}+)|let me introduce myself)\b/iu.test(text)) {

@@ -6,6 +6,7 @@ import { createVision } from './vision';
 import { createGame } from './game';
 import { createIdentity } from './game/identity';
 import { mountUI } from './ui';
+import { mountLogicLens } from './ui/logicLens';
 import { createRealtimeConnection, createTextConnection, type PatientConnection } from './voice';
 import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
 import type { NoteResponse } from '../../shared/note';
@@ -62,6 +63,7 @@ const ui = mountUI($('ui'), {
     return { id: body.id };
   },
 });
+mountLogicLens($('ui'));
 
 function postJson<T>(url: string, body: unknown): Promise<T> {
   return getJson<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

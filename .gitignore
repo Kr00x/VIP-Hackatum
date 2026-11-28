@@ -12,3 +12,4 @@ dist/
 data/raw/
 data/cache/
 data/voice-lab/
+.dev.log

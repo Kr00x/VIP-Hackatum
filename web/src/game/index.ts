@@ -395,7 +395,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     state.allowedFactIds = allowedFactIds(c.facts, state.trust, state.relativePresent);
     log.trust.push({ t, value: next, reason: change.reason });
     const pose = updateWithdrawal();
-    bus.emit('trust:change', change);
+    bus.emit('trust:change', { ...change, trigger: { kind: 'checklist' } });
     bus.emit('patient:state', getState());
     if (pose) announceWithdrawal(pose, t);
   }
@@ -418,7 +418,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     flushRubric(now());
   }
 
-  function applyAction(action: TrustAction, now: number): void {
+  function applyAction(action: TrustAction, now: number, studentText?: string): void {
     if (!active) return;
     const elapsed = now - (lastTrustActionAt.get(action) ?? -Infinity);
     const change = updateTrust(state.trust, action, elapsed);
@@ -437,7 +437,11 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       ? reactionNotes[action] : undefined;
     if (reaction) lastReactionAt = now;
 
-    if (trustChanged) bus.emit('trust:change', change);
+    if (trustChanged) bus.emit('trust:change', {
+      ...change,
+      trigger: studentText !== undefined ? { kind: 'statement', text: studentText }
+        : { kind: action === 'interruption' ? 'interruption' : 'nonverbal' },
+    });
     // Send the note once, so later state changes do not trigger the same reaction again.
     if (active && (trustChanged || reaction)) {
       bus.emit('patient:state', reaction ? { ...getState(), nonverbalNote: reaction } : getState());
@@ -545,13 +549,16 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
         previousProbes = recordProbes(c, probes, turn.text,
           previousProbePersona === state.persona ? previousProbes : []);
         previousProbePersona = state.persona;
-        if (previousProbes.length) bus.emit('patient:state', getState());
+        if (previousProbes.length) {
+          if (mode === 'training') bus.emit('logic:question', { text: turn.text });
+          bus.emit('patient:state', getState());
+        }
         for (const action of verbalActions(turn.text)) {
           if (action === 'introduction') {
             if (introduced) continue;
             introduced = true;
           }
-          applyAction(action, t);
+          applyAction(action, t, turn.text);
         }
         handleSpeechIntent(turn.text, t);
       }
@@ -623,6 +630,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
 
   return {
     publishStart() {
+      if (mode === 'training') bus.emit('logic:start', { caseFile: c, state: getState() });
       publishPhase(startedAt);
       requestRubric();
     },

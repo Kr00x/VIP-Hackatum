@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isEmpathic } from '../shared/empathy';
 import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
 import { applies, evaluateRubric, scoreRubric } from '../shared/rubricDetect';
@@ -105,7 +106,7 @@ export function heuristicReport(c: CaseFile, log?: Partial<SessionLog> | null): 
     nonverbal.filter(item => item.verdict !== 'neutral').length, 50);
   const cueScore = points(cues.filter(cue => cue.noticed).length, cues.length);
   const newsDelivered = tools.find(event => event.call.name === 'bad_news_received');
-  const empatheticTurns = studentTurns.filter(turn => empathy.test(turn.text));
+  const empatheticTurns = studentTurns.filter(turn => isEmpathic(turn.text));
   const empathyScore = newsDelivered
     ? (empatheticTurns.some(turn => turn.t > newsDelivered.t) ? 100 : empatheticTurns.length ? 50 : 0)
     : Math.min(100, empatheticTurns.length * 50);

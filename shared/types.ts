@@ -440,13 +440,20 @@ export interface Health {
 export interface AppEvents {
   'session:start': { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean };
   'session:end': { reason: 'user' | 'error' };
+  'logic:start': { caseFile: CaseFile; state: PatientState }; // Training only, before the first game updates
+  'logic:question': { text: string }; // Training only, immediately before a probe update
   'transcript': TranscriptTurn;
   'patient:tool': PatientToolCall;
   'patient:speaking': { speaking: boolean };
   'student:speaking': { speaking: boolean };
   'nonverbal:state': NonverbalState;
   'nonverbal:signal': SignalEvent;
-  'trust:change': { value: number; delta: number; reason: string };
+  'trust:change': {
+    value: number;
+    delta: number;
+    reason: string;
+    trigger?: { kind: 'statement'; text: string } | { kind: 'nonverbal' | 'interruption' | 'checklist' };
+  };
   'patient:state': PatientState;
   'hint': { text: string; kind: 'good' | 'warn' | 'info' };
   'quiz:open': { question: string; options: string[] };

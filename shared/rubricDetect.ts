@@ -232,7 +232,7 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
         const missing = critical.filter(fact => !revealed.has(fact.id));
         const detail = missing.length ? 'Missing: ' + missing.map(fact => fact.id.replaceAll('_', ' ')).join(', ')
           : 'All ' + critical.length + ' critical facts revealed.';
-        return (critical.length - missing.length) * 3 >= critical.length * 2 ? pass(detail) : pending(detail);
+        return missing.length === 0 ? pass(detail) : pending(detail);
       }
       case 'ice':
         return said(students, /\b(?:what do you think|what (?:are you|were you|do you) (?:hoping|worried|concerned|expecting|expect)|(?:are|were) you (?:worried|concerned)|(?:any|your main|what) concerns?|what worries you|is there anything (?:worrying|that worries) you)\b/i) ?? pending('No exploration of ideas, concerns or expectations recorded.');
@@ -323,10 +323,20 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
       case 'questions_invited':
         return said(room, /\b(?:any questions|anything else you(?:'d| would) like to ask|do you have (?:any )?(?:other|further) questions)\b/i) ?? pending('No invitation for final questions recorded.');
       case 'safety_net': {
-        const condition = /\b(?:if|when)\b[^.!?]{0,110}?\b(?:come(?:s)? back|return(?:s)?|recur(?:s)?|recurrence|worsen(?:s)?|(?:get|gets|getting) (?:any )?worse|happens? again|(?:another|new|more) (?:symptoms?|episode|weakness))\b/i;
-        const help = /\b(?:call(?:ing)? (?:112|999|911|an ambulance|emergency services)|ambulance|come back|(?:go|head|return) (?:straight |back )?to (?:the )?(?:emergency|er\b|a&e\b|hospital|urgent care)|seek (?:urgent|emergency|medical) (?:help|care)|get (?:urgent|emergency|medical) help)\b/i;
-        const turn = room.find(turn => condition.test(turn.text) && help.test(turn.text.replace(condition, '')));
-        return turn ? pass(turn.text, turn.t) : pending('No advice on getting help for returning or worsening symptoms.');
+        const condition = /\b(?:if|when|should)\b[^.!?]{0,110}?\b(?:come(?:s)? back|return(?:s)?|recur(?:s)?|recurrence|worsen(?:s)?|(?:get|gets|getting) (?:any )?worse|happens? again|again|(?:another|new|more) (?:symptoms?|episode|weakness))\b/i;
+        const help = /\b(?:(?:call|phone|ring|dial)(?:ing)? (?:for )?(?:112|999|911|an ambulance|the ambulance|emergency services)|ambulance|come back|(?:go|head|return) (?:straight |back |directly )?to (?:the )?(?:emergency|er\b|a&e\b|hospital|urgent care)|seek (?:urgent|emergency|medical) (?:help|care)|get (?:urgent|emergency|medical) help)\b/gi;
+        // "do not call an ambulance" / "you don't need to call 112" is unsafe advice, not a safety net.
+        const negated = /\b(?:do not|don['’]?t|dont|no need to|never|shouldn['’]?t|should not|not)\b(?:\s+\w+){0,3}\s*$/i;
+        let unsafe: (typeof room)[number] | undefined;
+        for (const turn of room) {
+          if (!condition.test(turn.text)) continue;
+          const rest = turn.text.replace(condition, '');
+          const hits = [...rest.matchAll(help)];
+          if (hits.some(hit => !negated.test(rest.slice(Math.max(0, hit.index! - 40), hit.index)))) return pass(turn.text, turn.t);
+          if (hits.length) unsafe ??= turn;
+        }
+        return unsafe ? miss('Advised against getting help: ' + unsafe.text, unsafe.t)
+          : pending('No advice on getting help for returning or worsening symptoms.');
       }
       case 'eye_level': {
         const level = signal('eye_level', inConversation) ?? action('sit_down', inConversation);

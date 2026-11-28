@@ -10,6 +10,7 @@ import { createHintSound, createMistakeBeep } from './hintSound';
 import { createChecklistPanel } from './checklistPanel';
 import type { NoteRequest, NoteResponse } from '../../../shared/note';
 import './ui.css';
+import { installFeel } from './feel';
 
 export interface UIDeps {
   listCases(): Promise<CaseSummary[]>;
@@ -110,6 +111,7 @@ function recordPanel(c: CaseFile, signal: AbortSignal) {
 }
 
 export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
+  installFeel(root);
   let view = new AbortController();
   let lastHealth: Health = { openai: false, realtimeModel: '', textModel: '' };
   let hintAudio: AudioContext | undefined;
@@ -339,6 +341,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       record.close();
       if (!run(() => deps.onEnd(), 'Could not end the encounter.')) end.disabled = false;
     });
+    end.dataset.variant = 'danger';
     const topActions = element('div', 'vip-actions');
     topActions.append(record.toggle, end);
     right.append(topActions, record.panel);

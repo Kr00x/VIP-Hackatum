@@ -4,6 +4,9 @@ import type { AppMode, CaseFile, CaseSummary, Health, Phase, Report, Setting, St
 import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { bus } from '../bus';
 import { button, element, renderReport, textList } from './report';
+import { createLetterTool } from './letterTool';
+import { createNotePanel } from './notePanel';
+import type { NoteRequest, NoteResponse } from '../../../shared/note';
 import './ui.css';
 
 export interface UIDeps {
@@ -12,6 +15,8 @@ export interface UIDeps {
   onStart(o: { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean; visionSource: 'camera' | 'keyboard' }): void;
   onEnd(): void;
   onStudentText(text: string): void;
+  getNote(r: NoteRequest): Promise<NoteResponse>; // live clinical note (training panel)
+  generateCase(letter: string): Promise<{ id: string }>; // letter -> new case (start screen)
 }
 
 export interface UIController {
@@ -145,19 +150,24 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     next.disabled = true;
     fields.append(caseGroup, settings, next);
     form.append(fields);
-    content.append(heading, form);
+    const letter = createLetterTool({
+      enabled: health.textModel !== 'mock',
+      generate: text => deps.generateCase(text),
+      onCreated: id => { void listCases(id); },
+    });
+    content.append(heading, form, letter);
     page.append(content);
     const signal = show(page);
     let selected: CaseSummary | undefined;
 
-    async function listCases() {
+    async function listCases(preferredId?: string) {
       caseStatus.textContent = 'Loading cases…';
       retry.hidden = true;
       try {
         const cases = await deps.listCases();
         if (signal.aborted) return;
         caseCards.replaceChildren();
-        selected = cases[0];
+        selected = cases.find(summary => summary.id === preferredId) ?? cases[0];
         if (!selected) {
           caseStatus.textContent = 'No cases available.';
           retry.hidden = false;
@@ -500,6 +510,10 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       hint.setAttribute('role', 'status');
       left.insertBefore(training, status);
       left.insertBefore(hint, status);
+      // Live clinical note: training only, collapsed until the student opens it.
+      const note = createNotePanel({ caseFile: c, getNote: deps.getNote });
+      left.insertBefore(note.element, status);
+      subscriptions.push(() => note.dispose());
       let lastHintAt = -Infinity;
       subscriptions.push(
         bus.on('trust:change', change => {

@@ -313,3 +313,21 @@
   #ui .vip-record { max-height: 32dvh; }
   #ui .vip-report-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Live clinical note (training) */
+#ui .vip-note { width: min(100%, 300px); padding: 8px 10px; font-size: .85rem; max-height: min(46dvh, 420px); overflow: auto; }
+#ui .vip-note summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+#ui .vip-note-count { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--vip-control); color: var(--vip-accent); text-align: center; font-variant-numeric: tabular-nums; }
+#ui .vip-note-body { display: grid; gap: 6px; margin-top: 6px; }
+#ui .vip-note-section h4 { margin: 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--vip-muted); }
+#ui .vip-note-section ul { margin: 2px 0 0; padding-left: 16px; }
+#ui .vip-note-new { animation: vip-note-in 2.4s ease-out; }
+@keyframes vip-note-in { from { color: var(--vip-accent); } to { color: inherit; } }
+@media (prefers-reduced-motion: reduce) { #ui .vip-note-new { animation: none; } }
+
+/* Letter -> new patient (start screen) */
+#ui .vip-letter { margin-top: 18px; width: min(100%, 760px); }
+#ui .vip-letter summary { cursor: pointer; font-weight: 600; }
+#ui .vip-letter-body { display: grid; gap: 8px; margin-top: 10px; }
+#ui .vip-letter-text { width: 100%; min-height: 9em; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid var(--vip-border); background: var(--vip-control); color: var(--vip-text); font: inherit; }
+#ui .vip-letter button { justify-self: start; }

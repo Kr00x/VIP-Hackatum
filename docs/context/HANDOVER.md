@@ -2,6 +2,7 @@
 
 For a teammate joining mid-hackathon (Marco). This is the honest state: what it is, what we decided, what is real,
 what is built, what is left. Pair it with `CLAUDE.md` (how to run) and `Avelios_Presentation.pdf` (the challenge).
+**Updated 28 Nov:** everything changed since the first handover, with how and why, is in `CHANGES.md` next to this file.
 
 ## The challenge (Avelios, HackaTUM Nov 2026)
 Simulated-patient actors are the bottleneck in medical training. Build a virtual patient students can **talk** to:
@@ -12,8 +13,11 @@ that works. Explicitly **not needed**: login, polished UI, business plan or pitc
 patient-history extraction, feedback after the talk, a teacher tool to create cases, an avatar. Full brief in the PDF.
 
 ## Our concept (what makes us stand out)
-- Not voice-only: a **3D room** the student enters. The encounter starts before the chair — knock and enter on the
-  ward, call the patient into the clinic, or get stopped by a relative in the corridor.
+- Not voice-only: a **3D room** (a real scanned hospital room plus our own corridor) with realistic avatars. The
+  encounter starts in conversation at the bedside or desk, or a relative stops you in the corridor.
+- **The patient behaves like one**: about 80 % of facts come on the first fitting question, about 20 % important
+  ones (smoking, alcohol, stopped medicines) are played down and need follow-ups; the harness, not the model,
+  decides what may be said. Emotion is in the voice (crying, anger, relief).
 - **The patient watches**: a webcam reads body language (eye contact, distance, eye level). Standing over the patient
   while breaking bad news, or reading the record instead of looking at them, costs marks.
 - **Relatives + confidentiality**: a relative can be present and speak with their own voice; you must get the
@@ -27,10 +31,15 @@ patient-history extraction, feedback after the talk, a teacher tool to create ca
 ## Key decisions (and why)
 - **Realism over features.** A neurology inpatient never walks out or stands up on their own; at low trust the patient
   *withdraws in place* (turns away, short answers, asks for a break). We cut unrealistic/confusing features.
-- **Orientation first.** Name tags over each person, one line telling the student where they are and what to do,
-  named captions, few buttons; social actions happen by speaking, body language comes from the camera.
-- **Models.** OpenAI Realtime (`gpt-realtime-2.1`) for voice, `gpt-5.4-mini` for text/patient/eval/report; local Qwen
-  via Ollama as an offline fallback. Latency tuned: minimal reasoning + semantic turn detection + speak-first.
+- **Orientation first, but no free names.** One line telling the student where they are and what to do, few
+  buttons; social actions happen by speaking, body language comes from the camera. Name tags and caption names
+  appear only after the student asks who someone is (identity is part of the rubric).
+- **Conversation first.** No knocking ritual, no quiz popup (user test, Round 5).
+- **Models.** OpenAI Realtime (`gpt-realtime-2.1`) for voice, `gpt-5.4-mini` for text/patient/eval/report/observer,
+  `gpt-4o-mini-tts` for relatives in the room; local Qwen via Ollama as an offline fallback. Latency tuned: minimal
+  reasoning + semantic turn detection; Realtime gets only scene action tools, bookkeeping runs in an async observer.
+- **Role lock without fine-tuning.** Structured prompt (OpenAI realtime guide), facts gated by the harness (EasyMED
+  idea), a mid-sentence tripwire, and a live red-team suite that proves it.
 - **Honesty.** The rubric is *informed by* standards, never "validated/certified". Cases are fictional characters
   whose medical facts follow a real published report, or are team-authored pending clinician review.
 
@@ -46,10 +55,10 @@ patient-history extraction, feedback after the talk, a teacher tool to create ca
   GraSCCo (synthetic German) code path exists but is not in the pitch.
 
 ## What is built (on `master`)
-- 3D encounter: corridor/clinic/hallway/side-room, knock/enter/call-in, name tags, distinct relative looks.
+- 3D encounter: ward room (scan), clinic desk, corridor, side room; name tags after introductions; realistic avatars.
 - Voice patient (Realtime) + text fallback; role safety (no jailbreak); selective disclosure (trust-gated, withheld
   facts kept out of the prompt entirely); relatives speak via TTS with visible emotion; FAST exam on the avatar.
-- Confidentiality/consent flow; freeze-frame question once on severe bad news.
+- Confidentiality/consent flow (the freeze-frame quiz exists but is switched off after the user test).
 - 40-item standards rubric with per-item citations; report with overall + per-phase scores, 3 strengths /
   3 improvements, patient's private thoughts, and a Sources list.
 - PMC case-generation pipeline (`scripts/data/`), QA oracle (`cases/oracle/`), RAG grounding, and a paired
@@ -59,11 +68,19 @@ patient-history extraction, feedback after the talk, a teacher tool to create ca
 - Docs: DATA.md, STANDARDS.md, PITCH.md (4-min script + judge Q&A), DEMO-SCRIPT.md, CASES.md, eval results.
 - 8 photorealistic synthetic avatar portraits generated with FLUX/RealVisXL on a DGX Spark GPU (not real people).
 
+### Added 27–28 Nov (details in `CHANGES.md`)
+- Scanned hospital room + own corridor; realistic avatars for Frank, Linda, Tom, Margaret with synthesized visemes.
+- Gender-correct Realtime voices, emotion block in the prompt, trust bands, mood line.
+- Harness-governed disclosure (80 % direct / 20 % hidden with ladders), identity-gated names, tripwire.
+- Live measurements: role-break attacks 68/70 (both flagged replies were in role on review), edge cases 20/20,
+  0 leaks, first audio ~1.0–1.3 s, render 5.3 ms/frame, texture leak fixed.
+- `datasets/` with viewer, judge benchmark, paired oracle eval, guideline corpus (Wikipedia + Open RN textbook).
+
 ## What is left (status)
-- [ ] Convert the 8 portraits via Avaturn to rigged `.glb`, drop into `web/public/avatars/`, wire into the cases
-      (Frank/Linda/Tom/Margaret) so the son no longer looks like the father.
-- [ ] Run the no-RAG vs RAG oracle evaluation live and fill the TODO numbers in PITCH.md / oracle-results.md.
-- [ ] Test live voice + webcam on the demo laptop; record a backup video.
+- [x] Realistic avatars for Frank/Linda/Tom/Margaret (Avaturn/MetaPerson + `scripts/avatar-prep.ts`).
+- [ ] Finish the judge and oracle model comparisons (OpenAI vs qwen3.5:9b) and judge with vs without RAG; put the
+      numbers into PITCH.md; wire the guideline corpus into the app's report only if it helps.
+- [ ] Test live voice + webcam on the demo laptop in Chrome; record a backup video.
 - [ ] Mentor/clinician review of the cases; double-check the standards citations before slides.
 - [ ] Claire Donnelly and Hannah Collins were generated from the same PMID (24707268); regenerate one for variety.
 

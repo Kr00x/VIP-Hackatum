@@ -25,7 +25,9 @@ export function slugId(name: string, taken: Set<string>): string {
 
 // Examiners often type a short problem instead of pasting a letter. Short text without letter wording is a
 // description: the model may invent the rest of the history so it fits (and the scenario card says so).
-const LETTER_MARKERS = /\b(?:dear|sehr geehrte|diagnos|befund|anamnese|discharge|referral|entlassung|arztbrief|history of)/i;
+// Only letter wording (salutations, letter types) counts: clinical words like "history of" or "diagnosis" also appear
+// in short problems examiners type.
+const LETTER_MARKERS = /\b(?:dear|sehr geehrte|liebe kolleg|discharge summary|discharge letter|referral letter|entlassungsbrief|arztbrief|kind regards|mit freundlichen)/i;
 
 export function inputMode(text: string): 'letter' | 'description' {
   return text.trim().length < 600 && !LETTER_MARKERS.test(text) ? 'description' : 'letter';

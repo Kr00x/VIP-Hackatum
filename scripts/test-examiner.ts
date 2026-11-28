@@ -18,6 +18,10 @@ assert.equal(inputMode('58-jährige Frau, plötzlicher starker Kopfschmerz heute
 assert.equal(inputMode('Dear colleague, thank you for seeing Mrs Vogel.'), 'letter', 'a letter marker wins even when short');
 assert.equal(inputMode('Sehr geehrte Kollegin, wir berichten über Herrn Bauer.'), 'letter');
 assert.equal(inputMode('x'.repeat(650)), 'letter', 'long text is treated as a letter');
+// Clinical words examiners also use in short problems must not switch to the strict letter rule.
+assert.equal(inputMode('45-year-old man, no history of epilepsy, first seizure today at work.'), 'description');
+assert.equal(inputMode('Suspected diagnosis: migraine with aura. 30-year-old woman, flashing lights then headache.'), 'description');
+assert.equal(inputMode('Discharge summary: 70-year-old man after a minor stroke, aphasia resolved.'), 'letter');
 
 // 2. Voices: deterministic, matched to sex, never the avoided one, valid even for unknown sex.
 assert.ok(FEMALE.includes(voiceFor('F', 'erika-vogel')));

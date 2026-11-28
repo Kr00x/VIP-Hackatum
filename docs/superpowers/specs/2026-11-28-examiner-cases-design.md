@@ -23,7 +23,9 @@ No change to how cases are chosen or played. Never claim a description-mode case
 ## Approaches
 - Detection: (a) length + letter markers heuristic, (b) ask the model to classify first. **(a)**: free, instant,
   testable. Rule: description mode when the text is under 600 characters and has no letter markers
-  (dear, sehr geehrte, diagnos, befund, anamnese, discharge, referral, entlassung, arztbrief, history of).
+  (dear, sehr geehrte, liebe kolleg, discharge summary/letter, referral letter, entlassungsbrief, arztbrief, kind regards,
+  mit freundlichen). Final review dropped clinical words (history of, diagnosis, befund, anamnese): examiners use them in
+  short problems too.
 - Provenance: (a) reuse `authored` with a note, (b) new kind `generated`. **(b)**: the card would otherwise say
   "written by the team". Card text: "Generated from a doctor's letter provided by the examiner." / "Generated from a short
   problem description; the rest of the history was invented by the model to fit it."

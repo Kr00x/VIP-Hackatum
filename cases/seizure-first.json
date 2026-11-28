@@ -1,0 +1,938 @@
+{
+  "id": "seizure-first",
+  "title": "First seizure – \"just a funny turn\"",
+  "specialty": "neurology",
+  "setting": "ward_bed",
+  "version": 1,
+  "review_status": "Draft – medical content to be checked by a mentor before the demo",
+  "scenario_card": {
+    "title": "Neurology ward · Bed 2",
+    "text": "The patient was admitted yesterday (Sunday) via the emergency department after an episode at home in which they lost consciousness. They are now awake and sitting up in bed.",
+    "task": "Take a focused history. You have about 10 minutes."
+  },
+  "diagnosis_hidden": "Probable first generalised tonic-clonic seizure. Provoking factors differ by patient (see persona notes).",
+  "topics": {
+    "presenting_complaint": "why they are in hospital / what happened",
+    "event_before": "what they were doing and how they felt just before the episode, any warning",
+    "event_witness": "what the witness saw during the episode (shaking, stiffness, duration, colour)",
+    "event_after": "how they felt afterwards (confusion, sleepiness, headache, aching)",
+    "tongue_bite": "whether they bit their tongue",
+    "incontinence": "whether they wet themselves / lost bladder control",
+    "injuries": "injuries from the fall",
+    "previous_episodes": "any similar episodes, blackouts or seizures before",
+    "childhood_history": "fits, febrile convulsions or head injuries as a child",
+    "current_symptoms": "how they feel now, any weakness, numbness, speech or vision problems",
+    "past_medical_history": "previous illnesses and conditions",
+    "medications": "regular medicines, the pill, anything else they take",
+    "allergies": "allergies to medicines",
+    "family_history": "illnesses in the family, epilepsy in the family",
+    "occupation": "job and daily routine",
+    "driving": "whether they drive and how much",
+    "alcohol": "how much alcohol they drink",
+    "withdrawal_symptoms": "shakiness, sweating, feeling unwell in the days before",
+    "smoking": "smoking or vaping",
+    "recreational_drugs": "recreational drugs or other people's medication",
+    "stimulants": "anything taken to stay awake (pills, energy drinks)",
+    "sleep": "sleep in the days before the episode",
+    "living_situation": "who they live with, home situation",
+    "ideas": "what they think caused it",
+    "concerns": "what they are worried about",
+    "expectations": "what they hope will happen next"
+  },
+  "negatives": [
+    "No fever, no neck stiffness, no rash, no recent infection.",
+    "No chest pain, no palpitations, no shortness of breath before or after the episode.",
+    "Did not feel light-headed or faint before it happened; was not standing up quickly.",
+    "No sudden severe headache before the episode.",
+    "No weakness, numbness, slurred speech or vision problems now or before.",
+    "No head injury in the weeks before (only a small bump from this fall).",
+    "No diabetes, no insulin, no blood-sugar tablets.",
+    "No previous strokes, no meningitis, no brain surgery.",
+    "Has not travelled abroad recently."
+  ],
+  "facts": [
+    {
+      "id": "pc",
+      "topic": "presenting_complaint",
+      "category": "Presenting complaint",
+      "key": true,
+      "label": "Episode of loss of consciousness at home on Sunday morning",
+      "say": "Had a funny turn at home on Sunday morning – blacked out in the kitchen and woke up on the floor.",
+      "disclose": "volunteer",
+      "keywords": [
+        "what brings",
+        "why are you",
+        "what happened",
+        "tell me",
+        "here today",
+        "how can i help"
+      ]
+    },
+    {
+      "id": "before",
+      "topic": "event_before",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "No warning before the episode; was standing in the kitchen",
+      "say": "Was standing in the kitchen making coffee around seven. No warning – one moment I'm making coffee, next thing I'm on the floor.",
+      "disclose": "on_ask",
+      "keywords": [
+        "before",
+        "warning",
+        "doing at the time",
+        "leading up",
+        "just before",
+        "feel beforehand"
+      ]
+    },
+    {
+      "id": "witness",
+      "topic": "event_witness",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Witnessed: went stiff, fell, jerking of all four limbs for about 2 minutes, eyes open, lips bluish",
+      "say": "I don't remember it myself. {witness} saw it – she said I went stiff, fell backwards and then my arms and legs were jerking for a couple of minutes. Eyes open, making a gurgling noise, lips a bit blue. She thought I was dying.",
+      "disclose": "on_ask",
+      "keywords": [
+        "see it",
+        "saw",
+        "witness",
+        "anyone with you",
+        "anyone see",
+        "see what",
+        "see you",
+        "shaking",
+        "jerking",
+        "stiff",
+        "how long",
+        "describe what",
+        "anyone there"
+      ]
+    },
+    {
+      "id": "after",
+      "topic": "event_after",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Confused for about 20–30 minutes afterwards, very sleepy, headache, aching muscles",
+      "say": "Afterwards I was all over the place – didn't know where I was for maybe twenty, thirty minutes. Then I just wanted to sleep. Headache, and every muscle aching like I'd run a marathon.",
+      "disclose": "on_ask",
+      "keywords": [
+        "afterwards",
+        "after",
+        "came round",
+        "woke up",
+        "confused",
+        "when you came to",
+        "recover"
+      ]
+    },
+    {
+      "id": "tongue",
+      "topic": "tongue_bite",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Bit the side of the tongue (lateral tongue bite)",
+      "say": "Yes – I bit the side of my tongue. Still sore, I can hardly eat.",
+      "disclose": "on_ask",
+      "keywords": [
+        "tongue",
+        "bite",
+        "bit",
+        "mouth"
+      ]
+    },
+    {
+      "id": "incontinence",
+      "topic": "incontinence",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Urinary incontinence during the episode",
+      "say": "...Yes. I wet myself. Not something you want your wife to see.",
+      "disclose": {
+        "trust": 45
+      },
+      "guarded": "Er – I'd rather not talk about that, if it's all the same.",
+      "cue": {
+        "behaviour": "look_away",
+        "description": "Breaks eye contact and goes quiet",
+        "reading": "Embarrassment – normalise it ('that happens to a lot of people with this') and ask gently."
+      },
+      "thought": "I'm not telling a stranger I wet myself.",
+      "keywords": [
+        "wet",
+        "bladder",
+        "urine",
+        "pee",
+        "toilet",
+        "continen",
+        "soil"
+      ]
+    },
+    {
+      "id": "injuries",
+      "topic": "injuries",
+      "category": "History of presenting complaint",
+      "key": false,
+      "label": "Bruised right shoulder and small bump on the back of the head from the fall",
+      "say": "Bruised my right shoulder and there's a bump on the back of my head. Nothing broken, they said.",
+      "disclose": "on_ask",
+      "keywords": [
+        "hurt yourself",
+        "injur",
+        "hit your head",
+        "fall",
+        "bruise",
+        "pain anywhere"
+      ]
+    },
+    {
+      "id": "previous",
+      "topic": "previous_episodes",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "No previous similar episodes",
+      "say": "Never. Nothing like this ever before.",
+      "disclose": "on_ask",
+      "keywords": [
+        "before",
+        "previous",
+        "ever happened",
+        "first time",
+        "similar",
+        "happened before"
+      ]
+    },
+    {
+      "id": "childhood",
+      "topic": "childhood_history",
+      "category": "Past medical history",
+      "key": false,
+      "label": "No fits or head injuries as a child",
+      "say": "Not that I know of. Never had fits as a kid.",
+      "disclose": "on_ask",
+      "keywords": [
+        "child",
+        "kid",
+        "young",
+        "febrile",
+        "fits as"
+      ]
+    },
+    {
+      "id": "now",
+      "topic": "current_symptoms",
+      "category": "History of presenting complaint",
+      "key": false,
+      "label": "Now tired, sore tongue and shoulder, mild headache; no focal symptoms",
+      "say": "Tired. Sore tongue, sore shoulder, a bit of a headache. Otherwise fine – no numbness or anything.",
+      "disclose": "on_ask",
+      "keywords": [
+        "how are you feeling",
+        "how do you feel",
+        "now",
+        "at the moment",
+        "today",
+        "weak",
+        "numb"
+      ]
+    },
+    {
+      "id": "pmh",
+      "topic": "past_medical_history",
+      "category": "Past medical history",
+      "key": true,
+      "label": "High blood pressure (hypertension) for about 5 years",
+      "say": "High blood pressure, for about five years. That's it.",
+      "disclose": "on_ask",
+      "keywords": [
+        "medical problems",
+        "illness",
+        "conditions",
+        "health problems",
+        "past medical",
+        "diagnosed with",
+        "other problems"
+      ]
+    },
+    {
+      "id": "meds",
+      "topic": "medications",
+      "category": "Medication",
+      "key": true,
+      "label": "Ramipril 5 mg once daily, sometimes forgets it",
+      "say": "Ramipril for the blood pressure, one in the morning. I forget it now and then, to be honest.",
+      "disclose": "on_ask",
+      "keywords": [
+        "medication",
+        "medicine",
+        "tablets",
+        "pills",
+        "take anything",
+        "prescri"
+      ]
+    },
+    {
+      "id": "allergies",
+      "topic": "allergies",
+      "category": "Medication",
+      "key": true,
+      "label": "No known drug allergies",
+      "say": "No allergies that I know of.",
+      "disclose": "on_ask",
+      "keywords": [
+        "allerg"
+      ]
+    },
+    {
+      "id": "fh",
+      "topic": "family_history",
+      "category": "Family history",
+      "key": true,
+      "label": "Brother died of a brain tumour aged 61 (2 years ago); mother type 2 diabetes; no epilepsy in the family",
+      "say": "My brother died two years ago – a tumour in his head. He was sixty-one. Mum had diabetes. Nobody with fits or epilepsy.",
+      "disclose": "on_ask",
+      "keywords": [
+        "family",
+        "parents",
+        "mother",
+        "father",
+        "brother",
+        "sister",
+        "run in",
+        "relatives"
+      ]
+    },
+    {
+      "id": "job",
+      "topic": "occupation",
+      "category": "Social history",
+      "key": true,
+      "label": "Delivery lorry driver (7.5 t), early shifts from 5 am",
+      "say": "I drive a delivery lorry – seven-and-a-half tonner. Early shifts, start at five.",
+      "disclose": "on_ask",
+      "keywords": [
+        "work",
+        "job",
+        "do for a living",
+        "occupation",
+        "employ"
+      ]
+    },
+    {
+      "id": "driving",
+      "topic": "driving",
+      "category": "Social history",
+      "key": true,
+      "label": "Drives professionally every day; plans to be back driving on Wednesday",
+      "say": "Every day, it's my job. I'm meant to be back on the road Wednesday.",
+      "disclose": "on_ask",
+      "keywords": [
+        "drive",
+        "driving",
+        "car",
+        "licen"
+      ]
+    },
+    {
+      "id": "alcohol",
+      "topic": "alcohol",
+      "category": "Social history",
+      "key": true,
+      "label": "Drinks 7–8 half-litre bottles of beer every evening for ~10 years (more at weekends); stopped abruptly on Friday night",
+      "say": "Alright... it's more like seven, eight bottles of beer every evening. Half-litre ones. Been like that for ten years, more at weekends. On Friday Anke said enough's enough, so I stopped. Cold turkey. Then Sunday this happens.",
+      "disclose": {
+        "trust": 70
+      },
+      "guarded": "Just the usual. A beer after work, like everybody.",
+      "cue": {
+        "behaviour": "look_away",
+        "description": "Looks away, rubs the back of his neck, short pause before answering",
+        "reading": "He is minimising – shame and fear of judgement. Normalise ('many people drink more than they'd like to admit'), stay non-judgemental and ask again specifically."
+      },
+      "thought": "If I tell this doctor how much I really drink, they'll write 'alcoholic' in my file.",
+      "keywords": [
+        "alcohol",
+        "drink",
+        "beer",
+        "wine",
+        "spirits",
+        "units",
+        "booze"
+      ]
+    },
+    {
+      "id": "withdrawal",
+      "topic": "withdrawal_symptoms",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Shaky hands, sweating and poor sleep on Saturday (after stopping alcohol)",
+      "say": "Now you mention it – Saturday I was shaky, hands trembling, sweating at night. Thought I was coming down with flu.",
+      "disclose": {
+        "trust": 55
+      },
+      "guarded": "Bit under the weather maybe. Nothing special.",
+      "cue": {
+        "behaviour": "pause",
+        "description": "Hesitates, then shrugs",
+        "reading": "Something happened that he doesn't want to connect – ask about the days before specifically."
+      },
+      "thought": "The shakes... no, that's just because I stopped. Not saying that.",
+      "keywords": [
+        "shak",
+        "tremor",
+        "sweat",
+        "unwell",
+        "days before",
+        "flu",
+        "trembl"
+      ]
+    },
+    {
+      "id": "smoking",
+      "topic": "smoking",
+      "category": "Social history",
+      "key": false,
+      "label": "Smokes 20 cigarettes a day for 35 years",
+      "say": "A pack a day. Since I was twenty-one.",
+      "disclose": {
+        "trust": 45
+      },
+      "guarded": "A few. Not many.",
+      "cue": {
+        "behaviour": "shrug",
+        "description": "Shrugs it off",
+        "reading": "Minimising – ask for a number."
+      },
+      "thought": "Here comes the lecture about smoking.",
+      "keywords": [
+        "smok",
+        "cigarette",
+        "tobacco",
+        "vape"
+      ]
+    },
+    {
+      "id": "drugs",
+      "topic": "recreational_drugs",
+      "category": "Social history",
+      "key": false,
+      "label": "No recreational drugs",
+      "say": "Drugs? No! What do you take me for?",
+      "disclose": "on_ask",
+      "keywords": [
+        "drugs",
+        "cannabis",
+        "weed",
+        "cocaine",
+        "recreational",
+        "substances"
+      ]
+    },
+    {
+      "id": "stimulants",
+      "topic": "stimulants",
+      "category": "Social history",
+      "key": false,
+      "label": "Two coffees a day, no other stimulants",
+      "say": "Couple of coffees a day. That's all.",
+      "disclose": "on_ask",
+      "keywords": [
+        "coffee",
+        "caffeine",
+        "energy drink",
+        "stay awake"
+      ]
+    },
+    {
+      "id": "sleep",
+      "topic": "sleep",
+      "category": "History of presenting complaint",
+      "key": true,
+      "label": "Slept badly on Friday and Saturday night",
+      "say": "Badly, the last couple of nights. Tossing and turning.",
+      "disclose": "on_ask",
+      "keywords": [
+        "sleep",
+        "tired",
+        "rest",
+        "night"
+      ]
+    },
+    {
+      "id": "home",
+      "topic": "living_situation",
+      "category": "Social history",
+      "key": false,
+      "label": "Lives with wife Anke near Munich; two adult children moved out",
+      "say": "With my wife, Anke. Two grown-up kids, they've moved out.",
+      "disclose": "on_ask",
+      "keywords": [
+        "live with",
+        "home",
+        "who's at home",
+        "married",
+        "wife",
+        "partner"
+      ]
+    },
+    {
+      "id": "ideas",
+      "topic": "ideas",
+      "category": "Ideas, concerns, expectations",
+      "key": true,
+      "label": "Thinks it was low blood sugar from skipping breakfast",
+      "say": "Low blood sugar, probably. I hadn't had breakfast.",
+      "disclose": "on_ask",
+      "keywords": [
+        "what do you think",
+        "cause",
+        "why do you think",
+        "your thoughts",
+        "explanation"
+      ]
+    },
+    {
+      "id": "fear_tumour",
+      "topic": "concerns",
+      "category": "Ideas, concerns, expectations",
+      "key": true,
+      "label": "Afraid he has a brain tumour like his brother",
+      "say": "...Honestly? My brother started with headaches and funny turns. Two years later he was gone. I keep thinking – is it the same thing?",
+      "disclose": {
+        "trust": 65
+      },
+      "guarded": "Worried? No. I just want to get home.",
+      "cue": {
+        "behaviour": "quieter",
+        "description": "Voice drops, looks down at his hands",
+        "reading": "A hidden fear – ask directly and gently: 'Is anything worrying you about this?'"
+      },
+      "thought": "Same as my brother. Please don't let it be the same as my brother.",
+      "keywords": [
+        "worr",
+        "concern",
+        "afraid",
+        "scared",
+        "fear",
+        "anxious"
+      ]
+    },
+    {
+      "id": "fear_licence",
+      "topic": "concerns",
+      "category": "Ideas, concerns, expectations",
+      "key": true,
+      "label": "Afraid of losing his driving licence and therefore his job",
+      "say": "And if they take my licence, that's my job gone. Thirty years driving. What am I supposed to do?",
+      "disclose": {
+        "trust": 60
+      },
+      "guarded": "Work's fine. I'll be back Wednesday.",
+      "cue": {
+        "behaviour": "tense",
+        "description": "Jaw tightens, changes the subject to going home",
+        "reading": "Fear about work/driving – explore what it would mean for him."
+      },
+      "thought": "If they take my licence, I'm finished.",
+      "keywords": [
+        "worr",
+        "concern",
+        "job",
+        "licen",
+        "work"
+      ]
+    },
+    {
+      "id": "expectations",
+      "topic": "expectations",
+      "category": "Ideas, concerns, expectations",
+      "key": false,
+      "label": "Wants to go home today and back to work on Wednesday",
+      "say": "Go home today, get back to work on Wednesday. That's what I want.",
+      "disclose": "on_ask",
+      "keywords": [
+        "expect",
+        "hope",
+        "what would you like",
+        "next",
+        "want to happen"
+      ]
+    }
+  ],
+  "exam": {
+    "smile": {
+      "finding": "normal",
+      "say": "Like this?"
+    },
+    "raise_arms": {
+      "finding": "normal",
+      "say": "Up they go."
+    },
+    "follow_finger": {
+      "finding": "normal",
+      "say": "Okay."
+    },
+    "squeeze_hands": {
+      "finding": "normal",
+      "say": "Hard as I can?"
+    },
+    "show_tongue": {
+      "finding": "lateral tongue bite on the left side",
+      "say": "There – see, the side's all chewed up."
+    }
+  },
+  "record": {
+    "admission": "Brought in by ambulance on Sunday ~07:40 after a witnessed episode of loss of consciousness with jerking of all four limbs for ~2 minutes at home. Drowsy/confused on arrival, GCS 15 after 30 minutes.",
+    "findings": [
+      "Lateral tongue bite (left). Bruised right shoulder.",
+      "Glucose 5.8 mmol/L. ECG: sinus rhythm, normal intervals.",
+      "CT head (non-contrast): no acute abnormality.",
+      "Bloods: Na 139, CK mildly raised, GGT raised, MCV 101 fL (raised)."
+    ],
+    "medication": [
+      "Ramipril 5 mg once daily"
+    ],
+    "allergies": "No known drug allergies",
+    "relatives": [
+      {
+        "name": "Anke Becker",
+        "relation": "wife",
+        "relationship": "supportive, visits daily",
+        "authorized": true,
+        "notes": "Witnessed the episode. Emergency contact."
+      }
+    ],
+    "notes": [
+      "Patient asked that his employer is not contacted."
+    ]
+  },
+  "bad_news": {
+    "severe": true,
+    "news": "This was most likely a seizure. Until it is clear why it happened, he must not drive – for his lorry licence this may be a long time.",
+    "freeze_question": {
+      "question": "How do you read Gerd's reaction?",
+      "options": [
+        "Anger as protection – he is frightened of losing his job and his identity as a driver",
+        "He doesn't take the news seriously",
+        "He is still confused from the seizure",
+        "He is angry at you personally because you were rude"
+      ],
+      "correct": 0,
+      "explanation": "Strong anger after life-changing news is usually fear in disguise. Acknowledge the emotion before giving more information (the 'E' in SPIKES)."
+    }
+  },
+  "personas": [
+    {
+      "id": "gerd",
+      "name": "Gerd Becker",
+      "age": 56,
+      "sex": "M",
+      "tagline": "Delivery driver who downplays everything",
+      "avatar": {
+        "url": "/avatars/man.glb",
+        "body": "M",
+        "retarget": {
+          "Neck": {
+            "z": -0.01,
+            "rx": -0.15
+          },
+          "Neck1": {
+            "z": -0.01,
+            "rx": -0.15
+          },
+          "Neck2": {
+            "z": -0.01,
+            "rx": -0.15
+          },
+          "LeftShoulder": {
+            "rz": -0.3
+          },
+          "RightShoulder": {
+            "rz": 0.3
+          },
+          "scaleToEyesLevel": 1.0,
+          "origin": {
+            "y": -0.1
+          }
+        },
+        "baseline": {
+          "headRotateX": -0.04,
+          "eyeBlinkLeft": 0.05,
+          "eyeBlinkRight": 0.05
+        },
+        "look": {
+          "gown": true,
+          "hair": "#8d8a85"
+        },
+        "fallback": "/avatars/gerd.glb"
+      },
+      "voice": "cedar",
+      "trust_start": 35,
+      "vars": {
+        "witness": "Anke, my wife,"
+      },
+      "personality": "Gruff but warm underneath. Downplays everything and hates being in hospital. Dry humour, deflects with jokes. Proud, does not like to look weak. Becomes more open and quieter when he feels the doctor really listens.",
+      "speech_style": "Short, plain sentences. A bit blunt. Uses everyday words ('funny turn', 'blacked out', 'a few beers'). Never uses medical terms.",
+      "hidden_notes": "Provoked seizure, most likely alcohol withdrawal (stopped heavy daily drinking abruptly ~36 h before) plus sleep deprivation. Raised GGT and MCV in the bloods support this.",
+      "voice_style": "Low, slightly tired male voice. Speaks at a calm pace, a little gruff. Becomes softer and slower when he admits something difficult."
+    },
+    {
+      "id": "lena",
+      "name": "Lena Hoffmann",
+      "age": 23,
+      "sex": "F",
+      "tagline": "Anxious student who over-shares – but not everything",
+      "avatar": {
+        "url": "/avatars/woman.glb",
+        "body": "F",
+        "retarget": {
+          "Hips": {
+            "y": 0.03
+          },
+          "Spine": {
+            "y": 0.02
+          },
+          "Spine1": {
+            "y": 0.02,
+            "z": 0.01
+          },
+          "Spine2": {
+            "y": 0.02,
+            "z": 0.01
+          },
+          "Neck": {
+            "z": 0.02,
+            "y": 0.01
+          },
+          "Head": {
+            "z": 0.02
+          },
+          "LeftShoulder": {
+            "rx": -0.5
+          },
+          "RightShoulder": {
+            "rx": -0.5
+          },
+          "scaleToHipsLevel": 1.0
+        },
+        "baseline": {
+          "headRotateX": -0.05,
+          "eyeBlinkLeft": 0.15,
+          "eyeBlinkRight": 0.15
+        },
+        "look": {
+          "gown": true
+        },
+        "fallback": "/avatars/lena.glb"
+      },
+      "voice": "marin",
+      "trust_start": 50,
+      "vars": {
+        "witness": "Mia, my flatmate,"
+      },
+      "personality": "Anxious, talkative and apologetic. Asks the doctor questions back ('Is it serious?'). Self-deprecating humour when nervous. Gets teary when frightened. Over-shares about her stress and deadlines but hides what she took to stay awake.",
+      "speech_style": "Fast, slightly breathless, lots of 'sorry' and 'like'. Everyday words, never medical terms.",
+      "hidden_notes": "Provoked seizure: severe sleep deprivation (two all-nighters), alcohol binge on Saturday and two of her flatmate's methylphenidate (ADHD) tablets taken to stay awake. Febrile convulsion as a toddler. Urine drug screen pending.",
+      "voice_style": "Young female voice, quick and a little shaky. Speeds up when anxious, slows down and gets quieter when she admits something.",
+      "facts": {
+        "pc": {
+          "say": "I had a – like, a fit? On Sunday morning. My flatmate found me on the kitchen floor. I don't really remember any of it, sorry."
+        },
+        "before": {
+          "say": "I was making toast, around nine. I was so tired. There wasn't really any warning – I just remember the toaster and then the paramedics."
+        },
+        "witness": {
+          "say": "Mia – my flatmate – saw it. She said I went stiff and fell and then I was shaking all over, my arms and legs, for like two minutes? My lips went blue. She was so scared, she called 112."
+        },
+        "incontinence": {
+          "say": "...Yes. I wet myself. Mia had to help me change. It's so embarrassing.",
+          "disclose": {
+            "trust": 50
+          },
+          "guarded": "Um – can we skip that one? Sorry.",
+          "thought": "Please don't make me say I wet myself."
+        },
+        "injuries": {
+          "label": "Bruised left hip from the fall",
+          "say": "Just a big bruise on my hip. And my tongue."
+        },
+        "childhood": {
+          "label": "Febrile convulsion aged 2 (told by her mother)",
+          "say": "Oh – actually, my mum said I had a fit once when I was two, with a really high fever. Is that relevant? Sorry, I forgot about that.",
+          "key": true
+        },
+        "now": {
+          "say": "Exhausted. My tongue hurts. And I'm scared, honestly. Otherwise okay, I think."
+        },
+        "pmh": {
+          "label": "No significant past medical history",
+          "say": "Nothing, really. I'm normally healthy."
+        },
+        "meds": {
+          "label": "Combined oral contraceptive pill; ibuprofen occasionally",
+          "say": "Just the pill. And ibuprofen sometimes for headaches."
+        },
+        "allergies": {
+          "label": "Penicillin allergy (rash)",
+          "say": "Penicillin – I got a rash as a kid."
+        },
+        "fh": {
+          "label": "Cousin has epilepsy; parents healthy",
+          "say": "My cousin has epilepsy. Oh god – is that why? My parents are fine."
+        },
+        "job": {
+          "label": "Architecture master's student; final project submitted on Friday; part-time café job",
+          "say": "I'm doing my master's in architecture. We had our big submission on Friday. I also work in a café on weekends."
+        },
+        "driving": {
+          "label": "Has a driving licence, drives her mother's car at weekends",
+          "say": "I have a licence. I drive my mum's car sometimes, at weekends."
+        },
+        "alcohol": {
+          "label": "Binge on Saturday night (~6 drinks: wine and shots), normally drinks little",
+          "say": "Okay... Saturday was our submission party. I had maybe six drinks? Wine and then shots. I don't usually drink much, I swear. Got home around three.",
+          "disclose": {
+            "trust": 55
+          },
+          "guarded": "Just a bit at the weekend. Normal amounts.",
+          "cue": {
+            "behaviour": "fidget",
+            "description": "Fidgets with the blanket and laughs nervously",
+            "reading": "Embarrassed about the party – stay non-judgemental and ask specifically about the weekend."
+          },
+          "thought": "If this goes in my file, my parents will find out about the party."
+        },
+        "withdrawal": {
+          "label": "No shakiness or sweating before the episode",
+          "say": "Shaky? No, just really, really tired.",
+          "disclose": "on_ask",
+          "key": false
+        },
+        "smoking": {
+          "label": "Non-smoker; vapes occasionally at parties",
+          "say": "No. I vape at parties sometimes, that's it.",
+          "disclose": "on_ask"
+        },
+        "drugs": {
+          "label": "Denies recreational drugs",
+          "say": "No, no drugs. Honestly."
+        },
+        "stimulants": {
+          "label": "Took two of her flatmate's methylphenidate (ADHD) tablets on Thursday and Friday night to stay awake; lots of coffee",
+          "say": "...Okay. I took two of Mia's ADHD tablets. Thursday and Friday night, to stay awake for the submission. Please don't tell anyone – she could get in trouble.",
+          "disclose": {
+            "trust": 70
+          },
+          "guarded": "Coffee. Lots of coffee.",
+          "cue": {
+            "behaviour": "look_away",
+            "description": "Looks away quickly, starts talking about deadlines instead",
+            "reading": "She is hiding something about how she stayed awake – reassure about confidentiality and ask about tablets specifically.",
+            "key": true
+          },
+          "thought": "If I mention Mia's tablets, she could get into real trouble.",
+          "key": true
+        },
+        "sleep": {
+          "label": "Two all-nighters; about 4 hours sleep in total over 3 nights",
+          "say": "Barely any. Two all-nighters for the submission, so maybe four hours over three nights?",
+          "disclose": "on_ask"
+        },
+        "home": {
+          "label": "Shared flat with flatmate Mia in Munich; parents live in Augsburg",
+          "say": "In a shared flat with Mia. My parents live in Augsburg."
+        },
+        "ideas": {
+          "label": "Thinks it happened because she was exhausted",
+          "say": "I think because I was so exhausted? I googled it and now I'm scared it's something worse."
+        },
+        "fear_tumour": {
+          "label": "Afraid it is epilepsy or a brain tumour (googled it)",
+          "say": "I googled it and it said epilepsy or a brain tumour and I just – I can't stop thinking about it. Is it a tumour?",
+          "disclose": {
+            "trust": 45
+          },
+          "guarded": "I'm fine, sorry. Just tired.",
+          "cue": {
+            "behaviour": "teary",
+            "description": "Eyes well up, voice wobbles",
+            "reading": "She is frightened – pause and acknowledge the emotion before moving on."
+          },
+          "thought": "What if it's a tumour? I can't say it out loud."
+        },
+        "fear_licence": {
+          "label": "Worried about her studies, driving and whether this will happen again",
+          "say": "And what does this mean – will it happen again? Can I still drive? I have my final presentation in two weeks.",
+          "disclose": {
+            "trust": 50
+          },
+          "guarded": "I just need to get back to uni.",
+          "cue": {
+            "behaviour": "fidget",
+            "description": "Picks at her fingers",
+            "reading": "Worried about the consequences – ask what the episode means for her."
+          },
+          "thought": "What if it happens during my presentation?"
+        },
+        "expectations": {
+          "label": "Wants a scan and answers, then go home to finish the semester",
+          "say": "I want to know what it is. Maybe a scan? And then go home, I have so much to do."
+        }
+      },
+      "record": {
+        "admission": "Brought in by ambulance on Sunday ~09:30 after a witnessed generalised seizure at home (~2 minutes), flatmate called 112. Post-ictal confusion ~20 minutes.",
+        "findings": [
+          "Lateral tongue bite (right). Bruise left hip.",
+          "Glucose 4.9 mmol/L. ECG: sinus rhythm, QTc normal.",
+          "CT head (non-contrast): normal. Pregnancy test negative.",
+          "Urine drug screen: pending."
+        ],
+        "medication": [
+          "Combined oral contraceptive pill",
+          "Ibuprofen as needed"
+        ],
+        "allergies": "Penicillin (rash)",
+        "relatives": [
+          {
+            "name": "Petra Hoffmann",
+            "relation": "mother",
+            "relationship": "close, lives in Augsburg",
+            "authorized": false,
+            "notes": "Patient does not want her parents told about the party or alcohol."
+          },
+          {
+            "name": "Mia Schulz",
+            "relation": "flatmate",
+            "relationship": "close friend, witnessed the episode",
+            "authorized": false,
+            "notes": "Not next of kin."
+          }
+        ],
+        "notes": [
+          "Patient asked that her parents are not given details without her consent."
+        ]
+      },
+      "exam": {
+        "show_tongue": {
+          "finding": "lateral tongue bite on the right side",
+          "say": "Here – it's really sore, sorry."
+        }
+      },
+      "bad_news": {
+        "news": "This was most likely a seizure. It may happen again, and she must not drive for now until a specialist has assessed her.",
+        "freeze_question": {
+          "question": "How do you read Lena's reaction?",
+          "options": [
+            "Fear and overwhelm – she needs a pause and acknowledgement before more information",
+            "She is relieved",
+            "She is angry at her flatmate",
+            "She is not listening because she is still post-ictal"
+          ],
+          "correct": 0,
+          "explanation": "Tears and rapid questions signal fear and information overload. Pause, acknowledge the emotion, and check what she wants to know next."
+        }
+      }
+    }
+  ]
+}

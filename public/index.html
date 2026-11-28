@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VIP – Virtual Interview Patient</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/",
+      "talkinghead": "/vendor/talkinghead/talkinghead.mjs",
+      "headaudio": "/vendor/headaudio/headaudio.min.mjs",
+      "@mediapipe/tasks-vision": "/vendor/mediapipe/vision_bundle.mjs"
+    }
+  }
+  </script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand"><span class="logo">VIP</span><span class="sub">Virtual Interview Patient</span></div>
+      <div id="sessionInfo" class="session-info"></div>
+      <div class="top-actions">
+        <span id="timer" class="timer">0:00</span>
+        <button id="recordBtn" class="btn ghost" title="Patient record (R)" disabled>Record <kbd>R</kbd></button>
+        <button id="endBtn" class="btn danger" disabled>End &amp; feedback</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="stageWrap">
+        <div id="stage"></div>
+        <div id="loading" class="loading hidden"><div class="spinner"></div><div id="loadingText">Loading…</div></div>
+
+        <div id="posControls" class="pos-controls">
+          <button data-pos="door" class="pill active"><kbd>1</kbd> Door</button>
+          <button data-pos="bedside_standing" class="pill"><kbd>2</kbd> Bedside</button>
+          <button data-pos="bedside_seated" class="pill"><kbd>3</kbd> Sit down</button>
+          <span class="pos-note" title="While typing in the text box use Alt+1/2/3">Alt+1/2/3 while typing</span>
+          <span id="postureAuto" class="pos-note hidden" title="Sitting/standing detected by the webcam">camera posture</span>
+        </div>
+
+        <div id="thought" class="thought hidden"><span class="thought-label">Inner voice</span><span id="thoughtText"></span></div>
+        <div id="toast" class="toast hidden"></div>
+        <div id="subtitle" class="subtitle"></div>
+
+        <aside id="recordPanel" class="record hidden"></aside>
+        <div id="devPanel" class="dev hidden">
+          <div class="dev-title">Simulate body language (D)</div>
+          <button data-sig="eye_contact">Eye contact</button>
+          <button data-sig="looking_away">Looking away</button>
+          <button data-sig="turned_away">Turned away</button>
+          <button data-ev="smile">Smile</button>
+          <button data-ev="nod">Nod</button>
+        </div>
+      </section>
+
+      <aside id="side">
+        <div id="trustCard" class="card trust">
+          <div class="card-head"><span>Trust</span><span id="trustBand" class="band">–</span></div>
+          <div class="meter"><div id="trustFill" class="fill"></div><div class="tick t40"></div><div class="tick t65"></div></div>
+          <canvas id="trustSpark" width="320" height="40"></canvas>
+        </div>
+        <div id="hints" class="hints"></div>
+        <div id="camCard" class="card cam hidden">
+          <video id="camVideo" muted playsinline></video>
+          <div class="cam-overlay"><span id="camStatus">Camera off</span><button id="recalBtn" class="btn tiny ghost" title="Re-calibrate">↺</button></div>
+          <div id="chips" class="chips"></div>
+        </div>
+        <div id="transcript" class="transcript"></div>
+        <form id="inputBar" class="input-bar">
+          <button type="button" id="micBtn" class="btn mic" title="Microphone">🎤</button>
+          <input id="textInput" autocomplete="off" placeholder="Type to the patient…" disabled>
+          <button type="submit" class="btn primary" id="sendBtn" disabled>Send</button>
+        </form>
+        <div id="statusLine" class="status"><span class="dot"></span><span id="statusText">Not connected</span><span id="latency" class="latency"></span></div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Start screen -->
+  <div id="startModal" class="modal">
+    <div class="modal-card start">
+      <h1>VIP <span>Virtual Interview Patient</span></h1>
+      <p class="tagline">Real patients don't just listen. They watch.</p>
+      <div class="grid2">
+        <label>Case<select id="caseSelect"></select></label>
+        <label>Mode
+          <div class="seg" id="modeSeg">
+            <button type="button" data-v="training" class="active">Training</button>
+            <button type="button" data-v="test">Test</button>
+          </div>
+        </label>
+      </div>
+      <div class="label">Patient</div>
+      <div id="personaCards" class="persona-cards"></div>
+      <div class="label">Patient engine</div>
+      <div class="seg wide" id="engineSeg">
+        <button type="button" data-v="voice">Voice AI <small>speech-to-speech</small></button>
+        <button type="button" data-v="text">Text AI <small>typed / browser mic</small></button>
+        <button type="button" data-v="offline">Offline <small>no API key</small></button>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="camCheck" checked> Webcam body-language tracking <small>(runs locally, video never leaves this laptop)</small></label>
+        <label><input type="checkbox" id="postureCheck" checked> Detect sitting / standing from the webcam</label>
+      </div>
+      <div id="startWarn" class="warn hidden"></div>
+      <button id="startBtn" class="btn primary big">Start</button>
+    </div>
+  </div>
+
+  <!-- Scenario card -->
+  <div id="scenarioModal" class="modal hidden">
+    <div class="modal-card scenario">
+      <div class="scenario-kicker" id="scKicker"></div>
+      <h2 id="scTitle"></h2>
+      <p id="scText"></p>
+      <p class="task" id="scTask"></p>
+      <ul class="howto">
+        <li>You start at the <b>door</b>. Move with <kbd>1</kbd> door · <kbd>2</kbd> bedside · <kbd>3</kbd> sit down (<kbd>Alt</kbd>+number while typing).</li>
+        <li>Speak naturally (voice mode) or type. Open the record with <kbd>R</kbd>.</li>
+        <li>The patient notices how you behave – where you are, whether you look at them.</li>
+      </ul>
+      <button id="enterBtn" class="btn primary big">Knock &amp; enter</button>
+    </div>
+  </div>
+
+  <!-- Freeze-frame question -->
+  <div id="freezeModal" class="modal hidden freeze">
+    <div class="modal-card">
+      <div class="scenario-kicker">Freeze-frame</div>
+      <h2 id="fzQuestion"></h2>
+      <div id="fzOptions" class="fz-options"></div>
+      <p id="fzExplain" class="explain hidden"></p>
+      <button id="fzContinue" class="btn primary hidden">Continue the conversation</button>
+    </div>
+  </div>
+
+  <!-- Report -->
+  <div id="reportModal" class="modal hidden">
+    <div class="modal-card report">
+      <div id="reportBody"></div>
+      <div class="report-actions">
+        <button id="downloadBtn" class="btn ghost">Download JSON</button>
+        <button id="againBtn" class="btn primary">New session</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

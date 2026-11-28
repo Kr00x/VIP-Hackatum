@@ -1,27 +1,25 @@
 {
   "name": "vip-virtual-interview-patient",
-  "private": true,
+  "version": "0.1.0",
+  "description": "VIP \u2013 Virtual Interview Patient. A virtual neurology patient that reacts to what you say and how you behave.",
   "type": "module",
+  "private": true,
   "scripts": {
-    "dev": "concurrently -k -n server,web \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "tsx watch server/index.ts",
-    "dev:web": "vite",
-    "build": "vite build",
-    "check": "tsc --noEmit -p tsconfig.json"
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "eval": "node eval/run_eval.js",
+    "fetch-models": "node scripts/fetch-models.mjs",
+    "check": "node scripts/check-cases.mjs",
+    "make-case": "node scripts/make-case.mjs",
+    "fake-openai": "node tests/fake-openai.mjs 4011"
+  },
+  "engines": {
+    "node": ">=18.17"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "three": "^0.186.1"
-  },
-  "devDependencies": {
-    "@types/express": "^5.0.6",
-    "@types/node": "^26.6.11",
-    "@types/three": "^0.187.0",
-    "concurrently": "^10.0.7",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "@met4citizen/headaudio": "^1.1.0",
+    "@met4citizen/talkinghead": "^1.8.2",
+    "three": "^0.186.0"
   }
 }

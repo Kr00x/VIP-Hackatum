@@ -1,6 +1,7 @@
 node_modules/
-dist/
 .env
-.lanes/
-*.log
-.claude/
+sessions/
+eval/results/*
+!eval/results/.gitkeep
+public/models/*.task
+.DS_Store

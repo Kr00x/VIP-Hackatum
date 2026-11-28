@@ -112,7 +112,9 @@ function parseJson(text: string): unknown {
 function withAvatars(candidate: unknown, examples: CaseFile[]): unknown {
   if (typeof candidate !== 'object' || candidate === null) return candidate;
   const c = candidate as Partial<CaseFile> & Record<string, unknown>;
-  const people = examples.flatMap(example => [example.patient.avatar, ...example.record.relatives.map(r => r.avatar)])
+  // Patients' avatars first: a generated patient should not borrow a relative's face (e.g. Linda) when a patient avatar
+  // of the same body exists.
+  const people = [...examples.map(example => example.patient.avatar), ...examples.flatMap(example => example.record.relatives.map(r => r.avatar))]
     .filter((avatar): avatar is NonNullable<typeof avatar> => Boolean(avatar));
   const pick = (body: unknown) => people.find(avatar => avatar.body === body) ?? people[0];
   if (c.patient && typeof c.patient === 'object') c.patient = { ...c.patient, avatar: pick(c.patient.sex) };

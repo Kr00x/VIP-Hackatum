@@ -7,7 +7,9 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = os.environ.get('CHROME', '/usr/bin/google-chrome')
-ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+        # Round 5: the camera is always on (no "No camera" choice), so give headless Chrome a fake webcam.
+        '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
 
 def wait_http(url, timeout=40):
     end = time.time() + timeout
@@ -45,12 +47,9 @@ class FakeModel(BaseHTTPRequestHandler):
 async def note_flow(page):
     await page.goto('http://localhost:5173/')
     await page.get_by_text('Day One on the Stroke Unit').click()
-    await page.get_by_text('No camera (keys)').click()
     await page.get_by_text('Review scenario').click()
     await page.get_by_role('button', name='Begin encounter').click()
-    await page.wait_for_timeout(15000)
-    await page.keyboard.press('K'); await page.wait_for_timeout(3000)
-    await page.keyboard.press('E'); await page.wait_for_timeout(4000)
+    await page.wait_for_timeout(15000)  # Round 5: the encounter starts in the room, already in conversation
     panel = page.locator('details.vip-note')
     assert await panel.count() == 1, 'training mode shows the clinical note panel'
     assert not await panel.evaluate('d => d.open'), 'panel starts collapsed'
@@ -58,8 +57,8 @@ async def note_flow(page):
     for q in ['What brought you in today?', 'Which arm was weak?', 'Do you take any medicines for your heart?']:
         await box.fill(q); await page.get_by_role('button', name='Send').click(); await page.wait_for_timeout(5000)
     await page.wait_for_timeout(3000)
-    count = await page.locator('details.vip-note .vip-note-count').inner_text()
-    assert int(count) > 0, f'note should have items, got {count!r}'
+    count = await page.locator('details.vip-note .vip-note-count').inner_text()  # e.g. "3/7 covered"
+    assert int(count.split('/')[0]) > 0, f'note should cover some sections, got {count!r}'
     await page.locator('details.vip-note summary').click()
     items = await page.locator('details.vip-note li').all_inner_texts()
     assert items, 'open panel lists note lines'

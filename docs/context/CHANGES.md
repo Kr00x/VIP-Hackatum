@@ -119,3 +119,20 @@ the judge may count a deliberately played-down first answer as a contradiction.
 - Live mic test in Chrome (lip-sync with real voice, spoken role tests); the app's browser pane blocks the mic.
 - Put the benchmark numbers into PITCH.md.
 - Avatars wear shoes in bed; clinician review of cases.
+
+## 12. User test fixes (29 Nov)
+- **No spoilers before the encounter.** Titles and task texts no longer name relatives, hidden facts or the
+  diagnosis ("Stroke – the son in the corridor" → "Approached in the Corridor"; "a man stops you"). The scenario
+  page lists who is present anonymously and shows the PMID without the paper title (it names the diagnosis).
+  `shared/caseValidate.ts` and `scripts/test-case-leaks.ts` enforce this, also for generated cases.
+  **Why:** the student must find out who someone is and what is wrong by asking.
+- **Seated patients stay seated.** TalkingHead's mood animations restarted a random pose timer, so after a while
+  every character stood up and the patient went through the bed. The scene now owns posture
+  (`web/src/scene/avatarPose.ts`, check: `web/src/scene/tools/check-poses.mjs`).
+- **Relatives no longer move their arms when the student moves.** Gaze rotated the torso; the new rigs' arm rest
+  rotations differ by about 51° from the old RPM rig, so the twist lifted the arms. Gaze now turns head and eyes only;
+  walking arm swing and automatic arm gestures are gone.
+- **Corridor door flicker** fixed with clearance between door, jamb and wall and a 0.15–40 m camera depth range.
+- **Report** no longer shows the patient's private thoughts or the cue list. **Test mode** keeps the transcript and
+  the camera preview; only coaching (note, hints, to-do, alerts) is hidden.
+- Commit on master: `65a4643`.

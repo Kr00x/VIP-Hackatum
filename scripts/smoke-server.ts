@@ -35,6 +35,11 @@ async function main() {
     assert.deepEqual(legacy, result);
     await request('chat', { ...chat, state: { ...chat.state, withdrawn: 'yes' } }, 400);
   }
+  if (health.textModel === 'mock') {
+    // Letter -> case needs a text model; without one the route says so instead of failing.
+    const refused = await request('cases/generate', { letter: 'Dear colleague, …' }, 503) as { error?: string };
+    assert.equal(typeof refused.error, 'string');
+  }
   const hallwayCase = cases.find(item => item.id === 'stroke-son-hallway');
   if (hallwayCase && health.textModel === 'mock') {
     const fullCase = await request('cases/' + hallwayCase.id) as CaseFile;

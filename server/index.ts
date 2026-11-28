@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import { relativeById } from '../shared/encounter';
@@ -7,6 +7,7 @@ import type { CaseFile, CaseSummary, ChatRequest, Health, Mood, PatientState, Re
 import { stripStageDirections } from './keywords';
 import { addressedRelative, consentCall, mockChat, needsMobilityClearance, relativeWaitRequest, requiredToolCalls } from './mock';
 import { createOpenAI } from './openai';
+import { CaseGenError, generateCase } from './caseGen';
 import { compareNote, noteFor, parseNote } from './note';
 import { heuristicReport } from './report';
 import { createTextBackend } from './text';
@@ -246,6 +247,34 @@ app.post('/api/chat', async (req: Request, res) => {
     }
   }
   res.json(mockChat(c, body));
+});
+
+// Letter -> new case (start screen tool). Never overwrites: ids are fresh slugs and files are written with 'wx'.
+app.post('/api/cases/generate', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!textBackend) {
+    res.status(503).json({ error: 'Creating a patient needs a text model (OPENAI_API_KEY or TEXT_BASE_URL).' });
+    return;
+  }
+  if (!isRecord(body) || typeof body.letter !== 'string') {
+    res.status(400).json({ error: 'Expected { letter }.' });
+    return;
+  }
+  const existing = await loadCases();
+  const files = await readdir(casesDir).catch(() => [] as string[]);
+  const taken = new Set([...existing.map(c => c.id), ...files.map(name => name.replace(/\.json$/, ''))]);
+  try {
+    const c = await generateCase(textBackend.ask, body.letter, existing, taken);
+    await writeFile(new URL(`${c.id}.json`, casesDir), JSON.stringify(c, null, 2) + '\n', { flag: 'wx' });
+    res.json({ id: c.id });
+  } catch (error) {
+    if (error instanceof CaseGenError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    console.error('[cases] Generation failed:', error);
+    res.status(502).json({ error: 'The text model did not answer. Try again.' });
+  }
 });
 
 // Live clinical note (training panel + report). Runs off the voice path; failures fall back to revealed facts.

@@ -18,7 +18,7 @@ const fallbackRubricIds = [
   'eye_level', 'eye_contact', 'not_from_door', 'no_standing_over', 'record_not_staring', 'no_interrupting',
 ];
 const rubricIds = new Set(RUBRIC.length ? RUBRIC.map(item => item.id) : fallbackRubricIds);
-const deficits = [
+export const deficits = [
   'none', 'left_facial_droop', 'right_facial_droop', 'left_arm_drift',
   'right_arm_drift', 'gaze_palsy', 'limp', 'tremor',
 ] as const;

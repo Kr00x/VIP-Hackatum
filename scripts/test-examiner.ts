@@ -70,4 +70,20 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   assert.match(c.source?.note ?? '', /invented by the model/);
 }
 
-console.log('Examiner cases passed: short-input mode (EN/DE), voices by sex, generated provenance.');
+// 5. Slips seen with the real model (laptop run, 28 Nov): record.notes left out, a string instead of a list,
+//    and a symptom that is not a visible deficit. These are tidied in code, without spending a repair call.
+{
+  const slipped = structuredClone(answer) as unknown as Record<string, any>;
+  delete slipped.record.notes;
+  slipped.record.allergies = 'No known drug allergies';
+  slipped.symptoms = ['left_facial_droop', 'slurred_speech'];
+  const { ask, prompts } = fakeAsk(JSON.stringify(slipped));
+  const c = await generateCase(ask, '58-year-old woman, sudden severe headache this morning while lifting boxes, smoker.', examples, taken);
+  validateCase(c, c.id);
+  assert.equal(prompts.length, 1, 'tidy slips without a repair call');
+  assert.deepEqual(c.record.notes, []);
+  assert.deepEqual(c.record.allergies, ['No known drug allergies']);
+  assert.deepEqual(c.symptoms, ['left_facial_droop']);
+}
+
+console.log('Examiner cases passed: short-input mode (EN/DE), voices by sex, generated provenance, tidied slips.');

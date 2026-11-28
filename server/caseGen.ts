@@ -1,7 +1,7 @@
 // Letter -> case: turns a pasted doctor's letter into a validated case in the app's case format.
 // The model writes the JSON using an existing case as the template; Kilian's validator (shared/caseValidate.ts)
 // is the gate, with one repair attempt that shows the model the validator's message.
-import { validateCase } from '../shared/caseValidate';
+import { deficits, validateCase } from '../shared/caseValidate';
 import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
 import type { CaseFile, SourceChunk } from '../shared/types';
@@ -93,6 +93,21 @@ function withAvatars(candidate: unknown, examples: CaseFile[]): unknown {
   return c;
 }
 
+// Slips the real model makes (laptop run, 28 Nov): it leaves out record.notes, writes a record list as one string,
+// or lists a symptom the avatar cannot show ("slurred_speech"). Tidy these in code; a repair call costs ~8 s.
+function tidySlips(candidate: Record<string, unknown>) {
+  const record = candidate.record as Record<string, unknown> | undefined;
+  if (record && typeof record === 'object') {
+    for (const key of ['history', 'medications', 'allergies', 'notes']) {
+      if (record[key] === undefined || record[key] === null) record[key] = [];
+      else if (typeof record[key] === 'string') record[key] = (record[key] as string).trim() ? [record[key]] : [];
+    }
+  }
+  if (Array.isArray(candidate.symptoms)) {
+    candidate.symptoms = candidate.symptoms.filter(symptom => (deficits as readonly unknown[]).includes(symptom));
+  }
+}
+
 // The model tends to copy the template's voices (Frank's male voice for a female patient): set them from sex instead.
 function matchVoices(candidate: Record<string, unknown>, id: string) {
   const patient = candidate.patient as { sex?: unknown; voice?: unknown } | undefined;
@@ -127,6 +142,7 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
       delete candidate.source;
       delete candidate.sourceChunks;
       matchVoices(candidate, id);
+      tidySlips(candidate);
       candidate.source = mode === 'letter'
         ? { kind: 'generated', title: 'a doctor\'s letter provided by the examiner', note: 'Medical facts follow the letter; name, personality and dialogue are invented.' }
         : { kind: 'generated', title: 'a short problem description', note: 'The rest of the history was invented by the model to fit it.' };

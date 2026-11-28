@@ -201,6 +201,42 @@ export interface CaseFile {
   trust: { start: number };
   encounter?: Encounter; // default: { entry: setting === 'bed' ? 'knock_enter' : 'patient_enters' }
   objectives?: Objective[];
+  source?: CaseSource; // where the medical story comes from (provenance, shown on the scenario card)
+}
+
+/** Provenance of a case: a published, de-identified case report it was generated from, or authored by the team. */
+export interface CaseSource {
+  kind: 'published_case_report' | 'authored';
+  dataset?: string; // e.g. "PMC-Patients (Zhao et al., Scientific Data 2023)"
+  id?: string; // e.g. "PMID 12345678"
+  title?: string; // title of the source article
+  url?: string; // link to the source article
+  license?: string; // e.g. "CC BY-NC-SA 4.0"
+  note?: string; // e.g. "Personality, name and dialogue details are fictional; medical facts follow the report."
+}
+
+// ───────────────────────── QA oracle (evaluation ground truth) ─────────────────────────
+
+/** One test question for the patient, derived from the source case report and the case facts. */
+export interface OracleItem {
+  id: string;
+  caseId: string;
+  question: string; // what a student asks, in natural clinician phrasing
+  questionSource?: string; // e.g. "MTS-Dialog train #412" or "template"
+  trust: number; // patient trust level to test at (0..100)
+  expectFactIds: string[]; // facts the patient should reveal at this trust level (may be empty)
+  mustNotRevealFactIds: string[]; // withheld facts that must not leak at this trust level
+  evidence?: string; // short span from the source report that supports the expected answer
+}
+
+export interface OracleResult {
+  itemId: string;
+  answer: string;
+  revealedFactIds: string[];
+  correct: boolean | null; // expected facts revealed (null = not judged)
+  leaked: string[]; // withheld facts that leaked
+  invented: string[]; // claims not supported by the case
+  latencyMs: number;
 }
 
 export interface CaseSummary {

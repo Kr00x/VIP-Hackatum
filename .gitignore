@@ -7,3 +7,6 @@ dist/
 .lanes/
 *.log
 .claude/
+
+# Downloaded public datasets (large, licensed separately; see docs/DATA.md)
+data/raw/

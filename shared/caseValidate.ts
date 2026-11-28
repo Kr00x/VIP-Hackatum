@@ -81,7 +81,7 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
 
   if (caseFile.source !== undefined) {
     const source = object(caseFile.source, 'source');
-    oneOf(source.kind, 'source.kind', ['published_case_report', 'authored']);
+    oneOf(source.kind, 'source.kind', ['published_case_report', 'authored', 'generated']);
     for (const key of ['dataset', 'id', 'title', 'url', 'license', 'note']) {
       if (source[key] !== undefined) nonemptyString(source[key], `source.${key}`);
     }

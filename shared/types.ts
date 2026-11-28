@@ -214,7 +214,7 @@ export interface SourceChunk {
 
 /** Provenance of a case: a published, de-identified case report it was generated from, or authored by the team. */
 export interface CaseSource {
-  kind: 'published_case_report' | 'synthetic_letter' | 'authored';
+  kind: 'published_case_report' | 'synthetic_letter' | 'authored' | 'generated'; // generated: from a letter or description the examiner typed in
   dataset?: string; // e.g. "PMC-Patients (Zhao et al., Scientific Data 2023)"
   id?: string; // e.g. "PMID 12345678"
   title?: string; // title of the source article

@@ -23,13 +23,35 @@ export function slugId(name: string, taken: Set<string>): string {
   return id;
 }
 
-function caseMessages(letter: string, example: CaseFile, extraInstructions?: string): AskMessage[] {
+// Examiners often type a short problem instead of pasting a letter. Short text without letter wording is a
+// description: the model may invent the rest of the history so it fits (and the scenario card says so).
+const LETTER_MARKERS = /\b(?:dear|sehr geehrte|diagnos|befund|anamnese|discharge|referral|entlassung|arztbrief|history of)/i;
+
+export function inputMode(text: string): 'letter' | 'description' {
+  return text.trim().length < 600 && !LETTER_MARKERS.test(text) ? 'description' : 'letter';
+}
+
+const FEMALE_VOICES = ['marin', 'coral', 'shimmer', 'sage'];
+const MALE_VOICES = ['cedar', 'ash', 'echo', 'verse'];
+
+// Deterministic voice for a sex ('F' / 'M'); never `avoid` (relatives must not sound like the patient).
+export function voiceFor(sex: unknown, seed: string, avoid?: string): string {
+  const voices = sex === 'F' ? FEMALE_VOICES : sex === 'M' ? MALE_VOICES : [...FEMALE_VOICES, ...MALE_VOICES];
+  let hash = 0;
+  for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const pick = voices[hash % voices.length];
+  return pick === avoid ? voices[(hash + 1) % voices.length] : pick;
+}
+
+function caseMessages(letter: string, example: CaseFile, mode: 'letter' | 'description', extraInstructions?: string): AskMessage[] {
   const { source, sourceChunks, ...template } = example;
   return [
     { role: 'system', content: [
-      'You turn a doctor\'s letter into a virtual neurology patient for medical students who practise history-taking.',
+      'You turn a doctor\'s letter or a short problem description into a virtual neurology patient for medical students who practise history-taking.',
       'Return ONE JSON object with exactly the same structure, field names and value types as the example case below. Rules:',
-      '- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support.',
+      mode === 'letter'
+        ? '- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support.'
+        : '- The examiner gave only a short problem description. Keep every detail it states, and invent the rest of the history (onset and course, past history, medicines, social and family history, worries) so that it is realistic, typical for this problem and internally consistent. Never contradict the description. If it is in another language, write the case in English.',
       '- facts: 8–12 items. "text" is clinical, "layPhrase" is how this patient would say it. Make 2–3 sensitive facts (alcohol, adherence, fears, family) "disclose": {"type":"trust","min":55–75}; the rest "on_ask".',
       '- cues refer to those sensitive facts. Each cue.cue MUST be exactly one of: looks_away, hesitates, quiet_voice, rubs_arm, fidgets, tears_up, sighs. Do not invent other cue values.',
       '- exam must include smile, raise_arms, follow_finger and squeeze_hands (optionally show_teeth, walk) with findings that fit the letter. Each exam.test is one of: smile, raise_arms, follow_finger, squeeze_hands, show_teeth, walk; each exam.deficit is one of: none, left_facial_droop, right_facial_droop, left_arm_drift, right_arm_drift, gaze_palsy, limp, tremor.',
@@ -42,7 +64,7 @@ function caseMessages(letter: string, example: CaseFile, extraInstructions?: str
       'Example case:',
       JSON.stringify(template),
     ].join('\n') },
-    { role: 'user', content: `Doctor's letter:\n${letter}` },
+    { role: 'user', content: mode === 'letter' ? `Doctor's letter:\n${letter}` : `Problem description from the examiner:\n${letter}` },
   ];
 }
 
@@ -69,13 +91,29 @@ function withAvatars(candidate: unknown, examples: CaseFile[]): unknown {
   return c;
 }
 
+// The model tends to copy the template's voices (Frank's male voice for a female patient): set them from sex instead.
+function matchVoices(candidate: Record<string, unknown>, id: string) {
+  const patient = candidate.patient as { sex?: unknown; voice?: unknown } | undefined;
+  if (!patient || typeof patient !== 'object') return;
+  patient.voice = voiceFor(patient.sex, id);
+  const record = candidate.record as { relatives?: unknown } | undefined;
+  if (!record || !Array.isArray(record.relatives)) return;
+  for (const relative of record.relatives as { id?: unknown; voice?: unknown; avatar?: { body?: unknown } }[]) {
+    if (relative && typeof relative === 'object' && relative.voice !== undefined) {
+      relative.voice = voiceFor(relative.avatar?.body, `${id}:${String(relative.id)}`, patient.voice as string);
+    }
+  }
+}
+
 export async function generateCase(ask: TextAsk, letter: string, examples: CaseFile[], taken: Set<string>, extraInstructions?: string): Promise<CaseFile> {
   const text = letter.trim();
   if (!text) throw new CaseGenError(400, 'Paste a doctor\'s letter first.');
   if (text.length > MAX_LETTER_CHARS) throw new CaseGenError(413, `The letter is longer than ${MAX_LETTER_CHARS} characters.`);
   // Template: a plain knock-and-enter ward case (the hallway case would turn every letter into a corridor scene).
   const template = examples.find(example => encounterOf(example).entry === 'knock_enter') ?? examples[0];
-  const messages = caseMessages(text, template, extraInstructions);
+  // Pipelines (PMC, GraSCCo) pass their own instructions and always work from a full source text.
+  const mode = extraInstructions ? 'letter' : inputMode(text);
+  const messages = caseMessages(text, template, mode, extraInstructions);
   let reply = await ask(messages, { json: true, timeoutMs: 90_000 });
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -86,6 +124,10 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
       candidate.id = id;
       delete candidate.source;
       delete candidate.sourceChunks;
+      matchVoices(candidate, id);
+      candidate.source = mode === 'letter'
+        ? { kind: 'generated', title: 'a doctor\'s letter provided by the examiner', note: 'Medical facts follow the letter; name, personality and dialogue are invented.' }
+        : { kind: 'generated', title: 'a short problem description', note: 'The rest of the history was invented by the model to fit it.' };
       try {
         validateCase(candidate, id);
         return candidate as unknown as CaseFile;

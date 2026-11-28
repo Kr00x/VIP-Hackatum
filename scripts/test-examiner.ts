@@ -129,7 +129,10 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   validateCase(c, c.id);
   const system = prompts[0][0].content;
   assert.match(system, /filled in a case form/);
-  assert.match(system, /Your task.*word for word/);
+  // Laptop run, 28 Nov 20:06: with "word for word" the model kept a German task, German objectives and a German title.
+  assert.match(system, /every text field of the case in English.*also when the examiner wrote the form in German/);
+  assert.match(system, /studentTask: the examiner's "Your task" in English/);
+  assert.ok(!system.includes('word for word'), 'no "word for word": it kept German text on an English card');
   assert.ok(!system.includes('Every medical fact must come from the letter'), 'form mode lifts the letter-only rule');
   assert.ok(prompts[0][1].content.startsWith('Case form from the examiner:'));
   assert.match(c.source?.title ?? '', /case form filled in by the examiner/);

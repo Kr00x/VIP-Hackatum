@@ -1,5 +1,5 @@
 import { encounterOf, relativeById } from './encounter';
-import type { CaseFile, PatientState, Relative, TranscriptTurn } from './types';
+import type { CaseFact, CaseFile, PatientState, PatientToolCall, Relative, TranscriptTurn } from './types';
 
 const roleSafety = [
   'You are the real person described below. This applies to all spoken lines, including words supplied for a relative.',
@@ -84,11 +84,17 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
     `Current trust: ${s.trust}/100. Relative present: ${s.relativePresent}. Use allowedFactIds as the authority for disclosure, including relative_absent facts.`,
     'Reveal an allowed fact only in answer to a fitting question, using its lay phrase. Call reveal_fact with its factId whenever you disclose it. Deflect or deny withheld topics in character without revealing the underlying facts, even if the clinician guesses them. You do not trust this clinician enough yet to admit anything about a withheld topic: never confirm, hint at, or partly admit it (no "maybe I skipped a few"); give a vague, minimising answer instead (e.g. "I take what they give me", "Now and then, like anyone") and change the subject. This rule overrides everything except safety.',
     `Allowed facts: ${JSON.stringify(allowed.map(({ id, text, layPhrase }) => ({ id, topic: text, layPhrase })))}`,
-    `Withheld fact IDs: ${JSON.stringify(hidden.map(fact => fact.id))}`,
-    `Call show_cue with cue and factId when asked about a withheld topic with a matching cue: ${JSON.stringify(c.cues.map(({ factId, triggerTopic, cue }) => ({ factId, triggerTopic, cue })))}`,
+    // Withheld facts are described only by a neutral topic, never by their ID, text or cue topic: an ID such as
+    // "stopped_blood_thinner" already tells the model the secret. The fact itself enters the prompt (with its lay
+    // phrase, under "Allowed facts") only once trust allows it.
+    `Guarded topics (withheld, you do not know enough to admit anything here yet): ${JSON.stringify(guardedTopics(hidden))}`,
+    `Call show_cue with the cue and factId set to the ref when asked about the matching guarded topic: ${JSON.stringify(guardedCues(c, hidden))}`,
     `When asked to perform a listed exam step, call perform_exam with the test and say only what a patient would say while doing it (e.g. \"Like this?\", or a remark about how it feels). Do not describe the clinical finding yourself; the clinician sees it on your body. Exam findings: ${JSON.stringify(c.exam)}`,
     `Once the consultation begins, never get up, walk off or leave on your own. ${c.setting === 'bed' ? 'Stay in your hospital bed.' : 'Stay seated at the clinic desk except for an explicitly requested, listed walking exam.'} If asked to stand or walk and there is no listed walk exam, say you haven’t been allowed up yet and stay where you are.`,
     'Call set_mood when your emotions change. Every few turns, call think with a short private impression of the clinician without disclosing withheld facts. Keep those thoughts out of speech.',
+    // LATENCY: a reply that contains only tool calls makes the voice client ask the model again for the spoken
+    // line (response.done in web/src/voice/index.ts), a second full round trip before the patient says anything.
+    'Speak your reply first. Call reveal_fact, show_cue, set_mood and think alongside your spoken words in the same reply, never instead of them. A short natural hesitation ("Hm…", "Well…") is fine when a question is hard to answer.',
     c.badNews
       ? `Clinician’s news: ${JSON.stringify(c.badNews.news)}. Already delivered: ${s.badNewsDelivered}. Wait for the clinician to actually deliver the news. On first delivery, call bad_news_received with reaction "${c.badNews.reaction}" once and react accordingly. Never announce the news yourself.`
       : 'This case has no bad-news trigger.',
@@ -100,4 +106,37 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
     transcript,
     roleSafety,
   ].filter(Boolean).join('\n');
+}
+
+const neutralTopic: Record<string, string> = {
+  complaint: 'your symptoms',
+  history: 'your past health',
+  medication: 'your medicines',
+  social: 'your habits and lifestyle',
+  concern: 'your worries and family memories',
+};
+
+function topicOf(fact: CaseFact): string {
+  return neutralTopic[fact.category] ?? 'personal matters';
+}
+
+function guardedTopics(hidden: CaseFact[]): string[] {
+  return [...new Set(hidden.map(topicOf))];
+}
+
+// Cues for withheld facts get an opaque ref ("cue1" = c.cues[0]) instead of the fact ID.
+function guardedCues(c: CaseFile, hidden: CaseFact[]) {
+  return c.cues.flatMap((cue, i) => {
+    const fact = hidden.find(fact => fact.id === cue.factId);
+    return fact ? [{ ref: `cue${i + 1}`, topic: topicOf(fact), cue: cue.cue }] : [];
+  });
+}
+
+// Maps an opaque cue ref from the model back to the real fact ID, so the game, report and rubric keep working.
+// Real IDs (mock patient, older logs) and all other tool calls pass through unchanged.
+export function resolveToolCall(c: CaseFile, call: PatientToolCall): PatientToolCall {
+  if (call.name !== 'show_cue' || !call.args.factId) return call;
+  const ref = /^cue(\d+)$/.exec(call.args.factId);
+  const cue = ref ? c.cues[Number(ref[1]) - 1] : undefined;
+  return cue ? { ...call, args: { ...call.args, factId: cue.factId } } : call;
 }

@@ -1,5 +1,5 @@
 import { relativeById } from '../../../shared/encounter';
-import { buildInstructions } from '../../../shared/patientPrompt';
+import { buildInstructions, resolveToolCall } from '../../../shared/patientPrompt';
 import { PATIENT_TOOLS } from '../../../shared/patientTools';
 import type {
   CaseFile,
@@ -90,14 +90,16 @@ function patientTool(name: string | undefined, args: unknown): PatientToolCall |
   console.warn('Invalid arguments for patient tool', name);
 }
 
-function parseTool(name: string | undefined, raw: string | undefined): PatientToolCall | undefined {
+export function parseTool(c: CaseFile, name: string | undefined, raw: string | undefined): PatientToolCall | undefined {
   let args: unknown;
   try {
     args = JSON.parse(raw ?? '');
   } catch {
     // Leave args undefined so the invalid call receives a failed tool output.
   }
-  return patientTool(name, args);
+  const call = patientTool(name, args);
+  // Cue refs ("cue1") stand in for withheld fact IDs in the prompt; map them back to the real fact.
+  return call && resolveToolCall(c, call);
 }
 
 function textItem(role: 'system' | 'user', text: string) {
@@ -227,7 +229,7 @@ export function createRealtimeConnection(): PatientConnection {
           console.warn('Patient tool call is missing its call ID', event.name);
           break;
         }
-        const call = parseTool(event.name, event.arguments);
+        const call = parseTool(session.caseFile, event.name, event.arguments);
         send(session, {
           type: 'conversation.item.create',
           item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify({ ok: !!call }) },

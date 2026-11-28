@@ -1,5 +1,5 @@
 import { relativeById } from '../shared/encounter';
-import { buildInstructions } from '../shared/patientPrompt';
+import { buildInstructions, resolveToolCall } from '../shared/patientPrompt';
 import { PATIENT_TOOLS, toChatTools } from '../shared/patientTools';
 import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall, Report, SessionLog } from '../shared/types';
 import { gradeMessages, parseReport } from './report';
@@ -66,7 +66,9 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
       const invitedId = relativeInvitation(c, request)?.id;
       const toolCalls: PatientToolCall[] = [];
       for (const call of calls) {
-        const parsed = parseCall(call);
+        // Cue refs ("cue1") stand in for withheld fact IDs in the prompt; map them back here.
+        const raw = parseCall(call);
+        const parsed = raw && resolveToolCall(c, raw);
         if (parsed?.name === 'relative_speak') parsed.args.text = stripStageDirections(parsed.args.text);
         if (parsed && canEmit(parsed, c, state, toolCalls, invitedId)) toolCalls.push(parsed);
       }

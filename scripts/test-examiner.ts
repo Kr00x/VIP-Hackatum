@@ -51,6 +51,7 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   assert.deepEqual(c.source?.kind, 'generated');
   assert.match(c.source?.title ?? '', /doctor's letter provided by the examiner/);
   assert.ok(prompts[0][0].content.includes('Every medical fact must come from the letter'));
+  assert.match(prompts[0][0].content, /another language.*English/, 'a German letter still becomes an English-speaking case');
 }
 
 // 4. Description mode: the model may invent the rest, and the card says so.

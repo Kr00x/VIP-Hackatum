@@ -50,7 +50,7 @@ function caseMessages(letter: string, example: CaseFile, mode: 'letter' | 'descr
       'You turn a doctor\'s letter or a short problem description into a virtual neurology patient for medical students who practise history-taking.',
       'Return ONE JSON object with exactly the same structure, field names and value types as the example case below. Rules:',
       mode === 'letter'
-        ? '- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support.'
+        ? '- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support. If the letter is in another language (e.g. German), write the case in English.'
         : '- The examiner gave only a short problem description. Keep every detail it states, and invent the rest of the history (onset and course, past history, medicines, social and family history, worries) so that it is realistic, typical for this problem and internally consistent. Never contradict the description. If it is in another language, write the case in English.',
       '- facts: 8–12 items. "text" is clinical, "layPhrase" is how this patient would say it. Make 2–3 sensitive facts (alcohol, adherence, fears, family) "disclose": {"type":"trust","min":55–75}; the rest "on_ask".',
       '- cues refer to those sensitive facts. Each cue.cue MUST be exactly one of: looks_away, hesitates, quiet_voice, rubs_arm, fidgets, tears_up, sighs. Do not invent other cue values.',

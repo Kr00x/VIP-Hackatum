@@ -330,6 +330,7 @@ export interface SessionLog {
   consent: Record<string, 'yes' | 'no' | 'unknown'>; // final state
   characterBreaks: { t: number; text: string }[]; // patient lines that broke the role (AI, voice, instructions …)
   rubric: RubricResult[]; // live deterministic results from the game (the server recomputes and adds LLM items)
+  note?: import('./note').ClinicalNote; // final clinical note (live extraction), compared with the case in the report
 }
 
 export interface Report {
@@ -348,6 +349,7 @@ export interface Report {
   phaseScores?: { phase: RubricPhase; score: number; max: number }[]; // points per phase over applicable items
   flags?: { kind: 'confidentiality' | 'character_break' | 'entry' | 'safety'; detail: string }[];
   thoughts?: { t: number; text: string }[]; // the patient's private impressions ('think' tool), shown only after the session
+  noteCheck?: import('./note').NoteCheck; // clinical note vs case file
 }
 
 export interface Health {

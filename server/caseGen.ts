@@ -160,7 +160,10 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
   if (!text) throw new CaseGenError(400, 'Paste a doctor\'s letter first.');
   if (text.length > MAX_LETTER_CHARS) throw new CaseGenError(413, `The letter is longer than ${MAX_LETTER_CHARS} characters.`);
   // Template: a plain knock-and-enter ward case (the hallway case would turn every letter into a corridor scene).
-  const template = examples.find(example => encounterOf(example).entry === 'knock_enter') ?? examples[0];
+  // Prefer a ward case that shows relatives: with an empty relatives list in the template the model writes relatives
+  // without ids (laptop run, 28 Nov, after the PMC cases sorted first).
+  const wardCases = examples.filter(example => encounterOf(example).entry === 'knock_enter');
+  const template = wardCases.find(example => example.record.relatives.length > 0) ?? wardCases[0] ?? examples[0];
   // Pipelines (PMC, GraSCCo) pass their own instructions and always work from a full source text.
   const mode: InputMode = extraInstructions ? 'letter' : inputMode(text);
   const messages = caseMessages(text, template, mode, extraInstructions);

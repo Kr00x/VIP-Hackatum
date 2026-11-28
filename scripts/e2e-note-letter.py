@@ -34,11 +34,14 @@ def stop(proc):
 # A fake OpenAI-compatible text model that answers every request with a valid case for a new patient.
 answer = json.loads((ROOT / 'cases/tia-teacher-anxious.json').read_text())
 answer['patient']['name'] = 'Erika Vogel'
+form_answer = json.loads(json.dumps(answer))
+form_answer['patient'].update(name='Jonas Keller', sex='M')
 class FakeModel(BaseHTTPRequestHandler):
     fail = 0  # number of upcoming requests answered with garbage (generation then fails validation)
     def do_POST(self):
-        self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        content = 'not a case' if FakeModel.fail > 0 else json.dumps(answer)
+        request = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        reply = form_answer if b'Case form from the examiner' in request else answer
+        content = 'not a case' if FakeModel.fail > 0 else json.dumps(reply)
         FakeModel.fail = max(0, FakeModel.fail - 1)
         body = json.dumps({'choices': [{'message': {'content': content}}]}).encode()
         self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
@@ -88,6 +91,7 @@ async def intro_flow(page):
     assert await page.get_by_text('Team-authored case').count() == 0, 'no team-authored badge on the start screen'
     letter_tool = page.locator('details.vip-letter')
     assert await letter_tool.is_visible(), 'letter tool is on the setup screen'
+    assert await letter_tool.locator('button', has_text='Use template').is_disabled(), 'no text model: no template'
     await page.get_by_text('Review scenario').click()
     await page.locator('section.vip-scenario > h2').wait_for()
     body = await page.locator('body').inner_text()
@@ -112,7 +116,7 @@ async def letter_flow(page):
     assert await provenance_of(page, 'Day One on the Stroke Unit') == '', 'authored cases carry no statement'
     tool = page.locator('details.vip-letter')
     await tool.locator('summary').click()
-    generate = tool.locator('button')
+    generate = tool.locator('button.vip-primary')
     assert await generate.is_disabled(), 'empty letter cannot be sent'
     letter = 'Dear colleague, I am referring Mrs Erika Vogel, 61, with transient right hand weakness.'
     await tool.locator('textarea').fill(letter)
@@ -132,8 +136,37 @@ async def letter_flow(page):
     assert "Generated from a doctor's letter provided by the examiner" in await provenance_of(page, 'Erika Vogel')
     print('letter flow ok')
 
+async def template_flow(page):
+    await page.goto('http://localhost:5173/')
+    tool = page.locator('details.vip-letter')
+    await tool.locator('summary').click()
+    box = tool.locator('textarea')
+    generate = tool.locator('button.vip-primary')
+    template = tool.get_by_role('button', name='Use template')
+    assert await template.is_enabled(), 'template available with a text model'
+    await template.click()
+    value = await box.input_value()
+    assert value.startswith('Patient: [name, age, sex]') and '\nYour task:' in value and '\nObjectives:' in value, value[:80]
+    assert await box.evaluate('t => t.value.slice(t.selectionStart, t.selectionEnd)') == '[name, age, sex]', 'first hint selected'
+    assert await box.evaluate('t => t.scrollTop === 0 && t.scrollHeight <= t.clientHeight + 2'), 'the whole form is in view'
+    assert await generate.is_enabled(), 'a form can be generated'
+    await page.screenshot(path='/tmp/e2e-template.png')
+    await box.fill('Notes from the ward round')
+    await template.click()
+    value = await box.input_value()
+    assert value.startswith('Notes from the ward round\n\nPatient: [name, age, sex]'), 'existing text is kept above the form'
+    filled = value.replace('Notes from the ward round\n\n', '').replace('Patient: [name, age, sex]', 'Patient: Jonas Keller, 54, M') \
+        .replace('Your task:', 'Your task: Take a focused history.')
+    await box.fill(filled)
+    await generate.click()
+    card = page.locator('label.vip-case-card', has_text='Jonas Keller')
+    await card.wait_for(timeout=20000)
+    assert await card.locator('input').is_checked(), 'the form case is selected'
+    assert 'Generated from a case form filled in by the examiner' in await provenance_of(page, 'Jonas Keller')
+    print('template flow ok')
+
 async def main():
-    created = ROOT / 'cases/erika-vogel.json'
+    before = {p.name for p in (ROOT / 'cases').glob('*.json')}
     vite = start(['npx', 'vite', '--port', '5173', '--strictPort'])
     server = start(['npx', 'tsx', 'server/index.ts'], {'PORT': '8787', 'OPENAI_API_KEY': '', 'TEXT_BASE_URL': ''})
     fake = HTTPServer(('127.0.0.1', 0), FakeModel)
@@ -152,11 +185,13 @@ async def main():
                            'TEXT_BASE_URL': f'http://127.0.0.1:{fake.server_port}/v1', 'TEXT_API_KEY': 'test', 'TEXT_MODEL': 'fake'})
             wait_http('http://127.0.0.1:8787/api/health')
             await letter_flow(page)
+            await template_flow(page)
             assert not errors, f'page errors: {errors}'
             await browser.close()
     finally:
         stop(server); stop(vite); fake.shutdown()
-        if created.exists(): created.unlink()
+        for p in (ROOT / 'cases').glob('*.json'):
+            if p.name not in before: p.unlink()
     print('e2e passed')
 
 asyncio.run(main())

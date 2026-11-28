@@ -49,11 +49,106 @@ export interface ExamFinding {
 }
 
 export interface Relative {
+  id: string; // e.g. "linda" – used by tools, state and the scene
   name: string;
   relation: string; // "wife", "son"
   relationship: string; // "supportive", "estranged"
-  authorized: boolean; // may receive medical information
+  authorized: boolean; // documented in the record: the patient allows sharing medical information with this person
   notes?: string;
+  present?: boolean; // stands next to the bed / chair when the encounter starts
+  patientWantsPresent?: boolean; // what the patient answers when asked whether this person may stay for the news
+  personality?: string;
+  speechStyle?: string;
+  voice?: string; // OpenAI voice (realtime when this relative is the persona, TTS otherwise), e.g. "coral"
+  avatar?: { url: string; body: 'M' | 'F' }; // url under /avatars/
+  concerns?: string[]; // what this person worries about and will ask
+  knowsFactIds?: string[]; // case facts this person can tell the doctor (collateral history)
+  openingLine?: string; // first line when this relative starts the encounter (hallway)
+}
+
+// ───────────────────────── Encounter flow ─────────────────────────
+
+/** How the encounter starts. */
+export type EntryKind =
+  | 'knock_enter' // ward: the student stands outside the patient's door, knocks, waits, enters
+  | 'patient_enters' // clinic: the student sits at the desk, the patient knocks and walks in
+  | 'hallway'; // a relative stops the student in the corridor before the student has seen the patient
+
+export type Phase =
+  | 'hallway' // corridor, public place
+  | 'outside_door' // in front of the patient's closed door
+  | 'waiting_patient' // at the desk, the patient is about to knock / walk in
+  | 'conversation' // in the room with the patient
+  | 'aside' // private room with a relative only (patient not present)
+  | 'closing' // the student is wrapping up
+  | 'ended';
+
+export type Location = 'hallway' | 'room' | 'aside';
+
+export interface Encounter {
+  entry: EntryKind;
+  context: string; // shown on the scenario card, e.g. "10:30 follow-up booked by the GP" or "You walk to bed 4"
+  hallway?: { relativeId: string; place: string }; // entry 'hallway': who stops the student, and where
+  timeLimitMin?: number; // OSCE-style station time, default 10
+}
+
+/** A goal given to the student on the scenario card. Linked to rubric items for scoring. */
+export interface Objective {
+  id: string;
+  text: string;
+  rubricIds: string[];
+}
+
+/** Things the student does with buttons / keys (or that the game infers from speech). */
+export type StudentAction =
+  | 'knock' // knock on the patient's door
+  | 'enter' // open the door and walk in (from the corridor)
+  | 'call_in' // desk: say / signal "come in" so the waiting patient enters
+  | 'hand_hygiene' // disinfect hands (WHO moment 1, before touching the patient)
+  | 'sit_down' // sit at eye level
+  | 'stand_up'
+  | 'ask_relative_out' // ask the present relative(s) to step outside
+  | 'invite_relative_back' // bring the relative(s) back into the room
+  | 'take_relative_aside' // leave the room with a relative to talk in private
+  | 'return_to_room' // go back to the patient
+  | 'move_somewhere_private'; // hallway: take the conversation off the corridor to a quiet room
+
+export type RelativeAction = 'leave_room' | 'return' | 'come_closer' | 'comfort_patient';
+
+// ───────────────────────── Standards rubric ─────────────────────────
+
+export type RubricPhase =
+  | 'preparation' // knocking, hand hygiene, privacy
+  | 'initiating' // Calgary-Cambridge: greet, introduce, identify, open question
+  | 'gathering' // history: open-to-closed, ICE, critical facts, summarising
+  | 'examination' // focused neuro exam (FAST / NIHSS items)
+  | 'explaining' // chunk and check, no jargon, plan
+  | 'bad_news' // SPIKES + NURSE
+  | 'relatives' // confidentiality, consent, involving relatives
+  | 'closing' // summary, questions, safety-net
+  | 'nonverbal'; // eye level, eye contact, distance, screen staring
+
+/** When an item counts (other items are skipped and do not change the score). */
+export type RubricApplies = 'always' | 'knock_enter' | 'patient_enters' | 'hallway' | 'relative' | 'bad_news' | 'exam';
+
+export interface RubricItem {
+  id: string; // e.g. "introduce_name_role"
+  phase: RubricPhase;
+  label: string; // "Introduces self with name and role"
+  standard: string; // short tag, e.g. "Calgary-Cambridge: initiating" or "SPIKES – K"
+  source: string; // citation key, see docs/STANDARDS.md
+  weight: number; // points; scores are renormalised over applicable items
+  rationale: string; // why this weight (for the pitch)
+  applies: RubricApplies;
+  detect: 'event' | 'transcript' | 'llm'; // how it is checked; 'llm' items stay null without a judge
+  hint?: string; // training-mode tip when missed at the decision point
+}
+
+export interface RubricResult {
+  id: string;
+  met: boolean | null; // null = not judged / not applicable yet
+  evidence?: string;
+  t?: number;
 }
 
 export interface BadNews {
@@ -101,6 +196,8 @@ export interface CaseFile {
   };
   outcome: { leavesIfTrustBelow?: number; leavesRegardless?: boolean; note?: string };
   trust: { start: number };
+  encounter?: Encounter; // default: { entry: setting === 'bed' ? 'knock_enter' : 'patient_enters' }
+  objectives?: Objective[];
 }
 
 export interface CaseSummary {
@@ -164,7 +261,12 @@ export type PatientToolCall =
   | { name: 'body_action'; args: { action: BodyAction } }
   | { name: 'think'; args: { text: string } }
   | { name: 'reveal_fact'; args: { factId: string } }
-  | { name: 'bad_news_received'; args: { reaction: BadNewsReaction } };
+  | { name: 'bad_news_received'; args: { reaction: BadNewsReaction } }
+  // A present relative speaks (played with the relative's own TTS voice on the relative's avatar).
+  | { name: 'relative_speak'; args: { relative: string; text: string } }
+  | { name: 'relative_action'; args: { relative: string; action: RelativeAction } }
+  // The patient answers whether this relative may stay / be told medical information.
+  | { name: 'consent'; args: { relative: string; allowed: 'yes' | 'no' } };
 
 export type PatientToolName = PatientToolCall['name'];
 
@@ -172,7 +274,8 @@ export type PatientToolName = PatientToolCall['name'];
 
 export interface TranscriptTurn {
   t: number;
-  speaker: 'student' | 'patient' | 'system';
+  speaker: 'student' | 'patient' | 'relative' | 'system';
+  who?: string; // relative id when speaker is 'relative'
   text: string;
 }
 
@@ -180,16 +283,21 @@ export interface TranscriptTurn {
 export interface PatientState {
   trust: number; // 0..100
   allowedFactIds: string[]; // facts the patient may reveal now (if asked)
-  relativePresent: boolean;
+  relativePresent: boolean; // = relativesPresent.length > 0
   badNewsDelivered: boolean;
   shouldLeave: boolean; // outcome rule says the patient walks out now
   nonverbalNote?: string; // latest short description of the student's body language
+  phase: Phase;
+  location: Location;
+  persona: string; // who the voice model plays now: 'patient' or a relative id (hallway / aside)
+  relativesPresent: string[]; // relative ids with the student right now
+  consent: Record<string, 'yes' | 'no' | 'unknown'>; // patient's answer per relative id
 }
 
 export interface ChatRequest {
   caseId: string;
   state: PatientState;
-  messages: { role: 'student' | 'patient'; text: string }[];
+  messages: { role: 'student' | 'patient' | 'relative'; who?: string; text: string }[];
 }
 
 export interface ChatResponse {
@@ -213,6 +321,12 @@ export interface SessionLog {
   quiz?: { question: string; options: string[]; answerIndex: number; correctIndex: number };
   recordOpenMs: number;
   screenStaringMs: number; // record open + no eye contact while patient talks
+  entry: EntryKind;
+  actions: { t: number; action: StudentAction }[];
+  phases: { t: number; phase: Phase; location: Location; relativesPresent: string[] }[];
+  consent: Record<string, 'yes' | 'no' | 'unknown'>; // final state
+  characterBreaks: { t: number; text: string }[]; // patient lines that broke the role (AI, voice, instructions …)
+  rubric: RubricResult[]; // live deterministic results from the game (the server recomputes and adds LLM items)
 }
 
 export interface Report {
@@ -227,6 +341,9 @@ export interface Report {
   strengths: string[];
   improvements: string[];
   diagnosis: string;
+  rubric?: (RubricResult & { label: string; phase: RubricPhase; standard: string; source: string; weight: number })[];
+  phaseScores?: { phase: RubricPhase; score: number; max: number }[]; // points per phase over applicable items
+  flags?: { kind: 'confidentiality' | 'character_break' | 'entry' | 'safety'; detail: string }[];
 }
 
 export interface Health {
@@ -254,4 +371,11 @@ export interface AppEvents {
   'record:toggle': { open: boolean };
   'report:ready': Report;
   'error': { message: string };
+  // Encounter flow (game owns the state; main routes to scene and connection)
+  'student:action': { action: StudentAction }; // from UI buttons / keys
+  'encounter:phase': { phase: Phase; location: Location; relativesPresent: string[] }; // game → scene
+  'director:note': { text: string; respond: boolean }; // game → connection: "[Event] …" / "[Director] …" notes
+  'persona:switch': { persona: string }; // game → main: reconnect the voice model as this persona
+  'relative:speaking': { relative: string; speaking: boolean }; // scene → game / ui
+  'rubric:update': RubricResult; // game → ui (live checklist in training mode)
 }

@@ -179,3 +179,116 @@ freeze(false); end → game.stop → POST /api/report → ui.showReport.
 
 ## Status
 See `STATUS.md`.
+
+
+---
+
+# Round 2 – realistic encounter, relatives, standards rubric, role safety
+
+Goal: the core of the task, not UI polish. (1) The encounter starts before the chair: knock and enter on the ward,
+the patient walks into the clinic room, or a relative stops the student in the corridor. (2) Relatives can stand next to
+the patient, speak with their own voice, be asked to step out, or be taken aside; confidentiality follows the record
+(`Relative.authorized`) and the patient's consent. (3) Scoring follows published standards (Calgary-Cambridge,
+SPIKES, NURSE, WHO hand hygiene, confidentiality rules, FAST/NIHSS) with weights and reasons. (4) The voice patient
+never breaks the role ("can you do the woman's voice?" must not get "I can't switch my voice").
+
+New contracts in `shared/types.ts` (main session only): `EntryKind`, `Phase`, `Location`, `Encounter`, `Objective`,
+`StudentAction`, `RelativeAction`, `RubricItem`, `RubricResult`, extended `Relative`, `PatientState`
+(`phase`, `location`, `persona`, `relativesPresent`, `consent`), `TranscriptTurn` (`speaker: 'relative'`, `who`),
+`ChatRequest.messages` (`role: 'relative'`, `who`), `SessionLog` (`entry`, `actions`, `phases`, `consent`,
+`characterBreaks`, `rubric`), `Report` (`rubric`, `phaseScores`, `flags`), new tools `relative_speak`,
+`relative_action`, `consent`, new bus events `student:action`, `encounter:phase`, `director:note`, `persona:switch`,
+`relative:speaking`, `rubric:update`. Helpers in `shared/encounter.ts` (`encounterOf`, `relativeById`, `startOf`) –
+main session owns it; use it, do not edit it.
+
+## Encounter flows
+- `knock_enter` (ward, bed): start `outside_door` (corridor camera facing a closed door). `knock` → game sends the
+  director note "[Event] Someone knocks on your door." (respond) → patient answers ("Yes? Come in."). `enter` → door
+  opens, camera walks to the room's door position, phase `conversation`. Entering without knocking, or before the
+  answer, is a rubric miss and the patient reacts (startled). Relatives with `present: true` stand next to the bed.
+- `patient_enters` (clinic, desk): start `waiting_patient` (student at desk, empty patient chair, door closed).
+  After ~3 s the scene plays a knock. `call_in` (or the student saying "come in") → patient walks in (limps when the
+  case has `limp`), sits down, phase `conversation`. Standing up / greeting is scored.
+- `hallway`: start `hallway` (corridor, a relative approaches). The voice model plays the relative (`persona` =
+  relative id, realtime voice = relative voice), opening with `Relative.openingLine`. The student can talk there
+  (public place – sharing medical details there is a confidentiality miss), `move_somewhere_private` (phase `aside`,
+  location `aside`), or `enter` the patient's room (phase `outside_door`, the relative comes along and is present in
+  the room). If the relative is not authorized and the patient has not consented, disclosing diagnosis/news to them is a
+  confidentiality flag.
+- In the room: `ask_relative_out` (relative walks out, not present), `invite_relative_back`, `take_relative_aside`
+  (phase `aside`, persona = that relative, patient not present), `return_to_room` (phase `conversation`, persona
+  patient, relative present again). The model can also move relatives itself with `relative_action` (e.g. the student
+  says "Linda, could you give us a moment?").
+- Consent: when the student asks the patient whether a relative may stay / be told, the patient answers from
+  `Relative.patientWantsPresent` and calls `consent { relative, allowed }`. Unasked consent stays `unknown`.
+
+## Personas and voices
+- One voice model plays one persona at a time. Room = `patient` (realtime voice `c.patient.voice`); hallway / aside =
+  that relative (realtime voice `Relative.voice`). Switching persona: game emits `persona:switch`, main stops the
+  connection and starts a new one with `{ history }` (recent transcript, so the new persona knows what was said in
+  its presence).
+- While the persona is the patient, present relatives talk through the tool `relative_speak { relative, text }`; the
+  scene plays it with TTS (`POST /api/tts`) in the relative's voice on the relative's avatar. The voice model must not
+  speak those words itself.
+
+## Ownership and APIs (lanes touch only their own files)
+
+### Lane P – patient brain + server
+Files: `shared/patientPrompt.ts`, `shared/patientTools.ts`, `server/index.ts`, `server/openai.ts`, `server/text.ts`,
+`server/mock.ts`, `server/keywords.ts`, `scripts/eval.ts`, `scripts/smoke-server.ts`.
+- `buildInstructions(c, state, history?: TranscriptTurn[])`: phase-aware, persona-aware (relative persona gets its own
+  instructions), relatives present and how they speak (`relative_speak`), consent rules, hard role safety.
+- `PATIENT_TOOLS` gets `relative_speak`, `relative_action`, `consent` (multi-argument tools). Export
+  `toolsFor(persona: string)`: patient persona → all tools; relative persona → `think`, `set_mood` only.
+- `POST /api/realtime/session` body `{ sdp, caseId, state, history?: TranscriptTurn[] }` → voice and instructions from
+  `state.persona`.
+- `POST /api/tts` body `{ text: string (≤ 400 chars), voice: string, instructions?: string }` → `audio/mpeg`
+  (OpenAI `gpt-4o-mini-tts`), 503 JSON `{ error }` without key.
+- `/api/chat` handles `role: 'relative'` messages and `state.persona`.
+- Text backend: when `TEXT_BASE_URL` is api.openai.com and `TEXT_API_KEY` is empty, use `OPENAI_API_KEY`.
+- Do not change `grade()` in `server/text.ts` (main session rewires it to Lane R's prompt).
+
+### Lane R – standards rubric + report
+Files: `shared/rubric.ts`, `shared/rubricDetect.ts`, `server/report.ts`, `docs/STANDARDS.md`, `scripts/test-rubric.ts`.
+- `RUBRIC` data and the four functions in `shared/rubricDetect.ts` (signatures fixed).
+- `server/report.ts`: keep `heuristicReport(c, log)` and `parseReport(text, baseline)` signatures; add rubric,
+  phaseScores, flags; export `gradeMessages(c, log, baseline)` → chat messages for the LLM judge.
+
+### Lane V – voice connection
+File: `web/src/voice/index.ts`.
+- `PatientConnection.start(caseFile, state, opts?: { history?: TranscriptTurn[] })` – persona from `state.persona`.
+- New `injectEvent(text: string, respond: boolean)` (director notes, sent as given).
+- Tool `relative_speak`: emit `patient:tool` and a `transcript` turn `{ speaker: 'relative', who, text }`, return
+  `{"ok":true}`, no extra `response.create` for it.
+- When `state.persona !== 'patient'`, the model's own speech is emitted as `transcript` `{ speaker: 'relative', who: persona }`.
+
+### Lane S – scene
+Files: `web/src/scene/**`.
+- `loadCase(c, setting)` builds the start location from `startOf(c)` (corridor with door / desk room / hallway).
+- `performAction(action: StudentAction): Promise<void>` – knock sound (WebAudio), door opening, camera walk-in,
+  hand-rub, sit / stand camera height, relative walks out / back, transition to the aside room and back.
+- `setPhase(phase, location, relativesPresent)` – idempotent: make the scene match the state.
+- `patientEnter(): Promise<void>` – clinic flow: door opens, patient walks in (limp when the case says so), sits.
+- `relativeSay(relativeId, text): Promise<void>` – TTS via `/api/tts` with `Relative.voice`, fallback
+  `speechSynthesis`; lip-sync on the relative's avatar; emits `relative:speaking`.
+- `setActiveSpeaker(id: string)` – 'patient' or relative id: remote audio + `setSpeaking` drive this avatar.
+- `applyTool` handles `relative_action`.
+
+### Lane G – game
+Files: `web/src/game/**`, `scripts/test-game.ts`.
+- Owns phase, location, persona, relativesPresent, consent; reacts to `student:action`, tool calls (`relative_action`,
+  `consent`, `bad_news_received`), transcript (speech intents such as "come in", "could you give us a moment");
+  emits `encounter:phase`, `persona:switch`, `director:note`, `patient:state`, `rubric:update`, training hints.
+- Role safety: patient / relative lines matching `isOutOfCharacter` → `characterBreaks` + director note.
+- `stop()` returns the extended `SessionLog` (with `rubric` from `evaluateRubric`).
+
+### Lane C – cases
+Files: `cases/*.json`, `scripts/check-cases.ts`.
+- Add `encounter`, `objectives`, relative ids and details to both cases; new case `stroke-son-hallway.json`.
+
+### Lane U – minimal UI
+Files: `web/src/ui/**`.
+- Keys + small buttons for `StudentAction` (only those valid in the current phase), objectives on the scenario card and
+  a compact checklist in training mode, relative lines in the transcript, rubric section in the report.
+
+### Integration (main session): `web/src/main.ts`, `shared/encounter.ts`, `shared/types.ts`, `.env`.

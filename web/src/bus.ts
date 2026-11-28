@@ -1,5 +1,9 @@
 // Tiny typed event bus shared by all browser modules.
-import type { AppEvents } from '../../shared/types';
+import type { AppEvents as SharedAppEvents } from '../../shared/types';
+
+type AppEvents = SharedAppEvents & {
+  'identity:known': { id: string };
+};
 
 type Handler<T> = (payload: T) => void;
 

@@ -145,11 +145,19 @@ try {
 
 let quizzes = 0;
 const offQuiz = bus.on('quiz:open', () => quizzes++);
+const moodStates: AppEvents['patient:state'][] = [];
+const offMoodState = bus.on('patient:state', (state) => moodStates.push(state));
 function deliverNews(): void {
   bus.emit('patient:tool', { name: 'bad_news_received', args: { reaction: 'denial' } });
 }
 
 try {
+  for (const reaction of ['anger', 'shock', 'silence'] as const) {
+    game.start(fixture, 'training', 'bed');
+    bus.emit('patient:tool', { name: 'bad_news_received', args: { reaction } });
+    assert.equal(moodStates.at(-1)?.mood, reaction === 'anger' ? 'angry' : 'sad');
+  }
+
   game.start(fixture, 'training', 'bed');
   deliverNews();
   assert.equal(game.stop().quiz, undefined);
@@ -158,6 +166,15 @@ try {
   deliverNews();
   deliverNews();
   assert.equal(game.getState().badNewsDelivered, true);
+  assert.equal(moodStates.at(-1)?.mood, 'sad');
+  assert.equal(moodStates.at(-1)?.recentBadNews, true);
+  for (const text of ['What?', 'I need a moment.']) {
+    bus.emit('transcript', { t: Date.now(), speaker: 'patient', text });
+    assert.equal(game.getState().recentBadNews, true);
+  }
+  bus.emit('transcript', { t: Date.now(), speaker: 'patient', text: 'What happens now?' });
+  assert.equal(moodStates.at(-1)?.recentBadNews, false);
+  assert.equal(game.getState().mood, 'sad');
   await wait(tuning.quizDelayMs + 25);
   assert.equal(quizzes, 0);
   const log = game.stop();
@@ -167,6 +184,7 @@ try {
 } finally {
   game.stop();
   offQuiz();
+  offMoodState();
 }
 
 const linda = {
@@ -331,8 +349,13 @@ try {
   bus.emit('patient:tool', { name: 'relative_action', args: { relative: 'linda', action: 'leave_room' } });
   assert.deepEqual(encounterGame.getState().relativesPresent, []);
   turn('student', 'Linda, you can come back.');
+  bus.emit('patient:tool', { name: 'set_mood', args: { mood: 'fear' } });
+  assert.equal(encounterGame.getState().mood, 'fear');
   act('take_relative_aside');
   assert.equal(encounterGame.getState().persona, 'linda');
+  bus.emit('patient:tool', { name: 'set_mood', args: { mood: 'angry' } });
+  assert.equal(encounterGame.getState().mood, 'fear');
+  assert.equal(encounterGame.getState().relativeMoods?.linda, 'angry');
   const noteCount = directorNotes.length;
   turn('relative', 'I am an AI.', 'linda');
   turn('relative', 'I am an AI again.', 'linda');
@@ -341,6 +364,7 @@ try {
   assert.equal(directorNotes.at(-1)!.respond, false);
   act('return_to_room');
   assert.equal(encounterGame.getState().phase, 'conversation');
+  assert.equal(encounterGame.getState().mood, 'fear');
   assert.deepEqual(encounterGame.getState().relativesPresent, ['linda']);
   const relativeLog = encounterGame.stop();
   assert.equal(relativeLog.characterBreaks.length, 2);

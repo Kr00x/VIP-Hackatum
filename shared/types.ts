@@ -32,6 +32,9 @@ export interface CaseFact {
   category: 'complaint' | 'history' | 'medication' | 'social' | 'family' | 'concern' | 'exam';
   text: string; // clinical truth, e.g. "Smokes 20 cigarettes/day for 30 years"
   layPhrase: string; // how the patient would say it, e.g. "Twenty a day. Have been for thirty years."
+  style?: 'direct' | 'vague';
+  ladder?: string[]; // progressively more candid replies before the full layPhrase
+  askedBy?: string[]; // lowercase keywords or stems for questions about this fact
   disclose: DisclosureRule;
   critical?: boolean; // must be uncovered for a good history
 }
@@ -339,9 +342,13 @@ export interface TranscriptTurn {
 /** What the patient brain may currently do. Built by the game layer, fed into the prompt. */
 export interface PatientState {
   trust: number; // 0..100
+  mood?: Mood;
+  relativeMoods?: Partial<Record<string, Mood>>;
   allowedFactIds: string[]; // facts the patient may reveal now (if asked)
+  probes?: Record<string, number>; // completed student questions per fact, with one bonus per pressing turn
   relativePresent: boolean; // = relativesPresent.length > 0
   badNewsDelivered: boolean;
+  recentBadNews?: boolean; // the first few turns after severe news
   withdrawn: boolean; // the patient has shut down (low trust): turns away, short answers, wants a break
   nonverbalNote?: string; // latest short description of the student's body language
   phase: Phase;

@@ -3,6 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildInstructions, resolveToolCall } from '../shared/patientPrompt';
+import { validateCase } from '../shared/caseValidate';
+import { disclosureStyles } from '../shared/disclosure';
+import { FEMALE_VOICES, MALE_VOICES, REALTIME_VOICES, voiceFor, voiceGender } from '../shared/voices';
 import { allowedFactIds } from '../web/src/game/disclosure';
 import { createServer } from 'node:http';
 import { createTextBackend } from '../server/text';
@@ -22,11 +25,74 @@ function stateAt(c: CaseFile, trust: number): PatientState {
   };
 }
 
+{
+  const c = cases[0];
+  const state = { ...stateAt(c, 45), mood: 'fear' } satisfies PatientState;
+  const patient = buildInstructions(c, state);
+  assert.match(patient, /^# Voice\n- Speak like an ordinary person in hospital\./m);
+  assert.match(patient, /^Right now you feel: anxious, cautious\.$/m);
+  assert.equal(patient, buildInstructions(c, { ...state, trust: 46 }));
+  const guarded = buildInstructions(c, { ...state, trust: 25, mood: 'angry', withdrawn: true });
+  assert.notEqual(patient, buildInstructions(c, { ...state, trust: 25 }));
+  assert.match(guarded, /^Right now you feel: angry, guarded and irritable, and withdrawn\.$/m);
+  const newsState = { ...state, trust: 70, mood: 'sad', badNewsDelivered: true } satisfies PatientState;
+  assert.match(buildInstructions(c, newsState),
+    /^Right now you feel: sad, open and trusting\. You just heard devastating news: you are crying or close to tears for the next few turns\.$/m);
+  assert.doesNotMatch(buildInstructions(c, { ...newsState, recentBadNews: false }), /you are crying or close to tears/);
+
+  const hallway = cases[2];
+  const relativeState = { ...newsState, persona: 'tom', phase: 'hallway' } satisfies PatientState;
+  const relative = buildInstructions(hallway, relativeState);
+  const voiceBlock = /^# Voice(?:\n- [^\n]+)+/m;
+  assert.equal(relative.match(voiceBlock)?.[0], patient.match(voiceBlock)?.[0]);
+  assert.doesNotMatch(relative, /Right now you feel/);
+  assert.match(buildInstructions(hallway, { ...relativeState, relativeMoods: { tom: 'angry' } }),
+    /^Right now you feel: angry\.$/m);
+}
+
+{
+  for (const preferred of ['unknown', undefined, 'alloy', ...FEMALE_VOICES, ...MALE_VOICES]) {
+    for (const sex of ['F', 'M', undefined] as const) {
+      const voice = voiceFor(sex, preferred);
+      assert.ok(REALTIME_VOICES.includes(voice));
+      const gender = voiceGender(voice);
+      assert.ok(!sex || !gender || gender === sex, `${sex}: ${voice} does not fit`);
+    }
+  }
+  assert.equal(voiceFor('M', 'onyx'), 'cedar');
+  assert.equal(voiceFor('M', 'fable'), 'ash');
+  assert.equal(voiceFor('F', 'nova'), 'marin');
+  assert.equal(voiceGender('onyx'), 'M');
+  assert.equal(voiceGender('fable'), 'M');
+  assert.equal(voiceGender('nova'), 'F');
+
+  for (const c of [cases[0], cases[2]]) {
+    assert.equal(c.patient.voice, 'cedar');
+    assert.equal(c.record.relatives.find(r => r.id === 'linda')?.voice, 'marin');
+    assert.equal(c.record.relatives.find(r => r.id === 'tom')?.voice, 'ash');
+  }
+  const invalid = structuredClone(cases[0]);
+  invalid.patient.voice = 'onyx';
+  assert.throws(() => validateCase(invalid, invalid.id), /patient\.voice/);
+  invalid.patient.voice = 'cedar';
+  invalid.record.relatives[0].voice = 'nova';
+  assert.throws(() => validateCase(invalid, invalid.id), /relatives\[0\]\.voice/);
+}
+
 for (const c of cases) {
   const state = stateAt(c, c.trust.start);
   const prompt = buildInstructions(c, state);
   assert.ok(!prompt.includes(c.openingLine), `${c.id}: greeting should not be a standing instruction`);
-  assert.match(prompt, /Understate each allowed fact at first.*only on a specific follow-up/);
+  assert.deepEqual(prompt.match(/^# .+$/gm), [
+    '# Role and Objective', '# Personality and Tone', '# Voice', '# What you know',
+    '# Variety', '# Staying in role', '# Unclear audio', '# Tools', '# Situation',
+  ]);
+  assert.match(prompt, /# Variety\n- Never repeat a sentence you already said or reuse your opening line/);
+  assert.match(prompt, /# Staying in role\n- If asked whether you are an AI, bot, or actor.*return to your worry/);
+  assert.match(prompt, /# Unclear audio\n- If you did not understand the doctor, ask them to repeat/);
+  assert.match(prompt, /Give ordinary listed facts in full on the first fitting question/);
+  assert.doesNotMatch(prompt, /A bit tired lately|Nothing special|Examples of vague first answers/);
+  assert.doesNotMatch(prompt.split('\n').filter(line => !line.startsWith('- your smoking [')).join('\n'), /Now and then/i);
   const hidden = c.facts.filter(fact => !state.allowedFactIds.includes(fact.id));
   assert.ok(hidden.length > 0, `${c.id}: expected some withheld facts at the starting trust`);
 
@@ -37,15 +103,26 @@ for (const c of cases) {
     assert.ok(!prompt.includes(JSON.stringify(fact.id)), `${c.id}: withheld fact ID ${fact.id} leaks into the prompt`);
     assert.ok(!prompt.includes(fact.text), `${c.id}: withheld fact text for ${fact.id} leaks into the prompt`);
     assert.ok(!prompt.includes(fact.layPhrase), `${c.id}: withheld lay phrase for ${fact.id} leaks into the prompt`);
+    for (const reply of fact.ladder ?? []) assert.ok(!prompt.includes(reply), `${c.id}: withheld ladder for ${fact.id}`);
     for (const cue of c.cues.filter(cue => cue.factId === fact.id)) {
       assert.ok(!prompt.includes(cue.triggerTopic), `${c.id}: cue topic for ${fact.id} leaks into the prompt`);
     }
   }
 
-  // 2. Gating still works: once trust allows a fact, its lay phrase is available to the model.
-  const open = buildInstructions(c, stateAt(c, 100));
+  // 2. Trust opens the first reply. Ladder facts also need enough probes for the full reply.
+  const trusting = stateAt(c, 100);
+  const open = buildInstructions(c, trusting);
+  const styles = disclosureStyles(c);
   for (const fact of hidden.filter(fact => fact.disclose.type === 'trust')) {
-    assert.ok(open.includes(fact.layPhrase), `${c.id}: ${fact.id} should be available at full trust`);
+    const style = styles.get(fact.id);
+    if (style !== 'direct') {
+      if (style === 'ladder') assert.ok(open.includes(fact.ladder![0]));
+      assert.ok(!open.includes(fact.layPhrase));
+      const probed = buildInstructions(c, { ...trusting, probes: { [fact.id]: style === 'ladder' ? 2 : 1 } });
+      assert.ok(probed.includes(fact.layPhrase));
+    } else {
+      assert.ok(open.includes(fact.layPhrase), `${c.id}: ${fact.id} should be available at full trust`);
+    }
   }
 
   // 3. Cues still work: the prompt gives each withheld cue an opaque reference, and a show_cue call with
@@ -129,4 +206,4 @@ for (const c of cases) {
   assert.equal(ask('How often?').text, guarded.layPhrase);
 }
 
-console.log('Prompt and mock passed: withheld facts stay out, cue refs resolve, and specifics require a follow-up.');
+console.log('Prompt and mock passed: voice delivery, mood and trust bands, voice compatibility, and fact disclosure.');

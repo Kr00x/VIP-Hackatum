@@ -11,3 +11,4 @@ dist/
 # Downloaded public datasets (large, licensed separately; see docs/DATA.md)
 data/raw/
 data/cache/
+data/voice-lab/

@@ -128,6 +128,8 @@
       "category": "social",
       "text": "History of intravenous methamphetamine use, stopped 13 years ago.",
       "layPhrase": "I used meth by injection years ago, but I stopped 13 years back.",
+      "ladder": ["That's old news.", "I used meth back then. I haven't touched it in years."],
+      "askedBy": ["drug", "meth", "substance use", "inject", "drogen"],
       "disclose": {
         "type": "trust",
         "min": 62
@@ -138,6 +140,7 @@
       "category": "social",
       "text": "Has an 18 pack-year smoking history.",
       "layPhrase": "Yeah, I smoked for years — about 18 pack-years.",
+      "ladder": ["I used to smoke a bit.", "It was a habit for a while. I didn't keep track of every cigarette."],
       "disclose": {
         "type": "on_ask"
       }

@@ -18,6 +18,7 @@ export interface SceneController {
   setPhase(phase: Phase, location: Location, relativesPresent: string[]): void;
   patientEnter(): Promise<void>;
   relativeSay(relativeId: string, text: string, emotion?: RelativeEmotion): Promise<void>;
+  revealNameTag(id: string): void;
   setActiveSpeaker(id: string): void;
   attachRemoteAudio(stream: MediaStream): void;
   applyTool(call: PatientToolCall): void;
@@ -396,6 +397,7 @@ export function createScene(): SceneController {
     performAction: action => encounter?.perform(action) ?? Promise.resolve(),
     patientEnter: () => encounter?.patientEnter() ?? Promise.resolve(),
     relativeSay: (id, text, emotion) => relatives?.say(id, text, emotion) ?? Promise.resolve(),
+    revealNameTag: id => tags?.reveal(id),
     setPhase(phase, location, relativesPresent) {
       try { encounter?.setPhase(phase, location, relativesPresent); }
       catch (error) { report('Encounter phase update failed', error); }

@@ -46,7 +46,9 @@ export const PATIENT_TOOLS = [
   }),
 ];
 
-export function toolsFor(persona: string) {
+export function toolsFor(persona: string, { realtime = false }: { realtime?: boolean } = {}) {
+  if (realtime) return PATIENT_TOOLS.filter(tool => tool.name === 'perform_exam' || tool.name === 'body_action' ||
+    tool.name === 'show_cue' || tool.name === 'relative_speak' || tool.name === 'relative_action' || tool.name === 'consent');
   return persona === 'patient' ? PATIENT_TOOLS : PATIENT_TOOLS.filter(tool => tool.name === 'think' || tool.name === 'set_mood');
 }
 

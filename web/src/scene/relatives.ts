@@ -9,12 +9,12 @@ import type { createNameTags } from './nameTags';
 
 const report = (error: unknown) => console.warn('[scene] Relative avatar or speech failed', error);
 const voiceInstructions: Record<RelativeEmotion, string> = {
-  calm: 'Speak naturally and steadily at a conversational volume, with clear phrasing.',
-  worried: 'Speak softly with audible concern. Use slightly tense phrasing and brief pauses before questions.',
-  sad: 'Speak quietly and slowly, with a low, subdued tone and longer pauses.',
-  crying: 'Speak with a shaky, tearful voice, pausing as if holding back tears. Keep it quiet and let the voice occasionally break.',
-  angry: 'Speak in a firm, tense voice with clipped phrasing and controlled frustration.',
-  relieved: 'Let the tension release with a small audible exhale, then speak in a warmer and lighter voice.',
+  calm: 'Speak naturally and steadily at a conversational volume, with clear phrasing. Never read stage directions aloud.',
+  worried: 'Sound audibly tense and worried; speak a little faster, with tight breath and brief pauses before questions. Never read stage directions aloud.',
+  sad: 'Speak quietly and slowly, with a low, subdued tone and longer pauses. Never read stage directions aloud.',
+  crying: 'Sound truly tearful: shaky breaths, a breaking voice, and small sniffles between phrases. Speak slowly and struggle to steady yourself. Never read stage directions aloud.',
+  angry: 'Sound clearly upset: speak louder, sharper, clipped, and exasperated, with tense emphatic phrasing. Never read stage directions aloud.',
+  relieved: 'Audibly exhale as tension releases, then speak warmly and lightly, sounding relieved. Never read stage directions aloud.',
 };
 const moodEmotions: Partial<Record<Mood, RelativeEmotion>> = {
   neutral: 'calm', fear: 'worried', sad: 'sad', angry: 'angry', happy: 'relieved',
@@ -104,6 +104,14 @@ function browserSpeech(text: string, body: 'M' | 'F', signal: AbortSignal, mouth
 function speechChunks(text: string) {
   const chunks: string[] = [];
   let rest = text.trim();
+  // A short first sentence gets audible sooner while keeping the established
+  // request size limit for every later chunk.
+  const sentenceEnd = rest.search(/[.!?](?:["'”’)]*)?(?:\s|$)/);
+  if (sentenceEnd >= 0 && sentenceEnd < 180) {
+    const end = sentenceEnd + 1;
+    chunks.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trimStart();
+  }
   while (rest.length > 400) {
     const space = rest.lastIndexOf(' ', 400);
     const split = space > 0 ? space : 400;
@@ -210,6 +218,23 @@ export function createRelatives(
     const body = relative.avatar?.body ?? 'M';
     const voice = relative.voice ?? (body === 'F' ? 'coral' : 'echo');
     const feeling = emotion ?? reactions.get(id)?.emotion ?? 'calm';
+    const chunks = speechChunks(text);
+    // Fetch and decode in parallel; playback below remains strictly ordered.
+    // Starting all requests now removes inter-sentence network round trips.
+    const decodedChunks = chunks.map(async chunk => {
+      const response = await fetch('/api/tts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: chunk, voice, instructions: voiceInstructions[feeling] }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]),
+      });
+      if (!response.ok) throw new Error(`TTS returned ${response.status}`);
+      return context.decodeAudioData(await response.arrayBuffer());
+    });
+    // Mark every rejection as observed immediately; a later chunk may fail
+    // while an earlier one is still playing.
+    const settledChunks = decodedChunks.map(promise => promise.then(
+      value => ({ value }), error => ({ error }),
+    ));
     let speaking = false;
     const begin = () => {
       if (speaking) return;
@@ -219,16 +244,13 @@ export function createRelatives(
       bus.emit('relative:speaking', { relative: id, speaking: true });
     };
     try {
-      for (const chunk of speechChunks(text)) {
+      for (let index = 0; index < chunks.length; index++) {
+        const chunk = chunks[index];
         if (signal.aborted) break;
         try {
-          const response = await fetch('/api/tts', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: chunk, voice, instructions: voiceInstructions[feeling] }),
-            signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]),
-          });
-          if (!response.ok) throw new Error(`TTS returned ${response.status}`);
-          const decoded = await context.decodeAudioData(await response.arrayBuffer());
+          const result = await settledChunks[index];
+          if ('error' in result) throw result.error;
+          const decoded = result.value;
           if (signal.aborted) break;
           await Promise.race([
             context.resume(),

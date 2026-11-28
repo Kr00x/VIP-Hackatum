@@ -4,6 +4,7 @@ import { bus } from './bus';
 import { createScene } from './scene';
 import { createVision } from './vision';
 import { createGame } from './game';
+import { createIdentity } from './game/identity';
 import { mountUI } from './ui';
 import { createRealtimeConnection, createTextConnection, type PatientConnection } from './voice';
 import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
@@ -22,6 +23,7 @@ const vision = createVision();
 const game = createGame();
 
 let conn: PatientConnection | null = null;
+let identity: ReturnType<typeof createIdentity> | undefined;
 let current: { caseFile: CaseFile; mode: AppMode; setting: Setting } | null = null;
 let ended = true;
 let lastNote = '';
@@ -95,6 +97,8 @@ async function startSession(o: {
   }
 
   scene.setHeartRate(restingPulse);
+  identity?.dispose();
+  identity = createIdentity(o.caseFile);
   ui.showEncounter(o.caseFile, o.mode, o.setting);
 
   vision.setSetting(o.setting);
@@ -161,6 +165,8 @@ function stressPulse() {
 async function endSession(reason: 'user' | 'error') {
   if (ended || !current) return;
   ended = true;
+  identity?.dispose();
+  identity = undefined;
   conn?.stop();
   conn = null;
   const log: SessionLog = game.stop();
@@ -222,6 +228,7 @@ bus.on('patient:tool', (call) => {
 });
 
 bus.on('nonverbal:state', (s) => scene.setViewer(s));
+bus.on('identity:known', ({ id }) => scene.revealNameTag(id));
 
 bus.on('patient:state', (s) => {
   conn?.updateState(s);

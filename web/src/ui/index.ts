@@ -536,11 +536,14 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     let captionTimer = 0;
     const relativeColors = ['#ffd18f', '#b9c6ff', '#ffaed3', '#d2ea9d'];
+    const knownPeople = new Set<string>();
+    subscriptions.push(bus.on('identity:known', ({ id }) => { knownPeople.add(id); }));
     subscriptions.push(bus.on('transcript', turn => {
       if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
       const relative = turn.who ? relativeById(c, turn.who) : undefined;
       const speaker = turn.speaker === 'student' ? 'You'
-        : turn.speaker === 'relative' ? relative?.name ?? 'Relative' : patient;
+        : turn.speaker === 'relative' ? relative && knownPeople.has(relative.id) ? firstName(relative.name) : 'Visitor'
+        : knownPeople.has('patient') ? patientFirstName : 'Patient';
       if (trainingMode) {
         const row = element('li');
         row.append(element('strong', '', speaker), element('p', '', turn.text));
@@ -550,7 +553,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       }
       if (turn.speaker === 'student') return;
 
-      const name = element('strong', '', firstName(speaker) + ': ');
+      const name = element('strong', '', speaker + ': ');
       const index = relative ? c.record.relatives.indexOf(relative) : 0;
       name.style.color = turn.speaker === 'relative'
         ? relativeColors[index % relativeColors.length] : 'var(--vip-accent)';

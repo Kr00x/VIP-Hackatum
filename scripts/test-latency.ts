@@ -1,8 +1,9 @@
 // Latency settings of the realtime voice session. Run: npx tsx scripts/test-latency.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createOpenAI } from '../server/openai';
+import { createOpenAI, realtimeSession } from '../server/openai';
 import { buildInstructions } from '../shared/patientPrompt';
+import { toChatTools } from '../shared/patientTools';
 import type { CaseFile, PatientState } from '../shared/types';
 
 const c = JSON.parse(readFileSync('cases/stroke-truck-driver.json', 'utf8')) as CaseFile;
@@ -33,13 +34,14 @@ async function sessionSent(env: Record<string, string | undefined>) {
 }
 
 // Defaults favor quick turns and brief responses.
-const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI_TURN_EAGERNESS: undefined });
+const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI_TURN_EAGERNESS: undefined, PATIENT_RAG: undefined });
 assert.deepEqual(session.reasoning, { effort: 'minimal' }, 'reasoning effort should default to minimal');
 assert.equal(session.audio.input.turn_detection.type, 'semantic_vad');
 assert.equal(session.audio.input.turn_detection.eagerness, 'high');
 assert.equal(session.max_output_tokens, 300);
-assert.equal(session.instructions, buildInstructions(c, state));
-assert.equal(session.instructions, buildInstructions(c, { ...state, trust: state.trust + 1 }, []),
+const realtime = { realtime: true };
+assert.equal(session.instructions, buildInstructions(c, state, undefined, [], realtime));
+assert.equal(session.instructions, buildInstructions(c, { ...state, trust: state.trust + 1 }, [], [], realtime),
   'a trust change without any disclosure change should leave the instructions stable');
 
 // Both can be tuned from .env without code changes.
@@ -47,8 +49,14 @@ const tuned = await sessionSent({ OPENAI_REALTIME_REASONING: 'low', OPENAI_TURN_
 assert.deepEqual(tuned.reasoning, { effort: 'low' });
 assert.equal(tuned.audio.input.turn_detection.eagerness, 'low');
 
-// The patient speaks first and logs bookkeeping tools in the same reply: a tool-only reply costs a second
-// model round trip before the patient says anything (see response.done in web/src/voice/index.ts).
-assert.match(session.instructions, /Speak first and log tools in the same reply/);
+const relative = realtimeSession(c, { ...state, persona: 'linda' }, [], 'gpt-realtime-2.1', 'gpt-4o-mini-transcribe');
+const actionNames = ['body_action', 'consent', 'perform_exam', 'relative_action', 'relative_speak', 'show_cue'];
+for (const persona of [session, relative]) {
+  assert.deepEqual(persona.tools.map((tool: { name: string }) => tool.name).sort(), actionNames);
+  assert.doesNotMatch(persona.instructions, /\b(?:set_mood|reveal_fact|think|bad_news_received)\b/);
+}
+for (const name of ['set_mood', 'reveal_fact', 'think', 'bad_news_received']) {
+  assert.ok(toChatTools().some(tool => tool.function.name === name));
+}
 
 console.log('Latency settings passed: minimal reasoning, high semantic VAD eagerness, 300 output tokens, stable instructions.');

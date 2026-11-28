@@ -6,13 +6,14 @@ import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { RUBRIC } from '../../../shared/rubric';
 import { evaluateRubric, isOutOfCharacter } from '../../../shared/rubricDetect';
 import { bus } from '../bus';
-import { allowedFactIds } from './disclosure';
+import { allowedFactIds, recordProbes } from './disclosure';
 import { selectHint } from './hints';
 import { clampTrust, updateTrust, verbalActions, type TrustAction } from './trust';
 import { tuning } from './tuning';
 
 /** The freeze-frame multiple-choice pop-up after severe bad news. Off: it broke the flow of the conversation. */
 const ENABLE_QUIZ = false;
+const BAD_NEWS_REACTION_REPLIES = 3;
 
 export interface GameController {
   start(c: CaseFile, mode: AppMode, setting: Setting): void;
@@ -68,11 +69,13 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   );
   const trust = clampTrust(c.trust.start);
   const withdrawalThreshold = c.outcome.withdrawsIfTrustBelow;
+  const probes: Record<string, number> = Object.create(null);
   const state: PatientState = {
     ...start,
     consent,
     trust,
     allowedFactIds: allowedFactIds(c.facts, trust, start.relativesPresent.length > 0),
+    probes,
     relativePresent: start.relativesPresent.length > 0,
     badNewsDelivered: false,
     withdrawn: false,
@@ -89,6 +92,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   const activeSignals = new Set<NonverbalSignal>();
   const holds = new Map<TrustAction, { since: number; applied: boolean }>();
   const badNews = c.badNews;
+  let badNewsRepliesRemaining = 0;
   let active = true;
   let recordOpen = false;
   let patientSpeaking = false;
@@ -111,14 +115,18 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   let lastRubricAt = -Infinity;
   let rubricPending = false;
   let timeWarningSent = false;
+  let previousProbes: string[] = [];
+  let previousProbePersona = state.persona;
   const rubricHints = new Set<string>();
 
   function getState(): PatientState {
     return {
       ...state,
       allowedFactIds: [...state.allowedFactIds],
+      probes: { ...probes },
       relativesPresent: [...state.relativesPresent],
       consent: { ...state.consent },
+      ...(state.relativeMoods && { relativeMoods: { ...state.relativeMoods } }),
     };
   }
 
@@ -487,7 +495,18 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
         if (turn.speaker === 'patient' && state.phase === 'outside_door' &&
             knockedAt !== undefined && turn.t >= knockedAt) answeredKnock = true;
         checkCharacter(turn, t);
+        if (turn.speaker === 'patient' && badNewsRepliesRemaining > 0) {
+          badNewsRepliesRemaining--;
+          if (badNewsRepliesRemaining === 0) {
+            state.recentBadNews = false;
+            bus.emit('patient:state', getState());
+          }
+        }
       } else if (turn.speaker === 'student' && !/^\s*\[(Event|Director)\]/i.test(turn.text)) {
+        previousProbes = recordProbes(c, probes, turn.text,
+          previousProbePersona === state.persona ? previousProbes : []);
+        previousProbePersona = state.persona;
+        if (previousProbes.length) bus.emit('patient:state', getState());
         for (const action of verbalActions(turn.text)) {
           if (action === 'introduction') {
             if (introduced) continue;
@@ -514,8 +533,24 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
         const hint = selectHint(mode, { cue, topic });
         if (hint) emitHint(hint, t);
       }
-      if (call.name === 'bad_news_received' && !state.badNewsDelivered) {
+      if (call.name === 'set_mood') {
+        const { mood } = call.args;
+        const speaker = 'speaker' in call && typeof call.speaker === 'string' ? call.speaker : state.persona;
+        if (speaker === 'patient' && state.mood !== mood) {
+          state.mood = mood;
+          bus.emit('patient:state', getState());
+        } else if (relativeById(c, speaker) && state.relativeMoods?.[speaker] !== mood) {
+          state.relativeMoods = { ...state.relativeMoods, [speaker]: mood };
+          bus.emit('patient:state', getState());
+        }
+      }
+      if (call.name === 'bad_news_received' && state.persona === 'patient' && !state.badNewsDelivered) {
         state.badNewsDelivered = true;
+        state.mood = call.args.reaction === 'anger' ? 'angry' : 'sad';
+        if (badNews?.severe) {
+          state.recentBadNews = true;
+          badNewsRepliesRemaining = BAD_NEWS_REACTION_REPLIES;
+        }
         // Freeze-frame quiz disabled (user test: the pop-up interrupts the conversation). Set ENABLE_QUIZ to bring it back.
         if (ENABLE_QUIZ && badNews?.severe) {
           quizTimer = setTimeout(() => {

@@ -5,6 +5,7 @@ export function createNameTags(stage: HTMLElement) {
   Object.assign(overlay.style, { position: 'absolute', inset: '0', zIndex: '1', pointerEvents: 'none' });
   stage.append(overlay);
   const tags = new Map<string, { root: Object3D; head: Object3D; crown: Object3D; label: HTMLElement }>();
+  const known = new Set<string>();
   const blockers: Mesh[] = [];
   let room: Object3D | undefined;
   const point = new Vector3();
@@ -12,6 +13,9 @@ export function createNameTags(stage: HTMLElement) {
   const ray = new Raycaster();
 
   return {
+    reveal(id: string) {
+      known.add(id);
+    },
     setRoom(root: Object3D) {
       room = root;
       root.updateMatrixWorld(true);
@@ -29,7 +33,6 @@ export function createNameTags(stage: HTMLElement) {
         padding: '3px 8px', border: '1px solid #a9bdc5', borderRadius: '5px',
         font: '600 13px/1.25 system-ui, sans-serif', boxShadow: '0 1px 4px #13263166',
       });
-      overlay.append(label);
       tags.get(id)?.label.remove();
       tags.set(id, { root, head, crown, label });
     },
@@ -41,7 +44,7 @@ export function createNameTags(stage: HTMLElement) {
       blockers.length = 0;
       room?.traverseVisible(object => { if (object instanceof Mesh) blockers.push(object); });
       for (const [id, { root, head, crown, label }] of tags) {
-        if (fading || !root.visible || !width || !height) {
+        if (!known.has(id) || fading || !root.visible || !width || !height) {
           label.hidden = true;
           continue;
         }
@@ -54,6 +57,10 @@ export function createNameTags(stage: HTMLElement) {
         label.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1
           || ray.intersectObjects(blockers, false).length > 0;
         if (label.hidden) continue;
+        if (!label.parentElement) {
+          overlay.append(label);
+          label.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+        }
         crown.getWorldPosition(point);
         point.y += crown === head ? 0.24 : 0.06;
         point.project(camera);
@@ -85,6 +92,7 @@ export function createNameTags(stage: HTMLElement) {
       room = undefined;
       blockers.length = 0;
       tags.clear();
+      known.clear();
       overlay.replaceChildren();
     },
   };

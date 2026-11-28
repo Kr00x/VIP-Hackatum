@@ -4,11 +4,10 @@ import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUBRIC } from './rubric';
-import { voiceGender } from './voices';
+import { REALTIME_VOICES, voiceGender } from './voices';
 import type { CaseFile } from './types';
 
 const avatarDir = realpathSync(fileURLToPath(new URL('../web/public/avatars/', import.meta.url)));
-const voices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
 const fallbackRubricIds = [
   'knock_wait', 'hand_hygiene', 'private_setting', 'greet_patient', 'introduce_name_role', 'confirm_identity',
   'open_question', 'welcome_patient', 'hallway_redirect', 'time_of_onset', 'critical_facts', 'ice', 'cue_followup',
@@ -41,6 +40,47 @@ function array(value: unknown, path: string): unknown[] {
 
 function nonemptyString(value: unknown, path: string): asserts value is string {
   check(typeof value === 'string' && value.trim().length > 0, path, 'expected a nonempty string');
+}
+
+const numberWords = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const tensWords = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const spelledNumbers = new RegExp(`\\b(?:${tensWords.join('|')})(?:[ -](?:${numberWords.slice(1, 10).join('|')}))?\\b|\\b(?:${numberWords.join('|')})\\b`, 'g');
+
+function quantities(text: string): string[] {
+  const normalized = text.toLowerCase()
+    .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    .replace(spelledNumbers, match => {
+      const [first, second] = match.split(/[ -]/);
+      const tens = tensWords.indexOf(first);
+      return String(tens < 0 ? numberWords.indexOf(first) : (tens + 2) * 10 + (second ? numberWords.indexOf(second) : 0));
+    });
+  return normalized.match(/\b\d+(?:\.\d+)?\b|\b(?:a|an|half(?: a)?|quarter(?: of a)?) (?:pack|pint|glass|bottle|shot|dose)s?\b|\b(?:few|several|each|every|most) (?:day|night|morning|evening|week|month|year)s?\b/g) ?? [];
+}
+
+function checkLadder(fact: Record<string, unknown>, path: string): void {
+  if (fact.askedBy !== undefined) {
+    const terms = array(fact.askedBy, `${path}.askedBy`);
+    check(terms.length > 0, `${path}.askedBy`, 'expected at least one keyword or stem');
+    terms.forEach((term, index) => {
+      const termPath = `${path}.askedBy[${index}]`;
+      nonemptyString(term, termPath);
+      check(/^[\p{Ll}\p{N}]+(?:[ -][\p{Ll}\p{N}]+)*$/u.test(term), termPath, 'expected a lowercase keyword or stem');
+    });
+  }
+  if (fact.ladder === undefined) return;
+  const ladder = array(fact.ladder, `${path}.ladder`);
+  numberInRange(ladder.length, `${path}.ladder.length`, 1, 3);
+  check(fact.critical !== true || ladder.length <= 2, `${path}.ladder`,
+    'use at most two minimising replies for a critical fact so the third question can reach the truth');
+  const truth = String(fact.layPhrase).trim().toLowerCase();
+  const fullQuantities = new Set(quantities(`${fact.text} ${truth}`));
+  ladder.forEach((reply, index) => {
+    const replyPath = `${path}.ladder[${index}]`;
+    nonemptyString(reply, replyPath);
+    check(reply.length <= 120 && !/[\r\n]/.test(reply), replyPath, 'expected one line of at most 120 characters');
+    check(reply.trim().toLowerCase() !== truth && !quantities(reply).some(q => fullQuantities.has(q)),
+      replyPath, 'must leave the full wording and quantities for layPhrase');
+  });
 }
 
 function strings(value: Record<string, unknown>, path: string, ...keys: string[]): void {
@@ -93,7 +133,7 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
 
   const patient = object(caseFile.patient, 'patient');
   strings(patient, 'patient', 'name', 'occupation', 'personality', 'speechStyle');
-  oneOf(patient.voice, 'patient.voice', voices);
+  oneOf(patient.voice, 'patient.voice', REALTIME_VOICES);
   check(typeof patient.age === 'number' && Number.isFinite(patient.age) && patient.age > 0, 'patient.age', 'expected a positive age');
   oneOf(patient.sex, 'patient.sex', ['M', 'F']);
   const patientVoiceGender = voiceGender(patient.voice as string | undefined);
@@ -150,6 +190,8 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     oneOf(disclose.type, `${path}.disclose.type`, ['on_ask', 'trust', 'relative_absent']);
     if (disclose.type === 'trust') numberInRange(disclose.min, `${path}.disclose.min`, 0, 100);
     if (fact.critical !== undefined) boolean(fact.critical, `${path}.critical`);
+    if (fact.style !== undefined) oneOf(fact.style, `${path}.style`, ['direct', 'vague']);
+    checkLadder(fact, path);
   });
 
   if (caseFile.sourceChunks !== undefined) {
@@ -231,7 +273,7 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     }
     const isHallwaySpeaker = relative.id === hallwayRelativeId;
     const needsVoiceAndAvatar = relative.present === true || isHallwaySpeaker;
-    if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, voices);
+    if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, REALTIME_VOICES);
     if (needsVoiceAndAvatar || relative.avatar !== undefined) checkAvatar(relative.avatar, `${path}.avatar`);
     const relativeBody = (relative.avatar as { body?: unknown } | undefined)?.body;
     const relativeVoiceGender = voiceGender(relative.voice as string | undefined);

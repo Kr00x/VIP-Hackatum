@@ -98,6 +98,8 @@
       "category": "complaint",
       "text": "At transfer he still had clumsiness in his left arm, but was able to carry out daily activities with minimal difficulty.",
       "layPhrase": "My left arm still feels clumsy, but I can still do most day-to-day things.",
+      "ladder": ["I'm getting by on my own.", "My left arm catches me out doing fiddly things."],
+      "askedBy": ["left arm", "arm", "clums", "residual", "day-to-day", "daily activit"],
       "disclose": {
         "type": "on_ask"
       },
@@ -128,6 +130,7 @@
       "category": "social",
       "text": "Has a 40 pack-year smoking history.",
       "layPhrase": "I’ve smoked a lot over the years — about 40 pack-years.",
+      "ladder": ["Oh, I've smoked on and off.", "It was fairly regular for quite a while, if I'm being fair."],
       "disclose": {
         "type": "on_ask"
       }

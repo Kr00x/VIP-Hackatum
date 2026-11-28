@@ -10,16 +10,23 @@ import { createOpenAI } from './openai';
 import { CaseGenError, generateCase } from './caseGen';
 import { compareNote, noteFor, parseNote } from './note';
 import { heuristicReport } from './report';
+import { createObserver } from './observe';
 import { createTextBackend } from './text';
 
 const key = process.env.OPENAI_API_KEY?.trim();
 const textBaseUrl = process.env.TEXT_BASE_URL?.trim();
+const textKey = process.env.TEXT_API_KEY?.trim();
 const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5.4-mini';
 const textBackend = textBaseUrl || key ? createTextBackend({
   baseUrl: textBaseUrl || 'https://api.openai.com/v1',
-  key: process.env.TEXT_API_KEY?.trim(),
+  key: textKey,
   model: textModel,
 }) : undefined;
+const observe = createObserver({
+  baseUrl: textBaseUrl || 'https://api.openai.com/v1',
+  key: textKey || (!textBaseUrl || URL.parse(textBaseUrl)?.hostname === 'api.openai.com' ? key : undefined),
+  model: textModel,
+});
 const health: Health = {
   openai: Boolean(key),
   realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1',
@@ -185,6 +192,24 @@ app.post('/api/tts', async (req: Request, res) => {
     console.error('[tts] Speech generation failed:', error);
     res.status(502).json({ error: 'Speech generation failed.' });
   }
+});
+
+app.post('/api/observe', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!isRecord(body) || typeof body.caseId !== 'string' || !isState(body.state) ||
+      typeof body.studentLine !== 'string' || body.studentLine.length > MAX_MESSAGE_CHARS ||
+      typeof body.speaker !== 'string' || typeof body.line !== 'string' ||
+      !body.line.trim() || body.line.length > MAX_MESSAGE_CHARS) {
+    res.status(400).json({ error: 'Expected a caseId, patient state, speaker, and dialogue.' });
+    return;
+  }
+  const c = await findCase(body.caseId, res);
+  if (!c || !hasValidRelatives(c, body.state, res)) return;
+  if (body.speaker !== body.state.persona && !body.state.relativesPresent.includes(body.speaker)) {
+    res.status(400).json({ error: 'Speaker is not in the encounter.' });
+    return;
+  }
+  res.json(await observe(c, { state: body.state, speaker: body.speaker, studentLine: body.studentLine, line: body.line }));
 });
 
 app.post('/api/chat', async (req: Request, res) => {

@@ -62,6 +62,8 @@
       "category": "complaint",
       "text": "Both symptoms resolved completely within about 20 minutes and have not recurred.",
       "layPhrase": "By the time my colleague came back to check on me, I was talking normally and could hold the pen again. About twenty minutes altogether. It hasn't happened since.",
+      "ladder": ["It passed fairly quickly.", "I was still getting my words back when I was waiting for my colleague."],
+      "askedBy": ["duration", "how long", "did it last", "go away", "went away", "resolve", "recover", "wie lange"],
       "disclose": { "type": "on_ask" },
       "critical": true
     },
@@ -84,6 +86,8 @@
       "category": "medication",
       "text": "Takes her prescribed blood pressure medication irregularly, often missing doses when rushing to school.",
       "layPhrase": "I'm supposed to take it every morning. I do when I remember, but on school days I'm halfway out the door before I think of it. Could that have mattered?",
+      "ladder": ["I try to remember my tablets.", "I do forget them sometimes, especially when I'm rushing to school."],
+      "askedBy": ["medication", "tablet", "pill", "medicine", "take your blood pressure", "missed doses", "medikament"],
       "disclose": { "type": "trust", "min": 55 },
       "critical": true
     },
@@ -99,6 +103,8 @@
       "category": "concern",
       "text": "Her mother had dementia. Margaret worries that trouble finding words means she is developing dementia too.",
       "layPhrase": "Mum had dementia. She used to get stuck on words, and when that happened to me I thought, oh God, am I losing my mind too?",
+      "ladder": ["I suppose it got me thinking about Mum.", "Mum struggled to find words too. That part really got to me."],
+      "askedBy": ["dementia", "mother", "mum", "mom", "family", "worr", "afraid", "scared", "demenz", "mutter", "sorg"],
       "disclose": { "type": "trust", "min": 50 },
       "critical": true
     },

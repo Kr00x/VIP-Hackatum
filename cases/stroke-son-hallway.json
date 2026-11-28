@@ -29,7 +29,7 @@
     "personality": "Dry humour, downplays symptoms, and prides himself on being dependable at work.",
     "speechStyle": "Short, plain sentences. Answers serious questions with a quick joke when he's uncomfortable.",
     "avatar": { "url": "/avatars/frank.glb", "body": "M" },
-    "voice": "ash",
+    "voice": "cedar",
     "baselineMood": "neutral"
   },
   "diagnosis": "Minor right-hemisphere ischaemic stroke",
@@ -78,6 +78,8 @@
       "category": "medication",
       "text": "Stopped taking his prescribed blood thinner several months ago without consulting his clinician.",
       "layPhrase": "The blood thinner? I stopped taking it a few months back. I felt fine, so I figured I'd be all right.",
+      "ladder": ["I'm a bit hit or miss with taking it.", "I've missed more doses than I've taken lately."],
+      "askedBy": ["blood thinner", "anticoagul", "apixaban", "warfarin", "rivaroxaban", "medication", "tablet", "pill", "blutverdünn"],
       "disclose": { "type": "trust", "min": 55 },
       "critical": true
     },
@@ -86,6 +88,7 @@
       "category": "social",
       "text": "Smokes 20 cigarettes a day and has done so for 30 years.",
       "layPhrase": "A pack a day. Been about thirty years now, give or take.",
+      "ladder": ["I light up here and there.", "More when I'm on the road. A few most days, I suppose."],
       "disclose": { "type": "on_ask" }
     },
     {
@@ -93,6 +96,7 @@
       "category": "social",
       "text": "Drinks about four beers every evening.",
       "layPhrase": "Four beers most nights. Yeah, pretty much every night, if I'm honest.",
+      "ladder": ["I might have a beer after work.", "I do pour another sometimes. It's a habit after a long shift."],
       "disclose": { "type": "trust", "min": 70 }
     },
     {
@@ -169,7 +173,7 @@
         "authorized": true,
         "present": false,
         "patientWantsPresent": true,
-        "voice": "coral",
+        "voice": "marin",
         "avatar": { "url": "/avatars/julia.glb", "body": "F" },
         "personality": "Warm, worried and practical. She lets Frank speak for himself and gently corrects him when he downplays what she saw.",
         "speechStyle": "Plain, reassuring language. Gives brief eyewitness details when invited and asks direct questions about what happens next.",
@@ -185,7 +189,7 @@
         "present": false,
         "patientWantsPresent": false,
         "notes": "Frank remains cordial toward Tom and wants to keep his medical details private from him.",
-        "voice": "echo",
+        "voice": "ash",
         "avatar": { "url": "/avatars/david.glb", "body": "M" },
         "look": { "outfit": "#2f5f9e", "hair": "#1f1710" },
         "personality": "Defensive at first. Feels guilty about losing touch with his father and wants answers because he's worried.",

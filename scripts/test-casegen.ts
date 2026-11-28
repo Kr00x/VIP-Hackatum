@@ -1,10 +1,15 @@
 // Letter -> case generation. Run: npx tsx scripts/test-casegen.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CaseGenError, generateCase, slugId } from '../server/caseGen';
 import { validateCase } from '../shared/caseValidate';
 import type { CaseFile } from '../shared/types';
 import type { AskMessage } from '../server/text';
+import { makePmcCase, selectPmcReport } from './data/make-pmc-case';
+import { filterPmc, parseCsv, type PmcReport } from './data/pmc-filter';
 
 const load = (id: string) => JSON.parse(readFileSync(`cases/${id}.json`, 'utf8')) as CaseFile;
 const examples = [load('stroke-truck-driver'), load('tia-teacher-anxious')];
@@ -68,4 +73,61 @@ await assert.rejects(generateCase(fakeAsk([valid]).ask, 'x'.repeat(8001), exampl
   assert.ok(!system.includes('"entry":"hallway"'), 'the hallway case is not used as the template');
 }
 
-console.log('Case generation passed: slug ids, valid case with example avatar, one repair, 422/400/413.');
+{
+  const rows = [];
+  for await (const row of parseCsv(['\uFEFFid,text,empty', '1,"First line, with comma', '', 'He said ""hello"".",'])) rows.push(row);
+  assert.deepEqual(rows, [['id', 'text', 'empty'], ['1', 'First line, with comma\n\nHe said "hello".', '']]);
+}
+
+{
+  const dir = await mkdtemp(join(tmpdir(), 'vip-pmc-'));
+  const template = join(dir, `${examples[1].id}.json`);
+  const output = join(dir, 'erika-vogel.json');
+  const nextOutput = join(dir, 'erika-vogel-2.json');
+  const jsonl = join(dir, 'neuro-stroke.jsonl');
+  try {
+    await writeFile(template, JSON.stringify(examples[1]));
+    const stats = await filterPmc('scripts/fixtures/pmc-sample.csv', jsonl);
+    assert.equal(stats.rowsRead, 5);
+    assert.equal(stats.kept, 2);
+    const filtered = await selectPmcReport(jsonl, { pmid: '90000001' });
+    assert.match(filtered.text, /"my arm would not move".*\nThis second line/s);
+    assert.equal((await selectPmcReport(jsonl, { seed: 1, query: 'transient ischemic attack' })).pmid, '90000002');
+    const report: PmcReport = { ...filtered, text: `Weakness started suddenly. Her speech changed. Symptoms resolved. ${'Background '.repeat(35)}only.` };
+    const factId = answer.facts[0].id;
+    const { ask, prompts } = fakeAsk([valid, JSON.stringify({ 'chunk-1': [factId, 'unknown-id'], 'chunk-2': [], 'chunk-3': [] })]);
+    const created = await makePmcCase(ask, report, dir, { personality: 'Reserved but dryly funny', setting: 'desk' });
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[0][0].content, /Use setting "desk"/);
+    assert.match(prompts[0][1].content, /Personality to use: Reserved but dryly funny\./);
+    assert.equal(created.source?.kind, 'published_case_report');
+    assert.equal(created.source?.id, 'PMID 90000001');
+    assert.equal(created.source?.url, 'https://pubmed.ncbi.nlm.nih.gov/90000001/');
+    assert.equal(created.source?.license, 'CC BY-NC-SA 4.0');
+    assert.equal(created.source?.title, report.title);
+    assert.deepEqual(created.sourceChunks?.map(chunk => chunk.factIds), [[factId], [], []]);
+    assert.ok(created.sourceChunks?.every(chunk => chunk.text.length <= 320));
+    assert.equal(created.sourceChunks?.[0].text, 'Weakness started suddenly. Her speech changed. Symptoms resolved.');
+    assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), created);
+    assert.throws(() => validateCase({ ...created, source: { kind: 'authored', url: 'file:///local' } }, created.id), /source\.url/);
+    const chunk = created.sourceChunks![0];
+    assert.throws(() => validateCase({ ...created, sourceChunks: [chunk, chunk] }, created.id), /duplicate chunk id/);
+    assert.throws(() => validateCase({ ...created, sourceChunks: [{ ...chunk, text: 'x'.repeat(601) }] }, created.id), /600 characters/);
+    assert.throws(() => validateCase({ ...created, sourceChunks: [{ ...chunk, factIds: ['missing'] }] }, created.id), /unknown fact id/);
+
+    const racingAsk = fakeAsk([valid, JSON.stringify({ 'chunk-1': [], 'chunk-2': [], 'chunk-3': [] })]);
+    await assert.rejects(makePmcCase(async messages => {
+      if (!racingAsk.prompts.length) await writeFile(nextOutput, 'concurrent writer', { flag: 'wx' });
+      return racingAsk.ask(messages);
+    }, report, dir), { code: 'EEXIST' });
+    assert.equal(await readFile(nextOutput, 'utf8'), 'concurrent writer');
+    assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), created);
+  } finally {
+    for (const path of [template, output, nextOutput, jsonl]) {
+      await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    }
+    await rmdir(dir);
+  }
+}
+
+console.log('Case generation passed: letter validation and repair, PMC filtering, provenance and chunk tags, no overwrite.');

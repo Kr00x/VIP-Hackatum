@@ -233,8 +233,23 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const objectives = element('ul', 'vip-list');
         for (const objective of caseFile.objectives ?? []) objectives.append(element('li', '', objective.text));
         const present = caseFile.record.relatives.filter(relative => relative.present).map(relative => `${relative.name} (${relative.relation})`);
+        const source = caseFile.source;
+        const provenance = element('p', 'vip-muted vip-provenance');
+        if (source?.kind === 'published_case_report') {
+          provenance.append(document.createTextNode('Medical story based on a published case report: '));
+          const citation = [source.title, source.id ? `(${source.id})` : '', source.dataset, source.license]
+            .filter(Boolean).join(', ');
+          if (source.url) {
+            const link = element('a', '', citation || 'Source report');
+            link.href = source.url;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            provenance.append(link, document.createTextNode('.'));
+          } else provenance.append(document.createTextNode((citation || 'published case report') + '.'));
+        } else provenance.textContent = 'Fictional case written by the team.';
+        if (source?.note) provenance.append(element('span', 'vip-muted', ` ${source.note}`));
         scenario.append(title, element('p', 'vip-muted', settingLabels[caseFile.setting]),
-          element('p', '', caseFile.scenarioCard), element('h3', '', 'Your task'),
+          element('p', '', caseFile.scenarioCard), provenance, element('h3', '', 'Your task'),
           element('p', '', caseFile.studentTask), element('p', 'vip-muted', encounter.context),
           ...(objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
           element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'No relatives'}`), actions, record.panel);

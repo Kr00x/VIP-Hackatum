@@ -43,6 +43,19 @@ const rubricLabels: Record<(typeof rubricOrder)[number], string> = {
   nonverbal: 'Body language',
 };
 
+const sourceLabels: Record<string, string> = {
+  cc: 'Calgary-Cambridge (Kurtz 2003)', spikes: 'SPIKES (Baile 2000)', nurse: 'NURSE (Back 2009)',
+  'who-hh': 'WHO hand hygiene 2009', 'who-psol': 'WHO patient identification 2007',
+  'gmc-conf': 'GMC confidentiality 2017', 'gmc-consent': 'GMC consent 2020', mbo: 'MBO-Ä §9',
+  stgb203: 'StGB §203', fast: 'FAST (Harbison 2003)', nihss: 'NIHSS (Brott 1989)',
+  'aha-stroke': 'AHA/ASA 2019', neighbour: 'Safety-netting (Neighbour 1987)',
+  hall1995: 'Nonverbal (Hall 1995)', nklm: 'NKLM 2.0', hellomynameis: '#hellomynameis',
+};
+
+function sourceLabel(key: string): string {
+  return sourceLabels[key] ?? key;
+}
+
 function details(title: string, ...content: Node[]): HTMLDetailsElement {
   const node = element('details', 'vip-panel vip-report-details');
   const body = element('div', 'vip-report-detail-body');
@@ -91,22 +104,31 @@ function overallScore(report: Report): HTMLElement {
 
 function standards(report: Report): HTMLDetailsElement {
   const groups: HTMLElement[] = [];
+  const usedSources = new Set<string>();
   for (const phase of rubricOrder) {
     const items = report.rubric?.filter(item => item.phase === phase) ?? [];
     if (!items.length) continue;
     const group = element('section', 'vip-rubric-phase');
     const list = reportRows(items, '', item => {
+      const citations = item.source.split(',').map(key => key.trim()).filter(Boolean);
+      citations.forEach(key => usedSources.add(key));
       const verdict = item.met === true ? 'Met' : item.met === false ? 'Missed' : 'Not scored';
       return [
         element('strong', '', item.label),
         element('span', 'vip-rubric-verdict', verdict + ' · ' + item.standard + ' · Weight ' + item.weight),
+        ...(citations.length ? [element('span', 'vip-source-tags', citations.map(sourceLabel).join(' · '))] : []),
         ...(item.evidence ? [element('p', 'vip-muted', item.evidence)] : []),
       ];
     });
     group.append(element('h3', '', rubricLabels[phase]), list);
     groups.push(group);
   }
-  return details('Standards checklist', ...(groups.length ? groups : [element('p', 'vip-muted', 'No standards checklist was recorded.')]));
+  const sources = element('details', 'vip-sources');
+  sources.append(element('summary', '', 'Sources'));
+  const sourceList = element('ul', 'vip-list');
+  [...usedSources].map(sourceLabel).forEach(label => sourceList.append(element('li', '', label)));
+  sources.append(sourceList, element('p', 'vip-muted', 'Rubric informed by published teaching standards; see docs/STANDARDS.md.'));
+  return details('Standards checklist', ...(groups.length ? groups : [element('p', 'vip-muted', 'No standards checklist was recorded.')]), sources);
 }
 
 // Clinical note (structured history from the conversation) checked against the case file.

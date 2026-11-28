@@ -79,6 +79,17 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
   oneOf(caseFile.specialty, 'specialty', ['neurology']);
   oneOf(caseFile.setting, 'setting', ['desk', 'bed']);
 
+  if (caseFile.source !== undefined) {
+    const source = object(caseFile.source, 'source');
+    oneOf(source.kind, 'source.kind', ['published_case_report', 'authored']);
+    for (const key of ['dataset', 'id', 'title', 'url', 'license', 'note']) {
+      if (source[key] !== undefined) nonemptyString(source[key], `source.${key}`);
+    }
+    if (typeof source.url === 'string') {
+      check(/^https?:\/\//i.test(source.url) && URL.canParse(source.url), 'source.url', 'expected an HTTP(S) URL');
+    }
+  }
+
   const patient = object(caseFile.patient, 'patient');
   strings(patient, 'patient', 'name', 'occupation', 'personality', 'speechStyle');
   oneOf(patient.voice, 'patient.voice', voices);
@@ -136,6 +147,24 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     if (disclose.type === 'trust') numberInRange(disclose.min, `${path}.disclose.min`, 0, 100);
     if (fact.critical !== undefined) boolean(fact.critical, `${path}.critical`);
   });
+
+  if (caseFile.sourceChunks !== undefined) {
+    const chunkIds = new Set<string>();
+    array(caseFile.sourceChunks, 'sourceChunks').forEach((entry, index) => {
+      const path = `sourceChunks[${index}]`;
+      const chunk = object(entry, path);
+      nonemptyString(chunk.id, `${path}.id`);
+      check(!chunkIds.has(chunk.id), `${path}.id`, `duplicate chunk id ${chunk.id}`);
+      chunkIds.add(chunk.id);
+      nonemptyString(chunk.text, `${path}.text`);
+      check(chunk.text.length <= 600, `${path}.text`, 'expected at most 600 characters');
+      array(chunk.factIds, `${path}.factIds`).forEach((factId, factIndex) => {
+        const factPath = `${path}.factIds[${factIndex}]`;
+        nonemptyString(factId, factPath);
+        check(factIds.has(factId), factPath, `unknown fact id ${factId}`);
+      });
+    });
+  }
 
   const cues = array(caseFile.cues, 'cues');
   numberInRange(cues.length, 'cues.length', 2, 3);

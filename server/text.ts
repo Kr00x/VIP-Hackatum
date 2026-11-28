@@ -3,6 +3,7 @@ import { buildInstructions, resolveToolCall } from '../shared/patientPrompt';
 import { PATIENT_TOOLS, toChatTools } from '../shared/patientTools';
 import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall, Report, SessionLog } from '../shared/types';
 import { gradeMessages, parseReport } from './report';
+import { retrieveChunks } from './rag';
 import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './keywords';
 import { relativeInvitation } from './mock';
 import { withNetworkRetry } from './openai';
@@ -60,8 +61,11 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
     async chat(c: CaseFile, request: ChatRequest): Promise<ChatResponse> {
       const { state } = request;
       const tools = toChatTools(state.persona);
+      const question = [...request.messages].reverse().find(message => message.role === 'student' && !stageNote.test(message.text))?.text;
+      const chunks = request.rag === true && state.persona === 'patient' && question
+        ? await retrieveChunks(c, state, question) : [];
       const messages = [
-        { role: 'system', content: buildInstructions(c, state) },
+        { role: 'system', content: buildInstructions(c, state, undefined, chunks) },
         ...request.messages.map(message => {
           if (stageNote.test(message.text)) return { role: 'system', content: message.text };
           if (message.role === 'relative') {

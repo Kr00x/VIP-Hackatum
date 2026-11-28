@@ -1,5 +1,6 @@
 {
   "id": "stroke-truck-driver",
+  "source": { "kind": "authored", "note": "Fictional case written by the team; medical content to be reviewed by a clinician." },
   "title": "Day One on the Stroke Unit",
   "specialty": "neurology",
   "setting": "bed",

@@ -1,0 +1,48 @@
+# Data and evidence
+
+VIP separates clinical story facts from fictional role-play details and from communication teaching references. Dataset presence in this document does not imply that a particular case has already been generated from it. Check each case card's `source` provenance.
+
+## What is real, synthetic and fictional
+
+### Case-story evidence
+
+- [PMC-Patients](https://huggingface.co/datasets/zhengyun21/PMC-Patients) (Zhao et al., “A large-scale dataset of patient summaries for retrieval-based clinical decision support systems,” *Scientific Data*, 2023) contains patient summaries extracted from published, de-identified PubMed Central case reports. The Hugging Face dataset is `zhengyun21/PMC-Patients`; its `PMC-Patients.csv` file is about 545 MB and contains about 167k patients. Licence: **CC BY-NC-SA 4.0**. **Planned use:** the case generator derives conservative case JSON from a selected published case report and records its source in the `CaseSource` field. These are published case reports, not hospital discharge letters.
+- **Team-authored case content:** a case marked `source.kind: "authored"` has no external case-report provenance. Patient identity, personality, dialogue and other invented scenario details are fictional. Case-level provenance must distinguish those elements from medical facts.
+
+### Conversation realism references
+
+These sources inform realistic student questions in evaluation; they are not clinical ground truth for a patient's diagnosis or facts.
+
+- [MTS-Dialog](https://github.com/abachaa/MTS-Dialog), Ben Abacha et al., EACL 2023: about 1.7k doctor–patient conversations. Licence: **CC BY 4.0**. **Planned use:** derive or adapt question phrasing for evaluation, with source attribution where recorded.
+- [PriMock57](https://github.com/babylonhealth/primock57), Korfiatis et al., 2022: 57 mock primary-care consultations with clinicians and role-playing patients, including transcripts, notes and consultation checklists. Licence: **CC BY 4.0**. **Planned use:** inform realistic student-question templates for evaluation, not patient facts.
+
+### Teaching standards
+
+The rubric is informed by the references listed in [STANDARDS.md](STANDARDS.md). They guide communication teaching and rubric design; they do not provide case ground truth. We cite and paraphrase rather than copy their wording.
+
+## What we do not use
+
+- **Real German Arztbriefe:** no open dataset of real German doctors' letters exists because of privacy. GraSCCo ([Zenodo 6539131](https://zenodo.org/records/6539131)) contains synthetic German clinical letters, is **CC BY 4.0**, and its own page warns that medical plausibility must not be assumed. VIP does not present it as real hospital data or as verified clinical truth.
+- **MIMIC-IV-Note:** it requires credentialing and a data-use agreement. PhysioNet's 2025 policy forbids sending it to third-party LLM APIs without verified zero retention. VIP does not use it.
+
+## Licence and deployment caveats
+
+PMC-Patients' **CC BY-NC-SA 4.0** licence is non-commercial and share-alike. That may be suitable for a non-commercial hackathon prototype, subject to the licence terms; a commercial product needs a licence review. Keep source attribution and applicable share-alike obligations with any derived material. Licences for the teaching references are not inferred here beyond the facts stated above.
+
+For a hospital deployment, the planned path is to connect the hospital's own letters through Avelios OS and run an on-prem model on a local GPU, subject to the hospital's governance, access controls and data agreements. The team runs a DGX Spark for image generation today; this does not establish that the patient model currently runs locally.
+
+## Provenance and evaluation pipeline
+
+1. **Source report → case JSON.** A selected published case report supplies supported clinical facts. The generated case JSON records source dataset, article identifier/title/URL and licence in `source`; authored role-play details remain explicitly fictional.
+2. **Case JSON → QA oracle items.** Each oracle item contains a natural-language question, expected fact IDs, facts that must remain hidden at the tested trust level, and an evidence span from the source report when available. Question phrasing may be informed by MTS-Dialog or PriMock57; those conversations do not establish clinical answers.
+3. **Oracle → patient-model evaluation.** Ask the patient model the question at the specified trust level and compare its answer with expected and withheld facts. Record answer, revealed fact IDs, correctness, leaked or invented claims and latency, as represented by `OracleResult`.
+4. **Evaluation → numbers.** **Built:** shared contracts define `CaseSource`, `OracleItem` and `OracleResult`; the repository also has evaluation scripts. **Planned / results pending:** a repeatable oracle run tied to source evidence and a report of aggregate results. Fill these only after running and reviewing the evaluation:
+
+   - Cases with complete source provenance: **TODO numbers**
+   - Oracle items evaluated: **TODO numbers**
+   - Expected-fact accuracy: **TODO numbers**
+   - Hidden-fact leakage rate: **TODO numbers**
+   - Unsupported/invented-claim rate: **TODO numbers**
+   - Median / p95 response latency: **TODO numbers**
+
+These metrics describe this evaluation set and run only; they do not establish clinical safety or general performance.

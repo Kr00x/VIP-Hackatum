@@ -99,3 +99,7 @@ web/public/        Avatar and audio assets
 - `mpfb.glb` — CC0.
 - [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) — Apache-2.0.
 - Project ideas and references: Avelios HackaTUM challenge brief; Calgary-Cambridge consultation guide; SPIKES protocol; AGBonnet augmented-clinical-notes (MIT), MTS-Dialog and ACI-Bench (CC BY 4.0), MTSamples (public sample reports), and the [NoteChat paper](https://arxiv.org/abs/2310.15959). The augmented-clinical-notes conversations are synthetic. Case scenarios are authored for this demo.
+
+## Evidence and data
+
+See [Data and evidence](docs/DATA.md) for source provenance, licence caveats, and what is built versus planned; see [Scoring standards](docs/STANDARDS.md) for the references informing the rubric. Oracle evaluation results: **TODO numbers** (see the results placeholders in DATA.md).

@@ -117,6 +117,7 @@ function isHistory(value: unknown): value is TranscriptTurn[] {
 
 function isChatRequest(value: unknown): value is ChatRequest {
   return isRecord(value) && typeof value.caseId === 'string' && isState(value.state) &&
+    (value.rag === undefined || typeof value.rag === 'boolean') &&
     Array.isArray(value.messages) && value.messages.length <= MAX_MESSAGES &&
     value.messages.every(message => isRecord(message) && isMessage(message) &&
       (message.role === 'student' || message.role === 'patient' || message.role === 'relative'));

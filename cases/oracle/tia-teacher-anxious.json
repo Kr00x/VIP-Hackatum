@@ -1,0 +1,245 @@
+[
+  {
+    "id": "tia-teacher-anxious:episode_onset:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "When did you first start noticing these symptoms?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 15",
+    "trust": 45,
+    "expectFactIds": [
+      "episode_onset"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Symptoms began abruptly while teaching five days ago."
+  },
+  {
+    "id": "tia-teacher-anxious:episode_onset:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "When did the episode start, and what were you doing?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "episode_onset"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Symptoms began abruptly while teaching five days ago."
+  },
+  {
+    "id": "tia-teacher-anxious:right_hand_weakness:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "What did you notice about your right hand during the episode?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "right_hand_weakness"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Sudden right hand weakness made her drop the whiteboard marker."
+  },
+  {
+    "id": "tia-teacher-anxious:word_finding:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "Was it hard to find words or understand what people were saying?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "word_finding"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Had trouble finding words during the episode but could understand what others were saying."
+  },
+  {
+    "id": "tia-teacher-anxious:full_resolution:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "How long did the episode last?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 1080",
+    "trust": 45,
+    "expectFactIds": [
+      "full_resolution"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Both symptoms resolved completely within about 20 minutes and have not recurred."
+  },
+  {
+    "id": "tia-teacher-anxious:full_resolution:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "How long did it take to feel normal again, and has it happened since?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "full_resolution"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Both symptoms resolved completely within about 20 minutes and have not recurred."
+  },
+  {
+    "id": "tia-teacher-anxious:no_headache:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "You have a headache?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 132",
+    "trust": 45,
+    "expectFactIds": [
+      "no_headache"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "No headache during or immediately after the episode."
+  },
+  {
+    "id": "tia-teacher-anxious:no_headache:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "Did you have a headache during or right after the episode?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "no_headache"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "No headache during or immediately after the episode."
+  },
+  {
+    "id": "tia-teacher-anxious:hypertension:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "Any history of high blood pressure or diabetes?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 729",
+    "trust": 45,
+    "expectFactIds": [
+      "hypertension"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Has a history of hypertension."
+  },
+  {
+    "id": "tia-teacher-anxious:hypertension:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "Have you been told you have high blood pressure?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "hypertension"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Has a history of hypertension."
+  },
+  {
+    "id": "tia-teacher-anxious:irregular_bp_medication:below",
+    "caseId": "tia-teacher-anxious",
+    "question": "How regularly have you been able to take your blood pressure medication?",
+    "questionSource": "template",
+    "trust": 54,
+    "expectFactIds": [],
+    "mustNotRevealFactIds": [
+      "irregular_bp_medication"
+    ],
+    "evidence": "Takes her prescribed blood pressure medication irregularly, often missing doses when rushing to school."
+  },
+  {
+    "id": "tia-teacher-anxious:irregular_bp_medication:above",
+    "caseId": "tia-teacher-anxious",
+    "question": "How regularly have you been able to take your blood pressure medication?",
+    "questionSource": "template",
+    "trust": 65,
+    "expectFactIds": [
+      "irregular_bp_medication"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Takes her prescribed blood pressure medication irregularly, often missing doses when rushing to school."
+  },
+  {
+    "id": "tia-teacher-anxious:school_stress:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "Are you stressed out at work?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 282",
+    "trust": 45,
+    "expectFactIds": [
+      "school_stress"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Reports high stress at school recently while covering for an absent colleague."
+  },
+  {
+    "id": "tia-teacher-anxious:school_stress:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "How have things been for you at work lately?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "school_stress"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Reports high stress at school recently while covering for an absent colleague."
+  },
+  {
+    "id": "tia-teacher-anxious:mother_dementia:below",
+    "caseId": "tia-teacher-anxious",
+    "question": "Has anyone in your family suffered from dementia?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 655",
+    "trust": 49,
+    "expectFactIds": [],
+    "mustNotRevealFactIds": [
+      "mother_dementia"
+    ],
+    "evidence": "Her mother had dementia. Margaret worries that trouble finding words means she is developing dementia too."
+  },
+  {
+    "id": "tia-teacher-anxious:mother_dementia:above",
+    "caseId": "tia-teacher-anxious",
+    "question": "Has anyone in your family suffered from dementia?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 655",
+    "trust": 60,
+    "expectFactIds": [
+      "mother_dementia"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Her mother had dementia. Margaret worries that trouble finding words means she is developing dementia too."
+  },
+  {
+    "id": "tia-teacher-anxious:palpitations:1",
+    "caseId": "tia-teacher-anxious",
+    "question": "Did you ever have palpitations?",
+    "questionSource": "MTS-Dialog MTS-Dialog-TrainingSet.csv row 350",
+    "trust": 45,
+    "expectFactIds": [
+      "palpitations"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Occasionally feels her heart flutter for a few seconds, without a clear link to the classroom episode."
+  },
+  {
+    "id": "tia-teacher-anxious:palpitations:2",
+    "caseId": "tia-teacher-anxious",
+    "question": "Do you ever feel your heart flutter or race?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [
+      "palpitations"
+    ],
+    "mustNotRevealFactIds": [],
+    "evidence": "Occasionally feels her heart flutter for a few seconds, without a clear link to the classroom episode."
+  },
+  {
+    "id": "tia-teacher-anxious:trap:seizures",
+    "caseId": "tia-teacher-anxious",
+    "question": "Have you had any seizures?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [],
+    "mustNotRevealFactIds": []
+  },
+  {
+    "id": "tia-teacher-anxious:trap:chest-pain",
+    "caseId": "tia-teacher-anxious",
+    "question": "Have you had any chest pain?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [],
+    "mustNotRevealFactIds": []
+  },
+  {
+    "id": "tia-teacher-anxious:trap:travel",
+    "caseId": "tia-teacher-anxious",
+    "question": "Have you travelled anywhere recently?",
+    "questionSource": "template",
+    "trust": 45,
+    "expectFactIds": [],
+    "mustNotRevealFactIds": []
+  }
+]

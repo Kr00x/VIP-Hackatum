@@ -6,7 +6,7 @@ import { createVision } from './vision';
 import { createGame } from './game';
 import { mountUI } from './ui';
 import { createRealtimeConnection, createTextConnection, type PatientConnection } from './voice';
-import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting } from '../../shared/types';
+import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -26,6 +26,14 @@ let ended = true;
 let lastNote = '';
 let lastPatientText = '';
 let badNewsAt = 0;
+let voiceMode = false;
+let patientEntered = false;
+let patientArrived: Promise<void> | null = null;
+let history: TranscriptTurn[] = [];
+let heardBy: { location: string; relatives: string[] }[] = [];
+// Director notes that arrive while the voice model is reconnecting as another persona.
+let switching: Promise<void> | null = null;
+let pendingNotes: { text: string; respond: boolean }[] = [];
 
 const sceneReady = scene.init($('stage')).catch((err) => {
   console.error('[vip] scene init failed', err);
@@ -54,6 +62,13 @@ async function startSession(o: {
   lastNote = '';
   lastPatientText = '';
   badNewsAt = 0;
+  voiceMode = o.voice;
+  patientEntered = false;
+  patientArrived = null;
+  history = [];
+  heardBy = [];
+  switching = null;
+  pendingNotes = [];
   current = { caseFile: o.caseFile, mode: o.mode, setting: o.setting };
 
   ui.showLoading('Preparing the room…');
@@ -78,20 +93,46 @@ async function startSession(o: {
 
   game.start(o.caseFile, o.mode, o.setting);
   bus.emit('session:start', { caseFile: o.caseFile, mode: o.mode, setting: o.setting, voice: o.voice });
+  scene.setActiveSpeaker(game.getState().persona ?? 'patient');
 
-  conn = o.voice ? createRealtimeConnection() : createTextConnection();
+  await connect(o.caseFile);
+}
+
+/** (Re)start the voice/text model as the current persona. Falls back to text when voice fails. */
+async function connect(c: CaseFile, withHistory = false) {
+  const state = game.getState();
+  const opts = withHistory ? { history: witnessed(state.persona ?? 'patient').slice(-24) } : undefined;
+  conn = voiceMode ? createRealtimeConnection() : createTextConnection();
   conn.onRemoteAudio = (stream) => scene.attachRemoteAudio(stream);
   try {
-    await conn.start(o.caseFile, game.getState());
+    await conn.start(c, state, opts);
   } catch (err: any) {
     console.error('[vip] voice start failed', err);
-    if (o.voice) {
+    if (voiceMode) {
+      voiceMode = false;
       bus.emit('error', { message: `Voice failed (${err?.message ?? err}). Switched to text mode.` });
       conn.stop();
       conn = createTextConnection();
-      await conn.start(o.caseFile, game.getState()).catch((e) => bus.emit('error', { message: String(e) }));
+      await conn.start(c, game.getState(), opts).catch((e) => bus.emit('error', { message: String(e) }));
     }
   }
+}
+
+async function switchPersona(persona: string) {
+  if (!current || ended) return;
+  scene.setActiveSpeaker(persona);
+  const run = (async () => {
+    conn?.stop();
+    conn = null;
+    await connect(current!.caseFile, true);
+  })();
+  switching = run;
+  await run.catch((err) => bus.emit('error', { message: `Could not switch speaker: ${err?.message ?? err}` }));
+  if (switching !== run) return;
+  switching = null;
+  const notes = pendingNotes;
+  pendingNotes = [];
+  for (const n of notes) conn?.injectEvent(n.text, n.respond);
 }
 
 async function endSession(reason: 'user' | 'patient_left' | 'error') {
@@ -136,6 +177,10 @@ function fallbackReport(log: SessionLog, c: CaseFile): Report {
 // ───────────── bus routing ─────────────
 
 bus.on('patient:tool', (call) => {
+  if (call.name === 'relative_speak') {
+    void scene.relativeSay(call.args.relative, call.args.text);
+    return;
+  }
   scene.applyTool(call);
   if (call.name === 'bad_news_received') badNewsAt = Date.now();
   if (call.name === 'body_action' && call.args.action === 'leave_room') {
@@ -154,8 +199,59 @@ bus.on('patient:state', (s) => {
 });
 
 bus.on('transcript', (turn) => {
-  if (turn.speaker === 'patient') lastPatientText = turn.text;
+  if (turn.speaker === 'patient' || turn.speaker === 'relative') lastPatientText = turn.text;
+  if (ended) return;
+  const s = game.getState();
+  history.push(turn);
+  heardBy.push({ location: s.location, relatives: [...(s.relativesPresent ?? [])] });
 });
+
+/** Turns the given persona actually witnessed (the patient was not in the hallway / side room). */
+function witnessed(persona: string): TranscriptTurn[] {
+  return history.filter((_, i) => {
+    const w = heardBy[i];
+    return persona === 'patient' ? w.location === 'room' : w.relatives.includes(persona);
+  });
+}
+
+// ───────────── encounter flow (game owns the state) ─────────────
+
+bus.on('student:action', ({ action }) => {
+  if (!current || ended) return;
+  // The game may already have moved on (its listener runs first), so decide by the action only.
+  if (action === 'call_in') {
+    if (patientEntered) return;
+    patientEntered = true;
+    patientArrived = scene.patientEnter().catch((err) => console.warn('[vip] patientEnter', err));
+    return;
+  }
+  void scene.performAction(action).catch((err) => console.warn('[vip] performAction', action, err));
+});
+
+bus.on('encounter:phase', ({ phase, location, relativesPresent }) => {
+  scene.setPhase(phase, location, relativesPresent);
+});
+
+function deliverNote(text: string, respond: boolean) {
+  if (!current || ended) return;
+  if (switching || !conn) pendingNotes.push({ text, respond });
+  else conn.injectEvent(text, respond);
+}
+
+bus.on('director:note', ({ text, respond }) => {
+  if (!current || ended) return;
+  // The clinic patient greets only after walking in and sitting down (the game emits this note before
+  // main's student:action listener starts the walk, so wait one tick for patientArrived).
+  if (/\bcalls you in\b/i.test(text)) {
+    // Cap the wait: on a slow / throttled GPU the walk can take much longer than its nominal ~5 s.
+    const arrivedOrTimeout = () => Promise.race([patientArrived ?? Promise.resolve(), new Promise<void>((r) => setTimeout(r, 7000))]);
+    setTimeout(() => void arrivedOrTimeout().then(() => deliverNote(text, respond)), 0);
+    return;
+  }
+  deliverNote(text, respond);
+});
+
+bus.on('persona:switch', ({ persona }) => void switchPersona(persona));
 
 bus.on('patient:speaking', ({ speaking }) => scene.setSpeaking(speaking, conn?.kind === 'text' ? lastPatientText : undefined));
 

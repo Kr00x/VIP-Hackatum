@@ -1,27 +1,46 @@
+import { relativeById } from '../../../shared/encounter';
 import { buildInstructions } from '../../../shared/patientPrompt';
+import { PATIENT_TOOLS } from '../../../shared/patientTools';
 import type {
   CaseFile,
   ChatRequest,
   ChatResponse,
   PatientState,
   PatientToolCall,
-  PatientToolName,
   TranscriptTurn,
 } from '../../../shared/types';
 import { bus } from '../bus';
 
 export interface PatientConnection {
   readonly kind: 'realtime' | 'text';
-  start(caseFile: CaseFile, state: PatientState): Promise<void>;
+  start(caseFile: CaseFile, state: PatientState, opts?: { history?: TranscriptTurn[] }): Promise<void>;
   sendStudentText(text: string): Promise<void>;
   updateState(state: PatientState): void;
+  injectEvent(text: string, respond: boolean): void;
   injectNonverbal(note: string, respond: boolean): void;
   stop(): void;
   onRemoteAudio?: (stream: MediaStream) => void;
 }
 
-function transcript(speaker: TranscriptTurn['speaker'], text: string): void {
-  if (text.trim()) bus.emit('transcript', { t: Date.now(), speaker, text });
+function transcript(speaker: TranscriptTurn['speaker'], text: string, who?: string): void {
+  if (text.trim()) bus.emit('transcript', { t: Date.now(), speaker, text, ...(who === undefined ? {} : { who }) });
+}
+
+type ChatMessage = ChatRequest['messages'][number];
+
+function modelMessage(persona: string, text: string): ChatMessage {
+  return persona === 'patient' ? { role: 'patient', text } : { role: 'relative', who: persona, text };
+}
+
+function emitTool(call: PatientToolCall): void {
+  bus.emit('patient:tool', call);
+  if (call.name === 'relative_speak') {
+    transcript('relative', call.args.text, call.args.relative);
+  }
+}
+
+function shouldOpen(state: PatientState, history: TranscriptTurn[]): boolean {
+  return history.length === 0 && (state.phase === 'conversation' || state.phase === 'hallway');
 }
 
 function reportError(context: string, error: unknown): void {
@@ -43,11 +62,11 @@ async function post(path: string, body: object, signal: AbortSignal): Promise<Re
 type RealtimeEvent = {
   type: string;
   transcript?: string;
-  name?: PatientToolName;
+  name?: string;
   arguments?: string;
   call_id?: string;
   response_id?: string;
-  error?: { message?: string };
+  error?: { code?: string; message?: string };
   response?: {
     id?: string;
     status?: string;
@@ -56,9 +75,30 @@ type RealtimeEvent = {
   };
 };
 
-const patientToolNames: ReadonlySet<PatientToolName> = new Set([
-  'set_mood', 'show_cue', 'perform_exam', 'body_action', 'think', 'reveal_fact', 'bad_news_received',
-]);
+const patientToolNames: ReadonlySet<string> = new Set(PATIENT_TOOLS.map(({ name }) => name));
+
+function patientTool(name: string | undefined, args: unknown): PatientToolCall | undefined {
+  if (!name || !patientToolNames.has(name)) {
+    console.warn('Unknown patient tool', name);
+    return;
+  }
+  if (args && typeof args === 'object' && !Array.isArray(args) &&
+      (name !== 'relative_speak' ||
+        ('relative' in args && typeof args.relative === 'string' && 'text' in args && typeof args.text === 'string'))) {
+    return { name, args } as PatientToolCall;
+  }
+  console.warn('Invalid arguments for patient tool', name);
+}
+
+function parseTool(name: string | undefined, raw: string | undefined): PatientToolCall | undefined {
+  let args: unknown;
+  try {
+    args = JSON.parse(raw ?? '');
+  } catch {
+    // Leave args undefined so the invalid call receives a failed tool output.
+  }
+  return patientTool(name, args);
+}
 
 function textItem(role: 'system' | 'user', text: string) {
   return { type: 'message', role, content: [{ type: 'input_text', text }] };
@@ -89,6 +129,9 @@ function waitForChannel(channel: RTCDataChannel, signal: AbortSignal): Promise<v
 interface RealtimeSession {
   caseFile: CaseFile;
   state: PatientState;
+  persona: string;
+  history: TranscriptTurn[];
+  instructions?: string;
   abort: AbortController;
   mic?: MediaStream;
   peer?: RTCPeerConnection;
@@ -96,9 +139,16 @@ interface RealtimeSession {
   ready: boolean;
   studentSpeaking: boolean;
   patientSpeaking: boolean;
+  responseActive: boolean;
+  pendingResponse?: ResponseRequest;
+  queuedEvents: { text: string; respond: boolean }[];
   audioResponses: Set<string>;
-  toolResponses: Set<string>;
+  toolFollowups: Set<string>;
 }
+
+type ResponseRequest = {
+  response?: { input: ReturnType<typeof textItem>[]; output_modalities: ['audio'] };
+};
 
 export function createRealtimeConnection(): PatientConnection {
   let current: RealtimeSession | undefined;
@@ -110,10 +160,29 @@ export function createRealtimeConnection(): PatientConnection {
   }
 
   function sendInstructions(session: RealtimeSession): void {
+    const state = { ...session.state, persona: session.persona };
+    const instructions = buildInstructions(session.caseFile, state, session.history);
+    if (instructions === session.instructions) return;
     send(session, {
       type: 'session.update',
-      session: { type: 'realtime', instructions: buildInstructions(session.caseFile, session.state) },
+      session: { type: 'realtime', instructions },
     });
+    session.instructions = instructions;
+  }
+
+  function requestResponse(session: RealtimeSession, request: ResponseRequest = {}): void {
+    if (current !== session) return;
+    if (session.responseActive) {
+      session.pendingResponse ??= request;
+      return;
+    }
+    send(session, { type: 'response.create', ...request });
+    session.responseActive = true;
+  }
+
+  function sendEvent(session: RealtimeSession, text: string, respond: boolean): void {
+    send(session, { type: 'conversation.item.create', item: textItem('system', text) });
+    if (respond) requestResponse(session);
   }
 
   function close(session: RealtimeSession, reason?: Error): void {
@@ -132,9 +201,14 @@ export function createRealtimeConnection(): PatientConnection {
       case 'conversation.item.input_audio_transcription.completed':
         transcript('student', event.transcript ?? '');
         break;
-      case 'response.output_audio_transcript.done':
+      case 'response.output_audio_transcript.done': {
         if (event.response_id) session.audioResponses.add(event.response_id);
-        transcript('patient', event.transcript ?? '');
+        const { role, who, text } = modelMessage(session.persona, event.transcript ?? '');
+        transcript(role, text, who);
+        break;
+      }
+      case 'response.created':
+        session.responseActive = true;
         break;
       case 'input_audio_buffer.speech_started':
       case 'input_audio_buffer.speech_stopped':
@@ -149,51 +223,62 @@ export function createRealtimeConnection(): PatientConnection {
         bus.emit('patient:speaking', { speaking: session.patientSpeaking });
         break;
       case 'response.function_call_arguments.done': {
-        if (!event.call_id || !event.name || !patientToolNames.has(event.name)) {
-          throw new Error('Invalid patient tool call');
+        if (!event.call_id) {
+          console.warn('Patient tool call is missing its call ID', event.name);
+          break;
         }
-        const args: unknown = JSON.parse(event.arguments ?? '');
-        if (!args || typeof args !== 'object' || Array.isArray(args)) {
-          throw new Error(`Invalid arguments for ${event.name}`);
-        }
-        bus.emit('patient:tool', { name: event.name, args } as PatientToolCall);
+        const call = parseTool(event.name, event.arguments);
         send(session, {
           type: 'conversation.item.create',
-          item: { type: 'function_call_output', call_id: event.call_id, output: '{"ok":true}' },
+          item: { type: 'function_call_output', call_id: event.call_id, output: JSON.stringify({ ok: !!call }) },
         });
-        if (event.response_id) session.toolResponses.add(event.response_id);
+        if (call) {
+          if (call.name !== 'relative_speak' && event.response_id) session.toolFollowups.add(event.response_id);
+          emitTool(call);
+        }
         break;
       }
       case 'response.done': {
         const response = event.response;
-        if (!response) break;
-        const hadToolCall = response.id ? session.toolResponses.delete(response.id) : false;
-        const audioStarted = response.id ? session.audioResponses.delete(response.id) : false;
-        const hadAudio = audioStarted || response.output?.some((item) =>
+        const needsFollowup = response?.id ? session.toolFollowups.delete(response.id) : false;
+        const audioStarted = response?.id ? session.audioResponses.delete(response.id) : false;
+        const hadAudio = audioStarted || response?.output?.some((item) =>
           item.content?.some(({ type }) => type === 'output_audio' || type === 'audio'),
         );
-        if (response.status === 'completed' && hadToolCall && !hadAudio) {
-          send(session, { type: 'response.create' });
+        session.responseActive = false;
+        const pending = session.pendingResponse;
+        session.pendingResponse = undefined;
+        if (pending || (response?.status === 'completed' && needsFollowup && !hadAudio)) {
+          requestResponse(session, pending);
         }
-        if (response.status === 'failed') {
+        if (response?.status === 'failed') {
           throw new Error(response.status_details?.error?.message ?? 'Realtime response failed');
         }
         break;
       }
-      case 'conversation.item.input_audio_transcription.failed':
       case 'error':
+        if (event.error?.code === 'conversation_already_has_active_response' ||
+            event.error?.message?.includes('conversation_already_has_active_response')) {
+          console.warn('Realtime already has an active response', event.error);
+          session.responseActive = true;
+          session.pendingResponse ??= {};
+          break;
+        }
+        // Other Realtime errors use the same bus reporting as transcription failures.
+      case 'conversation.item.input_audio_transcription.failed':
         throw new Error(event.error?.message ?? 'Realtime service error');
     }
   }
 
   const connection: PatientConnection = {
     kind: 'realtime',
-    async start(caseFile, state) {
+    async start(caseFile, state, opts) {
       connection.stop();
       const session: RealtimeSession = {
-        caseFile, state, abort: new AbortController(), ready: false,
-        studentSpeaking: false, patientSpeaking: false,
-        audioResponses: new Set(), toolResponses: new Set(),
+        caseFile, state, persona: state.persona ?? 'patient', history: opts?.history?.slice() ?? [],
+        abort: new AbortController(), ready: false,
+        studentSpeaking: false, patientSpeaking: false, responseActive: false, queuedEvents: [],
+        audioResponses: new Set(), toolFollowups: new Set(),
       };
       current = session;
       const signal = session.abort.signal;
@@ -239,21 +324,30 @@ export function createRealtimeConnection(): PatientConnection {
         await peer.setLocalDescription();
         const sdp = peer.localDescription?.sdp;
         if (!sdp) throw new Error('Could not create a WebRTC offer');
-        const initialState = session.state;
-        const response = await post('/api/realtime/session', { sdp, caseId: caseFile.id, state: initialState }, signal);
+        const initialState = { ...session.state, persona: session.persona };
+        session.instructions = buildInstructions(caseFile, initialState, session.history);
+        const response = await post('/api/realtime/session', {
+          sdp, caseId: caseFile.id, state: initialState, history: session.history,
+        }, signal);
         const answer = await response.text();
         signal.throwIfAborted();
         await peer.setRemoteDescription({ type: 'answer', sdp: answer });
         await waitForChannel(channel, signal);
         signal.throwIfAborted();
-        if (session.state !== initialState) sendInstructions(session);
-        send(session, {
-          type: 'response.create',
-          response: {
-            input: [textItem('system', `Say the patient's opening line in character: ${caseFile.openingLine}`)],
-            output_modalities: ['audio'],
-          },
-        });
+        sendInstructions(session);
+        if (shouldOpen(state, session.history)) {
+          const line = session.persona === 'patient'
+            ? caseFile.openingLine : relativeById(caseFile, session.persona)?.openingLine;
+          requestResponse(session, {
+            response: {
+              input: [textItem('system', line
+                ? `Say your opening line in character: ${line}` : 'Begin the encounter in character.')],
+              output_modalities: ['audio'],
+            },
+          });
+        }
+        for (const event of session.queuedEvents) sendEvent(session, event.text, event.respond);
+        session.queuedEvents.length = 0;
         session.ready = true;
       } catch (error) {
         if (signal.aborted && signal.reason?.name === 'AbortError') return;
@@ -270,7 +364,7 @@ export function createRealtimeConnection(): PatientConnection {
         if (!session?.ready) throw new Error('The voice session is unavailable');
         send(session, { type: 'conversation.item.create', item: textItem('user', text) });
         transcript('student', text);
-        send(session, { type: 'response.create' });
+        requestResponse(session);
       } catch (error) {
         reportError('Could not send student text', error);
       }
@@ -286,15 +380,21 @@ export function createRealtimeConnection(): PatientConnection {
         reportError('Could not update patient state', error);
       }
     },
-    injectNonverbal(note, respond) {
+    injectEvent(text, respond) {
       const session = current;
-      if (!session?.ready) return;
-      try {
-        send(session, { type: 'conversation.item.create', item: textItem('system', `[Nonverbal] ${note}`) });
-        if (respond) send(session, { type: 'response.create' });
-      } catch (error) {
-        reportError('Could not send nonverbal note', error);
+      if (!session) return;
+      if (!session.ready) {
+        session.queuedEvents.push({ text, respond });
+        return;
       }
+      try {
+        sendEvent(session, text, respond);
+      } catch (error) {
+        reportError('Could not send encounter event', error);
+      }
+    },
+    injectNonverbal(note, respond) {
+      connection.injectEvent(`[Nonverbal] ${note}`, respond);
     },
     stop() {
       if (current) close(current);
@@ -306,19 +406,23 @@ export function createRealtimeConnection(): PatientConnection {
 interface TextSession {
   caseId: string;
   state: PatientState;
+  persona: string;
   messages: ChatRequest['messages'];
   abort: AbortController;
   pending: Promise<void>;
   speechTimer?: ReturnType<typeof setTimeout>;
 }
 
+type TextInput = { message: ChatMessage; respond: boolean; announce?: boolean } | { note: string };
+
 export function createTextConnection(): PatientConnection {
   let current: TextSession | undefined;
 
   function speak(session: TextSession, text: string): void {
     if (current !== session || !text.trim()) return;
-    session.messages.push({ role: 'patient', text });
-    transcript('patient', text);
+    const message = modelMessage(session.persona, text);
+    session.messages.push(message);
+    transcript(message.role, text, message.who);
     if (current !== session) return;
     clearTimeout(session.speechTimer);
     session.speechTimer = setTimeout(() => {
@@ -328,17 +432,18 @@ export function createTextConnection(): PatientConnection {
     bus.emit('patient:speaking', { speaking: true });
   }
 
-  function requestReply(session: TextSession, input: { text: string } | { note: string }): Promise<void> {
+  function requestReply(session: TextSession, input?: TextInput): Promise<void> {
     session.pending = session.pending.then(async () => {
       if (current !== session) return;
       try {
-        if ('text' in input) {
-          session.messages.push({ role: 'student', text: input.text });
+        if (input && 'message' in input) {
+          session.messages.push(input.message);
           // Typed messages never count as interrupting the patient, so no student:speaking events here.
-          transcript('student', input.text);
+          if (input.announce) transcript('student', input.message.text);
+          if (!input.respond || current !== session) return;
         }
-        // ChatRequest carries nonverbal context in PatientState.
-        const state = 'note' in input ? { ...session.state, nonverbalNote: input.note } : session.state;
+        const state = { ...session.state, persona: session.persona };
+        if (input && 'note' in input) state.nonverbalNote = input.note;
         const request: ChatRequest = { caseId: session.caseId, state, messages: session.messages };
         const response = await post('/api/chat', request, session.abort.signal);
         const reply: ChatResponse = await response.json();
@@ -346,9 +451,14 @@ export function createTextConnection(): PatientConnection {
         if (typeof reply.text !== 'string' || !Array.isArray(reply.toolCalls)) {
           throw new Error('Invalid chat response');
         }
-        for (const call of reply.toolCalls) {
+        for (const tool of reply.toolCalls) {
           if (current !== session) return;
-          bus.emit('patient:tool', call);
+          const call = patientTool(tool?.name, tool?.args);
+          if (!call) continue;
+          if (call.name === 'relative_speak') {
+            session.messages.push({ role: 'relative', who: call.args.relative, text: call.args.text });
+          }
+          emitTool(call);
         }
         speak(session, reply.text);
       } catch (error) {
@@ -360,13 +470,19 @@ export function createTextConnection(): PatientConnection {
 
   const connection: PatientConnection = {
     kind: 'text',
-    async start(caseFile, state) {
+    async start(caseFile, state, opts) {
       connection.stop();
+      const history = opts?.history ?? [];
+      const messages: ChatMessage[] = [];
+      for (const { speaker, who, text } of history) {
+        if (speaker !== 'system') messages.push({ role: speaker, who, text });
+      }
       const session: TextSession = {
-        caseId: caseFile.id, state, messages: [], abort: new AbortController(), pending: Promise.resolve(),
+        caseId: caseFile.id, state, persona: state.persona ?? 'patient', messages,
+        abort: new AbortController(), pending: Promise.resolve(),
       };
       current = session;
-      speak(session, caseFile.openingLine);
+      if (shouldOpen(state, history)) await requestReply(session);
     },
     async sendStudentText(text) {
       if (!text.trim()) return;
@@ -374,10 +490,13 @@ export function createTextConnection(): PatientConnection {
         reportError('Could not send student text', 'The text session is unavailable');
         return;
       }
-      await requestReply(current, { text });
+      await requestReply(current, { message: { role: 'student', text }, respond: true, announce: true });
     },
     updateState(state) {
       if (current) current.state = state;
+    },
+    injectEvent(text, respond) {
+      if (current) void requestReply(current, { message: { role: 'student', text }, respond });
     },
     injectNonverbal(note, respond) {
       if (!current) return;

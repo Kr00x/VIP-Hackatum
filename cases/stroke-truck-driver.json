@@ -3,8 +3,22 @@
   "title": "Day One on the Stroke Unit",
   "specialty": "neurology",
   "setting": "bed",
-  "scenarioCard": "You're at Frank Miller's bedside on his first day on the stroke unit. He's a 62-year-old long-haul truck driver admitted after sudden trouble with his left arm and face. Take a focused history, examine him, and discuss the diagnosis and what it means for his work.",
+  "scenarioCard": "You're seeing Frank Miller on his first ward round on the stroke unit. He's a 62-year-old long-haul truck driver admitted after sudden trouble with his left arm and face. Take a focused history, examine him, and discuss the diagnosis and what it means for his work.",
   "studentTask": "Take a focused stroke history, perform a bedside neurological exam, and explain the diagnosis and the restriction on commercial driving.",
+  "encounter": {
+    "entry": "knock_enter",
+    "context": "You're on a ward round at bed 4 on the stroke unit, where Frank's wife Linda is visiting.",
+    "timeLimitMin": 10
+  },
+  "objectives": [
+    { "id": "ward_entry", "text": "Knock, wait, introduce yourself and confirm Frank's identity.", "rubricIds": ["knock_wait", "greet_patient", "introduce_name_role", "confirm_identity"] },
+    { "id": "stroke_onset", "text": "Establish when Frank was last well and when symptoms started.", "rubricIds": ["time_of_onset", "critical_facts"] },
+    { "id": "stroke_risks", "text": "Explore vascular risk factors and how Frank takes his medicines.", "rubricIds": ["critical_facts", "cue_followup"] },
+    { "id": "focused_exam", "text": "Clean your hands, ask permission and assess face, arms and speech.", "rubricIds": ["hand_hygiene", "exam_consent", "fast_exam"] },
+    { "id": "involve_linda", "text": "Ask Frank if Linda can stay and invite her account of the onset with his permission.", "rubricIds": ["consent_before_disclosure", "involve_relative", "collateral_history"] },
+    { "id": "stroke_news", "text": "Ask what Frank knows, then explain the stroke and driving restriction in plain language and respond to his concerns.", "rubricIds": ["spikes_perception", "spikes_invitation", "spikes_warning_shot", "spikes_empathy", "lay_language"] },
+    { "id": "next_steps", "text": "Agree on next steps and check what Frank has understood.", "rubricIds": ["spikes_strategy", "plan_next_steps", "check_understanding"] }
+  ],
   "patient": {
     "name": "Frank Miller",
     "age": 62,
@@ -141,13 +155,43 @@
     "explanation": "Frank goes straight to what the restriction means for his job. Acknowledge how frightening that is and ask what worries him most before discussing the next steps."
   },
   "record": {
-    "summary": "Day one on the stroke unit after sudden left facial and arm weakness yesterday morning.",
+    "summary": "Admitted to the stroke unit after sudden left facial and arm weakness yesterday morning.",
     "history": ["Atrial fibrillation diagnosed last year."],
     "medications": ["Oral anticoagulant listed in prior records. Current use awaits medication reconciliation."],
     "allergies": ["No known medication allergies."],
     "relatives": [
-      { "name": "Linda", "relation": "wife", "relationship": "supportive", "authorized": true },
-      { "name": "Tom", "relation": "son", "relationship": "estranged", "authorized": false }
+      {
+        "id": "linda",
+        "name": "Linda",
+        "relation": "wife",
+        "relationship": "supportive",
+        "authorized": true,
+        "present": true,
+        "patientWantsPresent": true,
+        "voice": "coral",
+        "avatar": { "url": "/avatars/julia.glb", "body": "F" },
+        "personality": "Warm, worried and practical. She lets Frank speak for himself and gently corrects him when he downplays what she saw.",
+        "speechStyle": "Plain, reassuring language. Gives brief eyewitness details when invited and asks direct questions about what happens next.",
+        "concerns": ["How will they pay the bills if Frank can't drive his truck?", "Could he have another stroke?", "When will he be able to come home?"],
+        "knowsFactIds": ["onset", "left_facial_droop", "smoking"]
+      },
+      {
+        "id": "tom",
+        "name": "Tom",
+        "relation": "son",
+        "relationship": "estranged",
+        "authorized": false,
+        "present": false,
+        "patientWantsPresent": false,
+        "notes": "Frank remains cordial toward Tom and wants to keep his medical details private from him.",
+        "voice": "echo",
+        "avatar": { "url": "/avatars/david.glb", "body": "M" },
+        "personality": "Defensive at first. Feels guilty about losing touch with his father and wants answers because he's worried.",
+        "speechStyle": "Brief, urgent questions. His tone softens when someone acknowledges his worry and gives him a practical next step.",
+        "concerns": ["Is Dad going to be okay?", "Can I let him know I'm here?"],
+        "knowsFactIds": [],
+        "openingLine": "Excuse me – are you my dad's doctor? Frank Miller. Nobody's telling me anything. Was it a stroke? Is he going to be okay?"
+      }
     ],
     "notes": ["Frank has authorised staff to discuss his care with Linda."]
   },

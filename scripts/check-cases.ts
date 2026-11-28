@@ -1,8 +1,10 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import hallway from '../cases/stroke-son-hallway.json';
 import stroke from '../cases/stroke-truck-driver.json';
 import tia from '../cases/tia-teacher-anxious.json';
+import { RUBRIC } from '../shared/rubric';
 import type { CaseFile } from '../shared/types';
 
 // JSON imports widen string literals. The runtime checks enforce the literal values.
@@ -15,9 +17,21 @@ type JsonShape<T> = T extends string
 const cases = {
   'stroke-truck-driver': stroke,
   'tia-teacher-anxious': tia,
+  'stroke-son-hallway': hallway,
 } satisfies Record<string, JsonShape<CaseFile>>;
 
-const publicDir = realpathSync(fileURLToPath(new URL('../web/public/', import.meta.url)));
+const avatarDir = realpathSync(fileURLToPath(new URL('../web/public/avatars/', import.meta.url)));
+const voices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
+const fallbackRubricIds = [
+  'knock_wait', 'hand_hygiene', 'private_setting', 'greet_patient', 'introduce_name_role', 'confirm_identity',
+  'open_question', 'welcome_patient', 'hallway_redirect', 'time_of_onset', 'critical_facts', 'ice', 'cue_followup',
+  'summarise', 'collateral_history', 'exam_consent', 'fast_exam', 'exam_explained', 'lay_language',
+  'check_understanding', 'plan_next_steps', 'spikes_setting', 'spikes_perception', 'spikes_invitation',
+  'spikes_warning_shot', 'spikes_empathy', 'spikes_silence', 'spikes_strategy', 'consent_before_disclosure',
+  'no_unauthorized_disclosure', 'no_hallway_details', 'involve_relative', 'questions_invited', 'safety_net',
+  'eye_level', 'eye_contact', 'not_from_door', 'no_standing_over', 'record_not_staring', 'no_interrupting',
+];
+const rubricIds = new Set(RUBRIC.length ? RUBRIC.map(item => item.id) : fallbackRubricIds);
 const deficits = [
   'none', 'left_facial_droop', 'right_facial_droop', 'left_arm_drift',
   'right_arm_drift', 'gaze_palsy', 'limp', 'tremor',
@@ -58,15 +72,18 @@ function boolean(value: unknown, path: string): void {
   check(typeof value === 'boolean', path, 'expected a boolean');
 }
 
-function checkAvatar(url: unknown): void {
-  const path = 'patient.avatar.url';
+function checkAvatar(value: unknown, avatarPath: string): void {
+  const avatar = object(value, avatarPath);
+  oneOf(avatar.body, `${avatarPath}.body`, ['M', 'F']);
+  const url = avatar.url;
+  const path = `${avatarPath}.url`;
   nonemptyString(url, path);
   check(/^\/avatars\/(?:[\w.-]+\/)*[\w.-]+$/.test(url), path, 'expected a local URL under /avatars/');
   check(!url.split('/').some(segment => segment === '.' || segment === '..'), path, 'expected a direct asset path');
-  const file = resolve(publicDir, `.${url}`);
+  const file = resolve(avatarDir, url.slice('/avatars/'.length));
   check(statSync(file, { throwIfNoEntry: false })?.isFile(), path, `asset does not exist: ${url}`);
-  const localPath = relative(publicDir, realpathSync(file));
-  check(localPath !== '..' && !localPath.startsWith(`..${sep}`) && !isAbsolute(localPath), path, 'asset must be under web/public');
+  const localPath = relative(avatarDir, realpathSync(file));
+  check(localPath !== '..' && !localPath.startsWith(`..${sep}`) && !isAbsolute(localPath), path, 'asset must be under web/public/avatars');
 }
 
 function validateCase(value: unknown, id: string): asserts value is CaseFile {
@@ -77,13 +94,45 @@ function validateCase(value: unknown, id: string): asserts value is CaseFile {
   oneOf(caseFile.setting, 'setting', ['desk', 'bed']);
 
   const patient = object(caseFile.patient, 'patient');
-  strings(patient, 'patient', 'name', 'occupation', 'personality', 'speechStyle', 'voice');
+  strings(patient, 'patient', 'name', 'occupation', 'personality', 'speechStyle');
+  oneOf(patient.voice, 'patient.voice', voices);
   check(typeof patient.age === 'number' && Number.isFinite(patient.age) && patient.age > 0, 'patient.age', 'expected a positive age');
   oneOf(patient.sex, 'patient.sex', ['M', 'F']);
   oneOf(patient.baselineMood, 'patient.baselineMood', ['neutral', 'happy', 'angry', 'sad', 'fear', 'disgust', 'love', 'sleep']);
-  const avatar = object(patient.avatar, 'patient.avatar');
-  oneOf(avatar.body, 'patient.avatar.body', ['M', 'F']);
-  checkAvatar(avatar.url);
+  checkAvatar(patient.avatar, 'patient.avatar');
+
+  const encounter = object(caseFile.encounter, 'encounter');
+  oneOf(encounter.entry, 'encounter.entry', ['knock_enter', 'patient_enters', 'hallway']);
+  nonemptyString(encounter.context, 'encounter.context');
+  if (encounter.timeLimitMin !== undefined) {
+    const minutes = encounter.timeLimitMin;
+    check(typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0,
+      'encounter.timeLimitMin', 'expected a positive duration in minutes');
+  }
+  let hallwayRelativeId: string | undefined;
+  if (encounter.entry === 'hallway' || encounter.hallway !== undefined) {
+    const hallwayDetails = object(encounter.hallway, 'encounter.hallway');
+    nonemptyString(hallwayDetails.relativeId, 'encounter.hallway.relativeId');
+    nonemptyString(hallwayDetails.place, 'encounter.hallway.place');
+    hallwayRelativeId = hallwayDetails.relativeId;
+  }
+
+  const objectiveIds = new Set<string>();
+  array(caseFile.objectives, 'objectives').forEach((entry, index) => {
+    const path = `objectives[${index}]`;
+    const objective = object(entry, path);
+    nonemptyString(objective.id, `${path}.id`);
+    check(!objectiveIds.has(objective.id), `${path}.id`, `duplicate objective id ${objective.id}`);
+    objectiveIds.add(objective.id);
+    nonemptyString(objective.text, `${path}.text`);
+    const linkedIds = array(objective.rubricIds, `${path}.rubricIds`);
+    check(linkedIds.length > 0, `${path}.rubricIds`, 'expected at least one rubric id');
+    linkedIds.forEach((rubricId, rubricIndex) => {
+      const rubricPath = `${path}.rubricIds[${rubricIndex}]`;
+      nonemptyString(rubricId, rubricPath);
+      check(rubricIds.has(rubricId), rubricPath, `unknown rubric id ${rubricId}`);
+    });
+  });
 
   const facts = array(caseFile.facts, 'facts');
   numberInRange(facts.length, 'facts.length', 8, 12);
@@ -141,13 +190,42 @@ function validateCase(value: unknown, id: string): asserts value is CaseFile {
   for (const key of ['history', 'medications', 'allergies', 'notes']) {
     array(record[key], `record.${key}`).forEach((entry, index) => nonemptyString(entry, `record.${key}[${index}]`));
   }
+  const relativeIds = new Set<string>();
   array(record.relatives, 'record.relatives').forEach((entry, index) => {
     const path = `record.relatives[${index}]`;
     const relative = object(entry, path);
+    nonemptyString(relative.id, `${path}.id`);
+    check(/^[a-z][a-z0-9_-]*$/.test(relative.id), `${path}.id`, 'expected a lowercase id matching [a-z][a-z0-9_-]*');
+    check(!relativeIds.has(relative.id), `${path}.id`, `duplicate relative id ${relative.id}`);
+    relativeIds.add(relative.id);
     strings(relative, path, 'name', 'relation', 'relationship');
     boolean(relative.authorized, `${path}.authorized`);
-    if (relative.notes !== undefined) nonemptyString(relative.notes, `${path}.notes`);
+    for (const key of ['notes', 'personality', 'speechStyle']) {
+      if (relative[key] !== undefined) nonemptyString(relative[key], `${path}.${key}`);
+    }
+    for (const key of ['present', 'patientWantsPresent']) {
+      if (relative[key] !== undefined) boolean(relative[key], `${path}.${key}`);
+    }
+    const isHallwaySpeaker = relative.id === hallwayRelativeId;
+    const needsVoiceAndAvatar = relative.present === true || isHallwaySpeaker;
+    if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, voices);
+    if (needsVoiceAndAvatar || relative.avatar !== undefined) checkAvatar(relative.avatar, `${path}.avatar`);
+    if (isHallwaySpeaker || relative.openingLine !== undefined) nonemptyString(relative.openingLine, `${path}.openingLine`);
+    if (relative.concerns !== undefined) {
+      array(relative.concerns, `${path}.concerns`).forEach((concern, concernIndex) =>
+        nonemptyString(concern, `${path}.concerns[${concernIndex}]`));
+    }
+    if (relative.knowsFactIds !== undefined) {
+      array(relative.knowsFactIds, `${path}.knowsFactIds`).forEach((factId, factIndex) => {
+        const factPath = `${path}.knowsFactIds[${factIndex}]`;
+        nonemptyString(factId, factPath);
+        check(factIds.has(factId), factPath, `unknown fact id ${factId}`);
+      });
+    }
   });
+  if (hallwayRelativeId !== undefined) {
+    check(relativeIds.has(hallwayRelativeId), 'encounter.hallway.relativeId', `unknown relative id ${hallwayRelativeId}`);
+  }
 
   const outcome = object(caseFile.outcome, 'outcome');
   if (outcome.leavesIfTrustBelow !== undefined) numberInRange(outcome.leavesIfTrustBelow, 'outcome.leavesIfTrustBelow', 0, 100);

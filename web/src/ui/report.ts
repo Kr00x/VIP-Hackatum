@@ -29,6 +29,46 @@ function section(title: string, ...content: Node[]): HTMLElement {
   return node;
 }
 
+const rubricOrder = ['preparation', 'initiating', 'gathering', 'examination', 'explaining', 'bad_news', 'relatives', 'closing', 'nonverbal'] as const;
+const rubricLabels: Record<string, string> = { bad_news: 'Breaking bad news (SPIKES)', relatives: 'Relatives & confidentiality' };
+
+function standards(report: Report): HTMLElement | undefined {
+  if (!report.rubric) return;
+  const content = element('div', 'vip-standards');
+  if (report.flags?.length) {
+    const flags = element('div', 'vip-report-flags');
+    for (const flag of report.flags) {
+      const label = flag.kind === 'confidentiality' ? 'Confidentiality' : flag.kind === 'entry' ? 'Entry' : flag.kind === 'safety' ? 'Safety' : 'System note – the patient model broke role';
+      const row = element('p', `vip-flag vip-flag-${flag.kind}`, `${label}: ${flag.detail}`);
+      flags.append(row);
+    }
+    content.append(flags);
+  }
+  const scores = new Map((report.phaseScores ?? []).map(score => [score.phase, score]));
+  for (const phase of rubricOrder) {
+    const items = report.rubric.filter(item => item.phase === phase);
+    if (!items.length) continue;
+    const group = element('section', 'vip-rubric-phase');
+    const score = scores.get(phase);
+    const heading = element('h3', '', rubricLabels[phase] ?? phase[0].toUpperCase() + phase.slice(1));
+    if (score) {
+      const bar = element('progress', 'vip-phase-score');
+      bar.max = score.max || 1; bar.value = score.score; bar.title = `${score.score} / ${score.max} points`;
+      heading.append(' ', bar, element('small', 'vip-muted', ` ${score.score}/${score.max}`));
+    }
+    const list = element('ul', 'vip-report-rows');
+    for (const item of items) {
+      const row = element('li', 'vip-rubric-row');
+      row.title = item.evidence ?? 'No evidence recorded';
+      const verdict = item.met === true ? '✓' : item.met === false ? '✗' : '–';
+      row.append(element('strong', `vip-rubric-verdict ${item.met === false ? 'is-missed' : ''}`, verdict), element('span', '', item.label), element('small', 'vip-standard-tag', item.standard), element('small', 'vip-muted', `Weight ${item.weight}`));
+      list.append(row);
+    }
+    group.append(heading, list); content.append(group);
+  }
+  return section('Standards checklist', content);
+}
+
 function reportRows<T>(items: T[], empty: string, render: (item: T) => Node[]): HTMLElement {
   if (items.length === 0) return element('p', 'vip-muted', empty);
   const list = element('ul', 'vip-report-rows');
@@ -136,6 +176,8 @@ export function renderReport(report: Report, restart: () => void): HTMLElement {
     section('Strengths', textList(report.strengths, 'No strengths listed.')),
     section('Areas to improve', textList(report.improvements, 'No improvements listed.')),
   );
+  const standardsSection = standards(report);
+  if (standardsSection) grid.prepend(standardsSection);
   const quiz = report.quiz;
   if (quiz) {
     grid.append(section('Freeze-frame question',

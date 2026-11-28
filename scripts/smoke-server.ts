@@ -1,33 +1,93 @@
-import type { CaseSummary, ChatRequest, SessionLog } from '../shared/types';
+import assert from 'node:assert/strict';
+import type { CaseFile, CaseSummary, ChatResponse, Health, SessionLog } from '../shared/types';
 
 async function request(path: string, body?: object, expectedStatus = 200): Promise<unknown> {
-  const response = await fetch(`http://localhost:8787/api/${path}`, body === undefined ? undefined : {
+  const response = await fetch(`http://127.0.0.1:${process.env.PORT || 8787}/api/${path}`, body === undefined ? undefined : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const result: unknown = await response.json();
-  console.log(`${path} (${response.status})`, JSON.stringify(result, null, 2));
-  if (response.status !== expectedStatus) throw new Error(`Unexpected status for /api/${path}`);
+  assert.equal(response.status, expectedStatus, `Unexpected status for /api/${path}: ${JSON.stringify(result)}`);
+  console.log(`${path} (${response.status})`);
   return result;
 }
 
 async function main() {
-  await request('health');
+  const health = await request('health') as Health;
+  if (!health.openai) {
+    const unavailable = await request('tts', { text: 'Hello, doctor.', voice: 'echo' }, 503);
+    assert.equal(typeof (unavailable as { error?: string }).error, 'string');
+  }
   const cases = await request('cases') as CaseSummary[];
   const c = cases[0];
   const caseId = c?.id ?? 'smoke-case-missing';
   const expectedStatus = c ? 200 : 404;
-  const chat: ChatRequest = {
+  // Intentionally omit the phase, location, persona, presence list and consent map.
+  const chat = {
     caseId,
     state: { trust: 50, allowedFactIds: [], relativePresent: false, badNewsDelivered: false, shouldLeave: false },
     messages: [],
   };
-  const result = await request('chat', chat, expectedStatus);
+  const result = await request('chat', chat, expectedStatus) as ChatResponse;
+  if (c) assert.ok(result.text);
+  const hallwayCase = cases.find(item => item.id === 'stroke-son-hallway');
+  if (hallwayCase && health.textModel === 'mock') {
+    const fullCase = await request('cases/' + hallwayCase.id) as CaseFile;
+    const relative = fullCase.record.relatives.find(item => item.id === fullCase.encounter?.hallway?.relativeId && item.id)
+      ?? fullCase.record.relatives.find(item => item.id);
+    assert.ok(relative, 'Expected a relative with an ID for the hallway smoke check');
+    const state = { ...chat.state, phase: 'hallway', location: 'hallway', persona: relative.id, relativesPresent: [relative.id], consent: {} };
+    const opening = await request('chat', { caseId: fullCase.id, state, messages: [] }) as ChatResponse;
+    assert.equal(opening.source, 'mock');
+    assert.equal(opening.text, relative.openingLine || relative.concerns?.[0] || 'Doctor, how are things going?');
+    const followUp = await request('chat', {
+      caseId: fullCase.id, state, messages: [
+        { role: 'relative', who: relative.id, text: opening.text },
+        { role: 'student', text: 'Can you do the woman?' },
+      ],
+    }) as ChatResponse;
+    assert.match(followUp.text, /not sure what you mean/i);
+    assert.deepEqual(followUp.toolCalls, []);
+    async function patientTurn(text: string, overrides = {}) {
+      return await request('chat', {
+        caseId: fullCase.id,
+        state: { ...state, phase: 'conversation', location: 'room', persona: 'patient', ...overrides },
+        messages: [{ role: 'student', text }],
+      }) as ChatResponse;
+    }
+    const knock = await patientTurn('[Event] Someone knocks on your door.', { phase: 'outside_door' });
+    assert.equal(knock.text, 'Yes? Come in.');
+    assert.equal((await patientTurn('Could you smile?', { phase: 'outside_door' })).text, '');
+    assert.match((await patientTurn('[Event] The doctor walks in without knocking.')).text, /startled/i);
+    const consent = await patientTurn(`Is it okay if ${relative.name} stays?`);
+    assert.deepEqual(consent.toolCalls, [{
+      name: 'consent', args: { relative: relative.id, allowed: (relative.patientWantsPresent ?? relative.authorized) ? 'yes' : 'no' },
+    }]);
+    const handoff = await patientTurn(`Could I talk to ${relative.name}?`);
+    assert.equal(handoff.text, '');
+    assert.equal(handoff.toolCalls[0]?.name, 'relative_speak');
+    const leave = await patientTurn(`${relative.name}, could you give us a moment?`);
+    assert.deepEqual(leave.toolCalls.map(call => call.name), ['relative_speak', 'relative_action']);
+    const absent = await patientTurn(`Could I talk to ${relative.name}?`, { relativesPresent: [] });
+    assert.match(absent.text, /isn’t here/);
+    assert.deepEqual(absent.toolCalls, []);
+    await request('chat', { caseId: fullCase.id, state: { ...state, persona: 'unknown-relative' }, messages: [] }, 400);
+    if (!health.openai) {
+      const session = {
+        caseId: fullCase.id, sdp: 'smoke offer', state,
+        history: [{ t: Date.now(), speaker: 'relative', who: relative.id, text: opening.text }],
+      };
+      await request('realtime/session', session, 503);
+      await request('realtime/session', { ...session, history: [{ ...session.history[0], speaker: 'unknown' }] }, 400);
+    }
+  }
   const now = Date.now();
-  const text = (result as { text?: string }).text;
+  const text = result.text;
   const log: SessionLog = {
     caseId, mode: 'training', setting: c?.setting ?? 'desk', startedAt: now, endedAt: now + 1000,
     transcript: text ? [{ speaker: 'patient', t: now, text }] : [],
     tools: [], signals: [], trust: [{ t: now, value: 50, reason: 'Start' }], recordOpenMs: 0, screenStaringMs: 0,
+    entry: c?.setting === 'bed' ? 'knock_enter' : 'patient_enters',
+    actions: [], phases: [], consent: {}, characterBreaks: [], rubric: [],
   };
   await request('report', log, expectedStatus);
 }

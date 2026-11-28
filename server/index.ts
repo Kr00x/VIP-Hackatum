@@ -2,8 +2,14 @@ import 'dotenv/config';
 import { readFile, readdir } from 'node:fs/promises';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
-import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionLog } from '../shared/types';
-import { mockChat, requiredToolCalls } from './mock';
+import { relativeById } from '../shared/encounter';
+import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionLog, TranscriptTurn } from '../shared/types';
+import { addressedRelative, consentCall, mockChat, requiredToolCalls } from './mock';
+
+/** Small models sometimes add "(looks away)" or "*sighs*" – only spoken words may reach the voice / transcript. */
+function stripStageDirections(text: string): string {
+  return text.replace(/\s*(?:\([^)]{0,120}\)|\*[^*]{0,120}\*)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
 import { createOpenAI } from './openai';
 import { heuristicReport } from './report';
 import { createTextBackend } from './text';
@@ -13,7 +19,7 @@ const textBaseUrl = process.env.TEXT_BASE_URL?.trim();
 const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5-mini';
 const textBackend = textBaseUrl || key ? createTextBackend({
   baseUrl: textBaseUrl || 'https://api.openai.com/v1',
-  key: process.env.TEXT_API_KEY?.trim() || key,
+  key: process.env.TEXT_API_KEY?.trim(),
   model: textModel,
 }) : undefined;
 const health: Health = {
@@ -72,22 +78,47 @@ function isCaseFile(value: unknown): value is CaseFile {
 }
 
 function isState(value: unknown): value is PatientState {
-  return isRecord(value) && typeof value.trust === 'number' &&
+  if (!(isRecord(value) && typeof value.trust === 'number' &&
     Array.isArray(value.allowedFactIds) && value.allowedFactIds.every(id => typeof id === 'string') &&
     typeof value.relativePresent === 'boolean' && typeof value.badNewsDelivered === 'boolean' &&
-    typeof value.shouldLeave === 'boolean' && (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string');
+    typeof value.shouldLeave === 'boolean' && (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string'))) return false;
+  const { phase = 'conversation', location = 'room', persona = 'patient', relativesPresent = [], consent = {} } = value;
+  if (typeof phase !== 'string' || !['hallway', 'outside_door', 'waiting_patient', 'conversation', 'aside', 'closing', 'ended'].includes(phase) ||
+    typeof location !== 'string' || !['hallway', 'room', 'aside'].includes(location) ||
+    typeof persona !== 'string' || !Array.isArray(relativesPresent) || relativesPresent.length > 10 ||
+    !relativesPresent.every(id => typeof id === 'string') || !isRecord(consent) ||
+    !Object.values(consent).every(answer => answer === 'yes' || answer === 'no' || answer === 'unknown')) return false;
+  Object.assign(value, { phase, location, persona, relativesPresent, consent });
+  return true;
+}
+
+function hasValidRelatives(c: CaseFile, state: PatientState, res: Response): boolean {
+  if ((state.persona === 'patient' || relativeById(c, state.persona)) &&
+    state.relativesPresent.every(id => relativeById(c, id))) return true;
+  res.status(400).json({ error: 'Patient state references an unknown relative.' });
+  return false;
 }
 
 // Limits keep the paid LLM proxy and the mock regexes cheap.
 const MAX_MESSAGES = 80;
 const MAX_MESSAGE_CHARS = 2000;
 
+function isMessage(value: Record<string, unknown>): boolean {
+  return typeof value.text === 'string' && value.text.length <= MAX_MESSAGE_CHARS &&
+    (value.who === undefined || (typeof value.who === 'string' && value.who.length <= 40));
+}
+
+function isHistory(value: unknown): value is TranscriptTurn[] {
+  return Array.isArray(value) && value.length <= 40 && value.every(turn => isRecord(turn) && isMessage(turn) &&
+    typeof turn.t === 'number' && Number.isFinite(turn.t) &&
+    (turn.speaker === 'student' || turn.speaker === 'patient' || turn.speaker === 'relative' || turn.speaker === 'system'));
+}
+
 function isChatRequest(value: unknown): value is ChatRequest {
   return isRecord(value) && typeof value.caseId === 'string' && isState(value.state) &&
     Array.isArray(value.messages) && value.messages.length <= MAX_MESSAGES &&
-    value.messages.every(message => isRecord(message) &&
-      (message.role === 'student' || message.role === 'patient') && typeof message.text === 'string' &&
-      message.text.length <= MAX_MESSAGE_CHARS);
+    value.messages.every(message => isRecord(message) && isMessage(message) &&
+      (message.role === 'student' || message.role === 'patient' || message.role === 'relative'));
 }
 
 async function findCase(id: string, res: Response): Promise<CaseFile | undefined> {
@@ -113,22 +144,44 @@ app.get('/api/cases/:id', async (req, res) => {
 app.post('/api/realtime/session', async (req: Request, res) => {
   const body: unknown = req.body;
   if (!isRecord(body) || typeof body.caseId !== 'string' || !isState(body.state) ||
-    typeof body.sdp !== 'string' || !body.sdp.trim()) {
+    typeof body.sdp !== 'string' || !body.sdp.trim() || (body.history !== undefined && !isHistory(body.history))) {
     res.status(400).json({ error: 'Expected an SDP offer, caseId, and patient state.' });
     return;
   }
+  const c = await findCase(body.caseId, res);
+  if (!c || !hasValidRelatives(c, body.state, res)) return;
   if (!openai) {
     res.status(503).json({ error: 'Voice is unavailable. Use text chat.' });
     return;
   }
-  const c = await findCase(body.caseId, res);
-  if (!c) return;
   try {
-    const sdp = await openai.realtime(c, body.state, body.sdp);
+    const sdp = await openai.realtime(c, body.state, body.sdp, body.history);
     res.type('text/plain').send(sdp);
   } catch (error) {
     console.error('[realtime] Session setup failed:', error);
     res.status(502).json({ error: 'Voice setup failed. Use text chat.' });
+  }
+});
+
+const ttsVoices = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+app.post('/api/tts', async (req: Request, res) => {
+  if (!openai) {
+    res.status(503).json({ error: 'Text to speech is unavailable.' });
+    return;
+  }
+  const body: unknown = req.body;
+  if (!isRecord(body) || typeof body.text !== 'string' || !body.text.trim() || body.text.length > 400 ||
+    typeof body.voice !== 'string' || !ttsVoices.has(body.voice) ||
+    (body.instructions !== undefined && (typeof body.instructions !== 'string' || body.instructions.length > 300))) {
+    res.status(400).json({ error: 'Expected text, a supported voice, and optional instructions.' });
+    return;
+  }
+  try {
+    const audio = await openai.tts(body.text, body.voice, body.instructions);
+    res.type('audio/mpeg').send(Buffer.from(audio));
+  } catch (error) {
+    console.error('[tts] Speech generation failed:', error);
+    res.status(502).json({ error: 'Speech generation failed.' });
   }
 });
 
@@ -139,12 +192,40 @@ app.post('/api/chat', async (req: Request, res) => {
     return;
   }
   const c = await findCase(body.caseId, res);
-  if (!c) return;
+  if (!c || !hasValidRelatives(c, body.state, res)) return;
   if (textBackend) {
     try {
-      const answer = await textBackend.chat(c, body);
-      for (const call of requiredToolCalls(c, body)) {
-        if (!answer.toolCalls.some(existing => existing.name === call.name)) answer.toolCalls.push(call);
+      // A line addressed to a present relative is answered by that relative (own persona prompt + voice).
+      const relative = addressedRelative(c, body);
+      if (relative) {
+        const reply = await textBackend.chat(c, { ...body, state: { ...body.state, persona: relative.id } });
+        const text = stripStageDirections(reply.text);
+        if (text) {
+          res.json({ text: '', toolCalls: [{ name: 'relative_speak', args: { relative: relative.id, text } }], source: reply.source });
+          return;
+        }
+      }
+      // Consent answers come from the case (Relative.patientWantsPresent), not from the model's mood.
+      const consent = body.state.persona === 'patient' ? consentCall(c, body) : undefined;
+      const request = consent?.name === 'consent' ? {
+        ...body,
+        messages: [...body.messages, { role: 'student' as const, text: `[Director] Answer the doctor's question: you ${consent.args.allowed === 'yes' ? 'are happy for' : 'do NOT want'} ${relativeById(c, consent.args.relative)?.name ?? 'them'} to stay for medical details. Say it in your own words.` }],
+      } : body;
+      const answer = await textBackend.chat(c, request);
+      answer.text = stripStageDirections(answer.text);
+      if (consent?.name === 'consent') {
+        const yesish = /\b(?:stay|fine|okay|ok|of course|sure|welcome|no problem|don't mind)\b/i.test(answer.text);
+        const noish = /\b(?:rather|alone|private|on my own|just (?:you|us)|not (?:in front|with)|wait outside|step out|no\b)/i.test(answer.text);
+        if (consent.args.allowed === 'no' && (!noish || /\b(?:better stay|can stay|should stay|let him stay|let her stay)\b/i.test(answer.text))) {
+          answer.text = "Actually, doc… I'd rather talk to you on my own first, if that's all right.";
+        } else if (consent.args.allowed === 'yes' && !yesish) {
+          answer.text = "Yes, that's fine with me.";
+        }
+      }
+      if (body.state.persona === 'patient') {
+        for (const call of [...requiredToolCalls(c, body), ...(consent ? [consent] : [])]) {
+          if (!answer.toolCalls.some(existing => existing.name === call.name)) answer.toolCalls.push(call);
+        }
       }
       res.json(answer);
       return;

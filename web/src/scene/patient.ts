@@ -39,6 +39,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   let speaking = false;
   let walk: { route: Vector3[]; finish: 'leave' | 'chair' | 'exam'; start: number; limp: boolean } | undefined;
   let leftRoom = false;
+  let entryStride: number | undefined;
   const applied = new Set<string>();
 
   // TalkingHead's sitting template is a floor pose. Build chair and bed poses
@@ -150,6 +151,18 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     armature.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.min(1, dt / 130);
   }
 
+  function stride(phase: number, strength: number, limp: boolean) {
+    for (const side of sides) {
+      const step = Math.sin(phase + (side === 'Left' ? 0 : Math.PI));
+      const amplitude = limp && side === 'Left' ? 0.20 : 0.40;
+      rotate(side + 'UpLeg', -step * amplitude * strength, 0, 0, true);
+      rotate(side + 'Leg', -Math.max(0, -step) * amplitude * 1.25 * strength, 0, 0);
+      rotate(side + 'Arm', 0, -step * 0.16 * strength, 0, true);
+    }
+    const bob = Math.abs(Math.sin(phase)) * (limp && Math.cos(phase) > 0 ? 0.049 : 0.024);
+    armature.position.y = bob * strength;
+  }
+
   function advanceWalking(dt: number) {
     if (!walk) return;
     const seconds = Math.max(0, (elapsed - walk.start - 700) / 1000);
@@ -167,15 +180,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       armature.position.lerpVectors(from, to, distance / length);
       turnToward(Math.atan2(to.x - from.x, to.z - from.z), dt);
       const phase = seconds * 2 * Math.PI * (walk.limp ? 1.15 : 1.0);
-      const stride = Math.min(1, seconds * 5);
-      for (const side of sides) {
-        const step = Math.sin(phase + (side === 'Left' ? 0 : Math.PI));
-        const amplitude = walk.limp && side === 'Left' ? 0.20 : 0.40;
-        rotate(side + 'UpLeg', -step * amplitude * stride, 0, 0, true);
-        rotate(side + 'Leg', -Math.max(0, -step) * amplitude * 1.25 * stride, 0, 0);
-        rotate(side + 'Arm', 0, -step * 0.16 * stride, 0, true);
-      }
-      armature.position.y = Math.abs(Math.sin(phase)) * (walk.limp ? 0.045 : 0.024) * stride;
+      stride(phase, Math.min(1, seconds * 5), walk.limp);
       return;
     }
     const { finish, route } = walk;
@@ -221,6 +226,9 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     if (leftRoom) return;
     elapsed += dt;
     advanceWalking(dt);
+    if (entryStride !== undefined) {
+      stride(entryStride * Math.PI * 14, Math.min(1, entryStride * 10, (1 - entryStride) * 10), symptoms.has('limp'));
+    }
 
     // TalkingHead balances the hips over the feet. Seated poses instead keep
     // the hips on the mattress or chair while the skeleton continues to animate.
@@ -310,8 +318,26 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   return {
     update, setMood, showCue, performExam, bodyAction, gazeOverride,
     get departed() { return leftRoom; },
-    get moving() { return !!walk; },
+    get moving() { return !!walk || entryStride !== undefined; },
     get standing() { return posture === 'standing'; },
+    startEntry(at: Vector3) {
+      walk = undefined;
+      armature.position.copy(at);
+      armature.rotation.y = 0;
+      entryStride = 0;
+      pose('standing');
+    },
+    stepEntry(at: Vector3, yaw: number, progress: number) {
+      armature.position.copy(at);
+      turnToward(yaw, 32);
+      entryStride = progress;
+    },
+    finishEntry() {
+      entryStride = undefined;
+      armature.position.copy(origin);
+      armature.rotation.y = 0;
+      pose(baseline);
+    },
     setSpeaking(on: boolean, lipSyncActive: boolean) {
       if (speaking === on) return;
       speaking = on;

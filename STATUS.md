@@ -66,3 +66,19 @@ Started 28 Nov ~00:30. Target: demo-ready skeleton by 10:00.
 - OpenAI Realtime voice + lip-sync (needs OPENAI_API_KEY in .env).
 - Live webcam tracking and thresholds (web/src/vision/thresholds.ts).
 - Animations while the browser window is visible (my test browser was hidden, so rendering was paused).
+
+
+## Round 2 (28 Nov) – realistic encounter, relatives, standards rubric, role safety
+
+Built with 7 Codex lanes (see PLAN.md "Round 2") and integrated in `web/src/main.ts`.
+
+- **Encounter starts before the chair.** Ward: corridor outside bed 4 → knock (K) → "Yes? Come in." → enter (E). Clinic: the patient knocks, you call her in (E or say "come in"), she walks in and sits. New case `stroke-son-hallway`: Tom (estranged son, not authorized) stops you in the corridor.
+- **Relatives.** Linda stands at the bedside and speaks with her own TTS voice (`/api/tts`, gpt-4o-mini-tts). Ask out (O or "could you give us a moment"), invite back (I), take aside (A, the voice model switches persona), back to the patient (B). Consent questions are answered from the case (`patientWantsPresent`) and logged.
+- **Standards rubric.** 40 items (Calgary-Cambridge, SPIKES + NURSE, WHO hand hygiene / patient ID, confidentiality GMC / MBO-Ä § 9 / StGB § 203, FAST / NIHSS, AHA/ASA onset, safety-netting) with weights and reasons in `docs/STANDARDS.md`. Live checklist in training mode, report section "Standards checklist" with flags.
+- **Role safety.** Patient / relative never talk about AI, voices, prompts. "Can you do the woman's voice?" → "Sorry, doctor? I'm not sure what you mean… She's right there with me." Role breaks are detected, logged and corrected with a director note.
+- **Server safety nets for small models:** a line addressed to a present relative is answered by that relative; consent answers follow the case; stage directions in brackets are stripped.
+- **Webcam distance moves the student in the room** (far = door, close = bedside).
+
+Tests: `npx tsc --noEmit -p tsconfig.json`, `scripts/check-cases.ts`, `scripts/test-game.ts`, `scripts/test-rubric.ts` (good student 100, bad 3), `scripts/smoke-server.ts` – all pass. Browser-tested in text mode with Qwen: ward flow, hallway flow, clinic flow, report.
+
+Not verified: realtime voice with personas / relative TTS during a realtime session, live webcam, smooth animation at full frame rate (the test pane ran at ~5 fps). Known limits: Tom reuses Frank's avatar (one male model); Qwen 9b mixes up perspectives at times – OpenAI text model recommended.

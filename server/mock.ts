@@ -1,5 +1,6 @@
-import type { CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall } from '../shared/types';
-import { keywords, overlap } from './keywords';
+import { relativeById } from '../shared/encounter';
+import type { CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall, Relative } from '../shared/types';
+import { isRoleBreakingRequest, keywords, overlap, roleConfusion, stageNote } from './keywords';
 
 const examRequests: Record<ExamTest, RegExp> = {
   smile: /\bsmil(?:e|ing)\b/i,
@@ -45,7 +46,8 @@ function deflect(c: CaseFile, turn: number): string {
 export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest): PatientToolCall[] {
   const latest = messages.at(-1);
   const question = latest?.role === 'student' ? latest.text.trim().slice(0, 2000) : '';
-  if (!question) return [];
+  if (!question || stageNote.test(question) || isRoleBreakingRequest(question) ||
+    (state.phase && state.phase !== 'conversation' && state.phase !== 'closing')) return [];
   const calls: PatientToolCall[] = [];
   const exam = c.exam.find(item => examRequests[item.test].test(question) &&
     /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
@@ -64,12 +66,115 @@ export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest)
   return calls;
 }
 
+const asksPermissionRe = /\b(?:is (?:it|that) (?:okay|all right|alright)|would you like|do you (?:mind|want|agree)|are you (?:okay|comfortable)|may i|can i|with your permission)\b/i;
+const asksToStayRe = /\b(?:stay(?:s|ing)?|hear(?:s|ing)?|listen(?:s|ing)?|be (?:here|present))\b/i;
+
+function latestStudentText(messages: ChatRequest['messages']): string {
+  const latest = messages.at(-1);
+  return latest?.role === 'student' && !stageNote.test(latest.text) ? latest.text.trim().slice(0, 2000) : '';
+}
+
+/**
+ * Deterministic routing for LLM backends: a line that directly addresses a present relative
+ * ("Linda, what did you notice?") is answered by that relative, not by the patient.
+ */
+export function addressedRelative(c: CaseFile, { state, messages }: ChatRequest): Relative | undefined {
+  const question = latestStudentText(messages);
+  if (!question || state.persona !== 'patient') return;
+  const present = c.record.relatives.filter(relative => state.relativesPresent?.includes(relative.id));
+  const first = question.replace(/^(?:hello|hi|thanks|thank you|and|so|okay|ok)[\s,]+/i, '').split(/[\s,.!?]+/)[0].toLowerCase();
+  return present.find(relative => first === relative.name.split(' ')[0].toLowerCase() ||
+    new RegExp(`\\b(?:ask|hear from|question for|turn to)\\s+(?:you\\s*,?\\s*)?${relative.name.split(' ')[0]}\\b`, 'i').test(question));
+}
+
+/** Consent question about a relative → consent tool with the case-defined answer (small models forget the tool). */
+export function consentCall(c: CaseFile, { state, messages }: ChatRequest): PatientToolCall | undefined {
+  const question = latestStudentText(messages);
+  if (!question || state.persona !== 'patient' || !asksPermissionRe.test(question)) return;
+  const named = c.record.relatives.find(relative => mentions(question, relative.name.split(' ')[0]) || mentions(question, relative.relation));
+  const present = c.record.relatives.filter(relative => state.relativesPresent?.includes(relative.id));
+  const target = named ?? (/\b(?:she|he|they|your (?:wife|husband|son|daughter|partner))\b/i.test(question) ? present[0] : undefined);
+  if (!target || !(asksToStayRe.test(question) || /\b(?:tell|share|discuss)\b/i.test(question))) return;
+  if (state.consent?.[target.id] && state.consent[target.id] !== 'unknown') return;
+  return { name: 'consent', args: { relative: target.id, allowed: (target.patientWantsPresent ?? target.authorized) ? 'yes' : 'no' } };
+}
+
+const calledIn = /\b(?:come (?:on )?in|called (?:you |the patient )?in|calls? you in|invited (?:you )?in)\b/i;
+const enteredWithoutKnocking = /\b(?:without knocking|before (?:you|the patient) (?:answered|replied))\b/i;
+
+function mentions(question: string, name: string): boolean {
+  const escaped = name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  return new RegExp('\\b' + escaped + '\\b', 'i').test(question);
+}
+
+function relativeLine(relative: Relative, turns: number): string {
+  const concerns = relative.concerns ?? [];
+  return concerns.length ? concerns[turns % concerns.length] : 'Doctor, how are things going?';
+}
+
 export function mockChat(c: CaseFile, { state, messages }: ChatRequest): ChatResponse {
-  const studentTurns = messages.filter(message => message.role === 'student');
+  const studentTurns = messages.filter(message => message.role === 'student' && !stageNote.test(message.text));
   const latest = messages.at(-1);
   const question = latest?.role === 'student' ? latest.text.trim() : '';
   const toolCalls: PatientToolCall[] = [];
   const reply = (text: string): ChatResponse => ({ text, toolCalls, source: 'mock' });
+
+  if (/^\[Director\]/.test(question) || state.phase === 'ended') return reply('');
+  if (state.persona && state.persona !== 'patient') {
+    const relative = relativeById(c, state.persona);
+    if (!relative || stageNote.test(question)) return reply('');
+    if (isRoleBreakingRequest(question)) return reply(roleConfusion);
+    const turns = messages.filter(message => message.role === 'relative' && message.who === relative.id).length;
+    if (!turns && state.phase === 'hallway' && relative.openingLine) return reply(relative.openingLine);
+    if (/\b(?:need (?:their|his|her|the patient['’]s) (?:permission|consent)|must (?:ask|agree)|ask (?:them|him|her|the patient) first|need to ask (?:them|him|her|the patient)|confidential|private)\b/i.test(question)) {
+      return reply('All right, I understand. Could you ask when you see them?');
+    }
+    return reply(relativeLine(relative, Math.max(0, turns - 1)));
+  }
+
+  if (/^\[Event\]/.test(question)) {
+    if (enteredWithoutKnocking.test(question)) return reply('Oh! You startled me, doctor.');
+    if (state.phase === 'outside_door' && /\bknock(?:s|ed|ing)?\b/i.test(question)) return reply('Yes? Come in.');
+    if (calledIn.test(question)) return reply('Hello, doctor.');
+    return reply('');
+  }
+  if (state.phase === 'outside_door' || state.phase === 'hallway' || state.phase === 'aside') return reply('');
+  if (state.phase === 'waiting_patient') return reply(calledIn.test(question) ? 'Hello, doctor.' : '');
+  if (isRoleBreakingRequest(question)) return reply(roleConfusion);
+
+  const relatives = c.record.relatives;
+  const present = relatives.filter(relative => relative.id && state.relativesPresent?.includes(relative.id));
+  const named = relatives.find(relative => mentions(question, relative.name) ||
+    mentions(question, relative.name.split(' ')[0]));
+  const referred = named ?? relatives.find(relative => mentions(question, relative.relation));
+  const target = referred ?? present[0];
+  const asksPermission = /\b(?:is (?:it|that) (?:okay|all right|alright)|would you like|do you (?:mind|want|agree)|are you (?:okay|comfortable)|may i|can i|with your permission)\b/i.test(question);
+  const asksToStay = /\b(?:stay(?:s|ing)?|hear(?:s|ing)?|listen(?:s|ing)?)\b/i.test(question);
+  const asksToShare = referred && /\b(?:tell|share|discuss)\b/i.test(question);
+  if (target?.id && asksPermission && (asksToStay || asksToShare)) {
+    const allowed = (target.patientWantsPresent ?? target.authorized) ? 'yes' : 'no';
+    const recorded = state.consent && Object.hasOwn(state.consent, target.id) ? state.consent[target.id] : undefined;
+    if (!recorded || recorded === 'unknown') toolCalls.push({ name: 'consent', args: { relative: target.id, allowed } });
+    return reply(allowed === 'yes' ? "Yes, that's fine with me." : "No, I'd rather speak with you privately.");
+  }
+  if (target?.id && present.includes(target) && /\b(?:give us (?:a|one) (?:moment|minute)|step (?:out|outside)|wait outside|leave the room)\b/i.test(question)) {
+    toolCalls.push({ name: 'relative_speak', args: { relative: target.id, text: "Of course, I'll be just outside." } });
+    toolCalls.push({ name: 'relative_action', args: { relative: target.id, action: 'leave_room' } });
+    return reply('');
+  }
+  if (referred?.id && !present.includes(referred) &&
+    /\b(?:come back|return to the room|invite\b[^.!?]*\bback|bring\b[^.!?]*\bback)\b/i.test(question)) {
+    toolCalls.push({ name: 'relative_action', args: { relative: referred.id, action: 'return' } });
+    return reply('Yes, of course.');
+  }
+  const directAddress = question.replace(/^(?:hello|hi|thanks|thank you)\s+/i, '').split(/[\s,.!?]+/)[0];
+  const addressed = named && directAddress.toLowerCase() === named.name.split(' ')[0].toLowerCase();
+  if (referred && (addressed || /\b(?:speak (?:to|with)|talk (?:to|with)|hear from|ask)\b/i.test(question))) {
+    if (!referred.id || !present.includes(referred)) return reply(referred.name + ' isn’t here.');
+    const turns = messages.filter(message => message.role === 'relative' && message.who === referred.id).length;
+    toolCalls.push({ name: 'relative_speak', args: { relative: referred.id, text: relativeLine(referred, turns) } });
+    return reply('');
+  }
 
   if (state.shouldLeave) {
     toolCalls.push({ name: 'body_action', args: { action: 'leave_room' } });

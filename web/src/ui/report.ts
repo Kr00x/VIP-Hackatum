@@ -1,4 +1,5 @@
 import type { Report } from '../../../shared/types';
+import { NOTE_LABELS } from '../../../shared/note';
 
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K, className = '', text?: string,
@@ -108,6 +109,28 @@ function standards(report: Report): HTMLDetailsElement {
   return details('Standards checklist', ...(groups.length ? groups : [element('p', 'vip-muted', 'No standards checklist was recorded.')]));
 }
 
+// Clinical note (structured history from the conversation) checked against the case file.
+function noteCheck(check: NonNullable<Report['noteCheck']>): HTMLDetailsElement {
+  const captured = check.facts.filter(fact => fact.captured);
+  const missed = check.facts.filter(fact => !fact.captured);
+  return details(`Clinical note vs case file · ${check.coverage}% captured`,
+    element('p', 'vip-muted', 'The note is written from what the patient and relatives said. Each case fact is checked against it.'),
+    element('h3', '', `In the note (${captured.length})`),
+    reportRows(captured, 'Nothing from the case file made it into the note.', fact => [
+      element('strong', '', fact.text), element('span', 'vip-muted', NOTE_LABELS[fact.section]),
+      ...(fact.line ? [element('p', '', 'Note: ' + fact.line)] : []),
+    ]),
+    element('h3', '', `Missing from the note (${missed.length})`),
+    reportRows(missed, 'Every case fact is in the note.', fact => [
+      element('strong', '', fact.text), element('span', 'vip-muted', NOTE_LABELS[fact.section]),
+    ]),
+    ...(check.unsupported.length ? [
+      element('h3', '', `Not in the case file – check (${check.unsupported.length})`),
+      reportRows(check.unsupported, '', item => [element('strong', '', item.line), element('span', 'vip-muted', NOTE_LABELS[item.section])]),
+    ] : []),
+  );
+}
+
 function reportRows<T>(items: T[], empty: string, render: (item: T) => Node[]): HTMLElement {
   if (items.length === 0) return element('p', 'vip-muted', empty);
   const list = element('ul', 'vip-report-rows');
@@ -210,6 +233,7 @@ export function renderReport(report: Report, restart: () => void): HTMLElement {
     standards(report),
     details('Facts uncovered and missed', element('h3', '', 'Uncovered'), facts(true), element('h3', '', 'Missed'), facts(false)),
     details('Patient cues', cues),
+    ...(report.noteCheck ? [noteCheck(report.noteCheck)] : []),
     details('Patient trust', trustChart(report.trustCurve)),
   );
   if (report.thoughts?.length) {

@@ -35,6 +35,11 @@ async function main() {
     assert.deepEqual(legacy, result);
     await request('chat', { ...chat, state: { ...chat.state, withdrawn: 'yes' } }, 400);
   }
+  if (health.textModel === 'mock') {
+    // Letter -> case needs a text model; without one the route says so instead of failing.
+    const refused = await request('cases/generate', { letter: 'Dear colleague, …' }, 503) as { error?: string };
+    assert.equal(typeof refused.error, 'string');
+  }
   const hallwayCase = cases.find(item => item.id === 'stroke-son-hallway');
   if (hallwayCase && health.textModel === 'mock') {
     const fullCase = await request('cases/' + hallwayCase.id) as CaseFile;
@@ -123,6 +128,16 @@ async function main() {
   };
   const report = await request('report', log, expectedStatus) as Report;
   if (c) assert.deepEqual(report.thoughts, [{ t: now, text: 'I think they’re listening.' }]);
+  if (c) {
+    // Live clinical note: route answers (model or facts fallback), and the report compares a note with the case.
+    await request('note', { caseId }, 400);
+    const noted = await request('note', { caseId, transcript: [], revealedFactIds: [] }) as { note: Record<string, string[]>; source: string };
+    assert.ok(['llm', 'facts'].includes(noted.source));
+    assert.ok(Array.isArray(noted.note.medications));
+    const withNote = await request('report', { ...log, note: { ...noted.note, past_history: ['Allergic to penicillin'] } }) as Report;
+    assert.ok(withNote.noteCheck, 'report should include the note comparison');
+    assert.deepEqual(withNote.noteCheck.unsupported, [{ section: 'past_history', line: 'Allergic to penicillin' }]);
+  }
 }
 
 main().catch(error => {

@@ -7,6 +7,7 @@ import { createGame } from './game';
 import { mountUI } from './ui';
 import { createRealtimeConnection, createTextConnection, type PatientConnection } from './voice';
 import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
+import type { NoteResponse } from '../../shared/note';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -49,7 +50,20 @@ const ui = mountUI($('ui'), {
     if (!conn) return;
     conn.sendStudentText(text).catch((err) => bus.emit('error', { message: `Could not send: ${err?.message ?? err}` }));
   },
+  getNote: (r) => postJson<NoteResponse>('/api/note', r),
+  generateCase: async (letter) => {
+    const res = await fetch('/api/cases/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ letter }),
+    });
+    const body = await res.json().catch(() => ({})) as { id?: string; error?: string };
+    if (!res.ok || !body.id) throw new Error(body.error ?? `Could not create the patient (${res.status}).`);
+    return { id: body.id };
+  },
 });
+
+function postJson<T>(url: string, body: unknown): Promise<T> {
+  return getJson<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
 
 async function startSession(o: {
   caseFile: CaseFile;
@@ -152,6 +166,13 @@ async function endSession(reason: 'user' | 'error') {
   const log: SessionLog = game.stop();
   bus.emit('session:end', { reason });
   ui.showLoading('Writing your feedback…');
+  // Final clinical note for the report's "note vs case file" section (both modes).
+  try {
+    const revealedFactIds = log.tools.flatMap(({ call }) => call.name === 'reveal_fact' ? [call.args.factId] : []);
+    log.note = (await postJson<NoteResponse>('/api/note', { caseId: log.caseId, transcript: log.transcript, revealedFactIds })).note;
+  } catch (err) {
+    console.warn('[vip] note failed', err);
+  }
   let report: Report;
   try {
     report = await getJson<Report>('/api/report', {

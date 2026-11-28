@@ -106,6 +106,13 @@ function tidySlips(candidate: Record<string, unknown>) {
   if (Array.isArray(candidate.symptoms)) {
     candidate.symptoms = candidate.symptoms.filter(symptom => (deficits as readonly unknown[]).includes(symptom));
   }
+  // The last fields of the JSON are game settings, not medicine. If dropped: never withdraws (like the authored TIA
+  // case), and trust starts in the validator's 45–50 band.
+  const outcome = candidate.outcome;
+  if (typeof outcome !== 'object' || outcome === null || Array.isArray(outcome)) candidate.outcome = {};
+  const trust = candidate.trust as { start?: unknown } | undefined;
+  const start = trust && typeof trust === 'object' && typeof trust.start === 'number' ? trust.start : 45;
+  candidate.trust = { start: Math.min(50, Math.max(45, start)) };
 }
 
 // The model tends to copy the template's voices (Frank's male voice for a female patient): set them from sex instead.

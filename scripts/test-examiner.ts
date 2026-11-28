@@ -85,5 +85,25 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   assert.deepEqual(c.record.allergies, ['No known drug allergies']);
   assert.deepEqual(c.symptoms, ['left_facial_droop']);
 }
+// Second laptop run: a German letter failed with "outcome: expected an object" — the model drops fields at the end
+// of the JSON. Game settings at the end (outcome, trust) get neutral values, as in the authored TIA case.
+{
+  const slipped = structuredClone(answer) as unknown as Record<string, any>;
+  delete slipped.outcome;
+  slipped.trust = { start: 60 };
+  const { ask, prompts } = fakeAsk(JSON.stringify(slipped));
+  const c = await generateCase(ask, 'Sehr geehrte Frau Kollegin, wir berichten über Frau Helga Berger, 72 Jahre …', examples, taken);
+  validateCase(c, c.id);
+  assert.equal(prompts.length, 1, 'tidy outcome and trust without a repair call');
+  assert.deepEqual(c.outcome, {});
+  assert.equal(c.trust.start, 50);
+}
+{
+  const slipped = structuredClone(answer) as unknown as Record<string, any>;
+  delete slipped.trust;
+  const { ask } = fakeAsk(JSON.stringify(slipped));
+  const c = await generateCase(ask, 'Sehr geehrte Frau Kollegin, wir berichten über Frau Helga Berger, 72 Jahre …', examples, taken);
+  assert.equal(c.trust.start, 45);
+}
 
 console.log('Examiner cases passed: short-input mode (EN/DE), voices by sex, generated provenance, tidied slips.');

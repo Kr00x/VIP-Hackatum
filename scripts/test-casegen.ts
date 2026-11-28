@@ -46,12 +46,13 @@ function fakeAsk(replies: string[]) {
 }
 
 {
-  const broken = JSON.stringify({ ...answer, trust: { start: 90 } });
+  // A slip only the model can fix (an invented cue). Trust out of range is tidied in code now (test-examiner).
+  const broken = JSON.stringify({ ...answer, cues: answer.cues.map((cue, i) => i === 0 ? { ...cue, cue: 'smirks' } : cue) });
   const { ask, prompts } = fakeAsk([broken, valid]);
   const c = await generateCase(ask, letter, examples, taken);
   assert.equal(c.patient.name, 'Erika Vogel');
   assert.equal(prompts.length, 2, 'one repair attempt');
-  assert.ok(prompts[1].some(m => m.content.includes('trust.start')), 'repair prompt carries the validator message');
+  assert.ok(prompts[1].some(m => m.content.includes('cues[0].cue')), 'repair prompt carries the validator message');
 }
 
 {

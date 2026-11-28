@@ -1,0 +1,11 @@
+{
+  "url": "/rooms/hospital/room.glb",
+  "scale": 0.165,
+  "rotationY": -1.5708,
+  "position": [-5.80, -0.644, -1.149],
+  "keep": ["blanket", "lap"],
+  "views": {
+    "door": { "pos": [2.0, 1.12, 1.3], "fov": 50, "lookOffset": -0.2 }
+  },
+  "credit": "\"Updated Hospital Room\" by The Center for Digital Humanities UArizona (https://sketchfab.com/3d-models/updated-hospital-room-750ab38d2cba46729bd495820d001325), CC BY 4.0"
+}

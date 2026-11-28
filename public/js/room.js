@@ -11,7 +11,7 @@ const AVATAR_ROT_Y = 0.42; // turn the patient a little towards the visitor's si
 
 // Student viewpoints (camera position + look target). Look target is refined to the
 // avatar's head once it is loaded.
-const VIEWS = {
+let VIEWS = {
   door: { pos: [2.5, 1.12, 3.6], fov: 42, lookOffset: -0.25 },
   bedside_standing: { pos: [1.3, 1.15, 0.55], fov: 42, lookOffset: -0.12 },
   bedside_seated: { pos: [1.12, 0.62, 0.35], fov: 42, lookOffset: -0.08 }
@@ -119,17 +119,26 @@ export class Stage {
       obj.traverse(o => {
         if (hide.some(re => re.test(o.name))) o.visible = false;
         if (o.isMesh) {
-          o.castShadow = true;
           o.receiveShadow = true;
+          o.castShadow = true;
           for (const m of [].concat(o.material)) if (m && 'envMapIntensity' in m) m.envMapIntensity = cfg.env ?? 0.6;
         }
       });
       this.head.scene.add(obj);
       this.roomModel = obj;
+      // walls, floor and ceiling must not cast shadows or they block the window light
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3(), size = new THREE.Vector3();
+      obj.traverse(o => {
+        if (!o.isMesh) return;
+        box.setFromObject(o).getSize(size);
+        if (Math.max(size.x, size.y, size.z) > 2.4) o.castShadow = false;
+      });
       // hide our simple walls/furniture, keep what the patient needs (bed, blanket)
       const keep = new Set(cfg.keep || ['bed', 'blanket', 'lap']);
       const keepObjs = new Set([keep.has('bed') && this.bedGroup, keep.has('blanket') && this.blanket, keep.has('lap') && this.lap].filter(Boolean));
       for (const c of this.roomGroup.children) c.visible = keepObjs.has(c);
+      if (cfg.views) VIEWS = { ...VIEWS, ...cfg.views };
       if (cfg.background) this.head.scene.background = new THREE.Color(cfg.background);
       if (cfg.light != null && this.sun) this.sun.intensity *= cfg.light;
       this.roomCredit = cfg.credit || '';
@@ -249,7 +258,123 @@ export class Stage {
     this.lap.rotation.y = b.rotation.y;
     this.lap.scale.set(1, lapTop, 1);
     this.lap.visible = true;
+    // Replace the two boxes with a cloth that drapes over the legs
+    try {
+      this._buildDrape({ hp, dir, feet, w });
+      this.blanket.visible = false;
+      this.lap.visible = false;
+    } catch (e) { console.warn('drape failed – keeping box blanket', e); }
     this._headBone = null;
+  }
+
+  // Hospital blanket as a height field over the bed: tents over thighs, knees, shins and
+  // toes, sags between the legs, and hangs down over the mattress edges.
+  _buildDrape({ hp, dir, feet, w }) {
+    const legs = [];
+    for (const side of ['Left', 'Right']) {
+      const up = w(side + 'UpLeg'), knee = w(side + 'Leg'), ankle = w(side + 'Foot'), toe = w(side + 'ToeBase');
+      legs.push([up, knee, 0.095, 0.08], [knee, ankle, 0.075, 0.07], [ankle, toe, 0.11, 0.12]);
+    }
+    const pelvisL = w('LeftUpLeg'), pelvisR = w('RightUpLeg');
+    legs.push([pelvisL, pelvisR, 0.11, 0.11]);
+    const across = new THREE.Vector3(dir.z, 0, -dir.x); // perpendicular in the floor plane
+    const start = hp.clone().addScaledVector(dir, -0.06);
+    const length = Math.max(0.9, hp.distanceTo(feet) + 0.45);
+    const W = 1.08, NU = 46, NV = 64;
+    const base = (v) => 0.012 - 0.035 * (v / length); // mattress sags a little towards the foot
+    const segDist = (p, a, b) => {
+      const ab = new THREE.Vector2(b.x - a.x, b.z - a.z), ap = new THREE.Vector2(p.x - a.x, p.z - a.z);
+      const t = Math.max(0, Math.min(1, ap.dot(ab) / Math.max(1e-6, ab.lengthSq())));
+      const dx = ap.x - ab.x * t, dz = ap.y - ab.y * t;
+      return { d: Math.hypot(dx, dz), t };
+    };
+    const H = [];
+    const P = new THREE.Vector3();
+    for (let j = 0; j <= NV; j++) {
+      const v = (j / NV) * length;
+      for (let i = 0; i <= NU; i++) {
+        const u = (i / NU - 0.5) * W;
+        P.copy(start).addScaledVector(dir, v).addScaledVector(across, u);
+        let h = base(v);
+        for (const [a, b, ra, rb] of legs) {
+          const { d, t } = segDist(P, a, b);
+          const r = ra + (rb - ra) * t;
+          const top = a.y + (b.y - a.y) * t + r * 1.1;
+          // cloth slopes away from the limb (~35°) instead of hugging it
+          h = Math.max(h, top - Math.max(0, d - r * 0.55) * 0.75);
+        }
+        // hang down over the sides of the mattress
+        const edge = Math.abs(u) - 0.45;
+        if (edge > 0) h = Math.min(h, base(v)) - edge * 2.6;
+        H.push(h);
+      }
+    }
+    // soften: two passes of a small blur so it reads as fabric, not a hull
+    const idx = (i, j) => j * (NU + 1) + i;
+    for (let pass = 0; pass < 2; pass++) {
+      const C = H.slice();
+      for (let j = 1; j < NV; j++) for (let i = 1; i < NU; i++) {
+        H[idx(i, j)] = (C[idx(i, j)] * 4 + C[idx(i - 1, j)] + C[idx(i + 1, j)] + C[idx(i, j - 1)] + C[idx(i, j + 1)]) / 8;
+      }
+    }
+    const pos = new Float32Array((NU + 1) * (NV + 1) * 3), uv = new Float32Array((NU + 1) * (NV + 1) * 2);
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      const v = (j / NV) * length, u = (i / NU - 0.5) * W, k = idx(i, j);
+      P.copy(start).addScaledVector(dir, v).addScaledVector(across, u);
+      pos.set([P.x, H[k], P.z], k * 3);
+      uv.set([i / NU * W * 3, j / NV * length * 3], k * 2);
+    }
+    const index = [];
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const a = idx(i, j), b = idx(i + 1, j), c = idx(i, j + 1), d = idx(i + 1, j + 1);
+      index.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    if (!this.drape) {
+      const m = new THREE.MeshStandardMaterial({ map: this._blanketTexture(), roughness: 0.97, metalness: 0, side: THREE.DoubleSide });
+      this.drape = new THREE.Mesh(geo, m);
+      this.drape.castShadow = true;
+      this.drape.receiveShadow = true;
+      this.head.scene.add(this.drape);
+      // turned-down sheet edge at the waist
+      this.sheetFold = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 16), new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.9 }));
+      this.sheetFold.castShadow = this.sheetFold.receiveShadow = true;
+      this.head.scene.add(this.sheetFold);
+    } else {
+      this.drape.geometry.dispose();
+      this.drape.geometry = geo;
+    }
+    // the fold follows the cloth's first row
+    const row = (i) => new THREE.Vector3(pos[idx(i, 2) * 3], pos[idx(i, 2) * 3 + 1], pos[idx(i, 2) * 3 + 2]);
+    const l = row(5), r = row(NU - 5), mid = l.clone().add(r).multiplyScalar(0.5);
+    this.sheetFold.position.copy(mid).add(new THREE.Vector3(0, 0.012, 0));
+    this.sheetFold.scale.set(1, l.distanceTo(r), 1);
+    this.sheetFold.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), r.clone().sub(l).normalize());
+  }
+
+  _blanketTexture() {
+    if (this._blanketTex) return this._blanketTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#b8cfe0'; g.fillRect(0, 0, 256, 256);
+    // waffle weave
+    for (let y = 0; y < 256; y += 8) for (let x = 0; x < 256; x += 8) {
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 1, y + 1, 5, 5);
+      g.fillStyle = 'rgba(60,90,120,0.10)'; g.fillRect(x, y, 8, 1); g.fillRect(x, y, 1, 8);
+    }
+    // slight unevenness
+    for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    this._blanketTex = t;
+    return t;
   }
 
   _refreshHeadTarget() {

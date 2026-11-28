@@ -202,6 +202,14 @@ export interface CaseFile {
   encounter?: Encounter; // default: { entry: setting === 'bed' ? 'knock_enter' : 'patient_enters' }
   objectives?: Objective[];
   source?: CaseSource; // where the medical story comes from (provenance, shown on the scenario card)
+  sourceChunks?: SourceChunk[]; // passages of the source report, tagged with the facts they support (RAG grounding)
+}
+
+/** A short passage of the source report. Shareable only when all its factIds are currently allowed. */
+export interface SourceChunk {
+  id: string;
+  text: string; // 1–3 sentences from the source report
+  factIds: string[]; // case facts this passage supports ([] = background, always shareable)
 }
 
 /** Provenance of a case: a published, de-identified case report it was generated from, or authored by the team. */
@@ -337,6 +345,7 @@ export interface ChatRequest {
   caseId: string;
   state: PatientState;
   messages: { role: 'student' | 'patient' | 'relative'; who?: string; text: string }[];
+  rag?: boolean; // ground the patient in shareable passages of the source report (evaluation and text mode)
 }
 
 export interface ChatResponse {

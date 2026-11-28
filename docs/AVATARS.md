@@ -10,7 +10,7 @@
 
 ## Planned Files
 
-All eight Avaturn files are pending. Six are referenced by cases; the other two are unassigned spares.
+`frank.glb`, `linda.glb`, `tom.glb` and `margaret.glb` are in (converted with `scripts/avatar-prep.ts`); the other four are pending. Six are referenced by cases; the other two are unassigned spares.
 
 | File | Character or use | Body | Fallback |
 | --- | --- | --- | --- |

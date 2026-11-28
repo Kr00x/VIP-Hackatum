@@ -7,6 +7,7 @@ import type { CaseFile, CaseSummary, ChatRequest, Health, Mood, PatientState, Re
 import { stripStageDirections } from './keywords';
 import { addressedRelative, consentCall, mockChat, needsMobilityClearance, relativeWaitRequest, requiredToolCalls } from './mock';
 import { createOpenAI } from './openai';
+import { compareNote, noteFor, parseNote } from './note';
 import { heuristicReport } from './report';
 import { createTextBackend } from './text';
 
@@ -247,6 +248,23 @@ app.post('/api/chat', async (req: Request, res) => {
   res.json(mockChat(c, body));
 });
 
+// Live clinical note (training panel + report). Runs off the voice path; failures fall back to revealed facts.
+app.post('/api/note', async (req: Request, res) => {
+  const body: unknown = req.body;
+  if (!isRecord(body) || typeof body.caseId !== 'string' || !Array.isArray(body.transcript)) {
+    res.status(400).json({ error: 'Expected { caseId, transcript[] }.' });
+    return;
+  }
+  const c = await findCase(body.caseId, res);
+  if (!c) return;
+  const transcript = body.transcript.filter((turn): turn is TranscriptTurn => isRecord(turn) &&
+    typeof turn.text === 'string' && typeof turn.speaker === 'string').slice(-60)
+    .map(turn => ({ ...turn, text: turn.text.slice(0, 1000) }));
+  const revealedFactIds = Array.isArray(body.revealedFactIds)
+    ? body.revealedFactIds.filter((id): id is string => typeof id === 'string').slice(0, 50) : [];
+  res.json(await noteFor(textBackend, c, { caseId: c.id, transcript, revealedFactIds }));
+});
+
 app.post('/api/report', async (req: Request, res) => {
   const body: unknown = req.body;
   if (!isRecord(body) || typeof body.caseId !== 'string') {
@@ -257,15 +275,18 @@ app.post('/api/report', async (req: Request, res) => {
   if (!c) return;
   const log = body as unknown as SessionLog;
   const report = heuristicReport(c, log);
+  // Clinical note vs case file (the client attaches its final note to the log).
+  const note = log.note ? parseNote(JSON.stringify(log.note)) : undefined;
+  const withNote = (r: typeof report) => note ? { ...r, noteCheck: compareNote(c, note) } : r;
   if (textBackend) {
     try {
-      res.json(await textBackend.grade(c, log, report));
+      res.json(withNote(await textBackend.grade(c, log, report)));
       return;
     } catch (error) {
       console.error('[report] Using heuristic grading:', error);
     }
   }
-  res.json(report);
+  res.json(withNote(report));
 });
 
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {

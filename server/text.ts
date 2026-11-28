@@ -7,6 +7,9 @@ import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './ke
 import { relativeInvitation } from './mock';
 import { withNetworkRetry } from './openai';
 
+export type AskMessage = { role: 'system' | 'user'; content: string };
+export type TextAsk = (messages: AskMessage[], opts?: { json?: boolean; timeoutMs?: number }) => Promise<string>;
+
 export function createTextBackend(config: { baseUrl: string; key?: string; model: string }) {
   let provider: string | undefined;
   try {
@@ -46,6 +49,13 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
 
   return {
     label: provider && provider !== 'api.openai.com' ? `${config.model} (${provider})` : config.model,
+
+    // Plain completion for background jobs (clinical note, case generation). json: ask for a JSON object.
+    async ask(messages: AskMessage[], opts: { json?: boolean; timeoutMs?: number } = {}): Promise<string> {
+      const { text } = await complete({ messages, ...(opts.json ? { response_format: { type: 'json_object' } } : {}) },
+        opts.timeoutMs ?? 30_000);
+      return text;
+    },
 
     async chat(c: CaseFile, request: ChatRequest): Promise<ChatResponse> {
       const { state } = request;

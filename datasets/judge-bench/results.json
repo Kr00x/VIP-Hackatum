@@ -1,0 +1,163 @@
+{
+  "bench": "C:\\Users\\Kili\\Documents\\VIP-Hackatum\\datasets\\judge-bench\\bench.jsonl",
+  "runs": 3,
+  "encounters": 72,
+  "gold": {
+    "exam_explained": {
+      "met": 24,
+      "missed": 24,
+      "absent": 24
+    },
+    "lay_language": {
+      "met": 24,
+      "missed": 24,
+      "absent": 24
+    },
+    "involve_relative": {
+      "met": 8,
+      "missed": 8,
+      "absent": 56
+    }
+  },
+  "judges": [
+    {
+      "label": "openai:gpt-5.4-mini",
+      "decisions": 216,
+      "eligibleDecisions": 164,
+      "accuracy": {
+        "estimate": 0.8333333333333334,
+        "low": 0.7870370370370371,
+        "high": 0.875
+      },
+      "eligibleAccuracy": {
+        "estimate": 0.7804878048780488,
+        "low": 0.71875,
+        "high": 0.8373493975903614
+      },
+      "macroF1": 0.7014705882352941,
+      "cohenKappa": 0.7393403057119873,
+      "nullHandling": {
+        "n": 104,
+        "correctlyNull": 0.9807692307692307,
+        "falseMet": 0.009615384615384616
+      },
+      "eligibleNullHandling": {
+        "n": 52,
+        "correctlyNull": 0.9615384615384616,
+        "falseMet": 0.019230769230769232
+      },
+      "perItem": {
+        "exam_explained": {
+          "n": 72,
+          "accuracy": 0.7083333333333334,
+          "eligibleN": 72,
+          "eligibleAccuracy": 0.7083333333333334
+        },
+        "lay_language": {
+          "n": 72,
+          "accuracy": 0.7916666666666666,
+          "eligibleN": 72,
+          "eligibleAccuracy": 0.7916666666666666
+        },
+        "involve_relative": {
+          "n": 72,
+          "accuracy": 1,
+          "eligibleN": 20,
+          "eligibleAccuracy": 1
+        }
+      },
+      "perRunAccuracy": [
+        0.8425925925925926,
+        0.8287037037037037,
+        0.8148148148148148
+      ],
+      "fleissKappa": 0.8566486888599592,
+      "identical": 0.8658536585365854,
+      "missingVerdicts": 5,
+      "medianSeconds": 2.647010599999994,
+      "promptTokens": 425166,
+      "completionTokens": 51506,
+      "costUsd": null,
+      "cachedCalls": 0,
+      "calls": 216
+    },
+    {
+      "label": "ollama:qwen3.5:9b",
+      "decisions": 216,
+      "eligibleDecisions": 164,
+      "accuracy": {
+        "estimate": 0.6064814814814815,
+        "low": 0.5462962962962963,
+        "high": 0.6712962962962963
+      },
+      "eligibleAccuracy": {
+        "estimate": 0.4817073170731707,
+        "low": 0.41007967634796133,
+        "high": 0.561738439623055
+      },
+      "macroF1": 0.46443216259582815,
+      "cohenKappa": 0.3925357331921652,
+      "nullHandling": {
+        "n": 104,
+        "correctlyNull": 0.9230769230769231,
+        "falseMet": 0
+      },
+      "eligibleNullHandling": {
+        "n": 52,
+        "correctlyNull": 0.8461538461538461,
+        "falseMet": 0
+      },
+      "perItem": {
+        "exam_explained": {
+          "n": 72,
+          "accuracy": 0.375,
+          "eligibleN": 72,
+          "eligibleAccuracy": 0.375
+        },
+        "lay_language": {
+          "n": 72,
+          "accuracy": 0.625,
+          "eligibleN": 72,
+          "eligibleAccuracy": 0.625
+        },
+        "involve_relative": {
+          "n": 72,
+          "accuracy": 0.8194444444444444,
+          "eligibleN": 20,
+          "eligibleAccuracy": 0.35
+        }
+      },
+      "perRunAccuracy": [
+        0.6342592592592593,
+        0.5833333333333334,
+        0.6064814814814815
+      ],
+      "fleissKappa": 0.25646999559221734,
+      "identical": 0.3353658536585366,
+      "missingVerdicts": 91,
+      "medianSeconds": 11.059198450000025,
+      "promptTokens": 439503,
+      "completionTokens": 87165,
+      "costUsd": null,
+      "cachedCalls": 0,
+      "calls": 216
+    }
+  ],
+  "pairs": [
+    {
+      "a": "openai:gpt-5.4-mini",
+      "b": "ollama:qwen3.5:9b",
+      "onlyA": 55,
+      "onlyB": 6,
+      "both": 125,
+      "neither": 30,
+      "p": 5.380614009897768e-11,
+      "difference": {
+        "estimate": 0.22685185185185186,
+        "low": 0.1620370370370371,
+        "high": 0.29166666666666663
+      },
+      "winner": "openai:gpt-5.4-mini"
+    }
+  ]
+}

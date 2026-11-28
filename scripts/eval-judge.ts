@@ -425,12 +425,15 @@ async function main() {
       }
     }
   }
-  const baseJudges = specs.map(spec => parseJudge(spec));
+  const baseJudges = specs.map(spec => parseJudge(spec.replace(/\+rag$/, ''), spec.endsWith('+rag')));
   if (new Set(baseJudges.map(judge => judge.label)).size !== baseJudges.length) throw new Error('Duplicate judge');
   for (const judge of baseJudges) checkGenerator(judge, allRows);
   const cacheDir = fileURLToPath(new URL('../data/cache/judge/', import.meta.url));
-  const guidelines = options.has('--rag') ? await retrievePassages(rows, cases, cacheDir) : undefined;
-  const judges = specs.map(spec => parseJudge(spec, !!guidelines));
+  // `--rag` gives every judge the guideline passages; a `+rag` suffix on one spec (e.g.
+  // openai:gpt-5.4-mini,openai:gpt-5.4-mini+rag) runs a paired with/without-RAG comparison of the same model.
+  const wantsRag = (spec: string) => options.has('--rag') || spec.endsWith('+rag');
+  const guidelines = specs.some(wantsRag) ? await retrievePassages(rows, cases, cacheDir) : undefined;
+  const judges = specs.map(spec => parseJudge(spec.replace(/\+rag$/, ''), wantsRag(spec) && !!guidelines));
 
   const candidates = judges.map(judge => ({ judge, rates: parseRates(judge) }));
   const byLabel = new Map<string, Result>();
@@ -438,7 +441,9 @@ async function main() {
   await Promise.all((['openai', 'ollama'] as const).map(async provider => {
     for (const { judge, rates } of candidates.filter(entry => entry.judge.provider === provider)) {
       console.log(`Grading ${rows.length} encounters × ${runs} runs with ${judge.label}`);
-      byLabel.set(judge.label, await evaluateJudge(judge, rows, { runs, cacheDir, guidelines, rates }));
+      byLabel.set(judge.label, await evaluateJudge(judge, rows, {
+        runs, cacheDir, guidelines: judge.label.endsWith('+rag') ? guidelines : undefined, rates,
+      }));
     }
   }));
   const ordered = judges.map(judge => byLabel.get(judge.label)!);

@@ -7,6 +7,9 @@ import { retrieveChunks } from './rag';
 import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './keywords';
 import { openingGreeting, relativeInvitation } from './mock';
 import { withNetworkRetry } from './openai';
+import { retrieveGuidelines } from './guidelines';
+import { RUBRIC } from '../shared/rubric';
+import { applies } from '../shared/rubricDetect';
 
 export type AskMessage = { role: 'system' | 'user'; content: string };
 export type TextAsk = (messages: AskMessage[], opts?: { json?: boolean; timeoutMs?: number }) => Promise<string>;
@@ -119,10 +122,37 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
 
     async grade(c: CaseFile, log: SessionLog, baseline: Report): Promise<Report> {
       // LLM judge only for the rubric items deterministic checks cannot decide (see shared/rubric.ts, docs/STANDARDS.md).
-      const { text } = await complete({ messages: gradeMessages(c, log, baseline) }, 25_000);
+      // Each of those items gets two passages from the open guideline corpus (datasets/rag-corpus) – the same recipe
+      // that scored 87.0 % vs 83.3 % on the judge bench (docs/judge-results-rag.md). REPORT_GUIDELINES=off disables it.
+      const guidelines = process.env.REPORT_GUIDELINES?.trim() === 'off' ? undefined : await guidelinesFor(c, log);
+      const { text } = await complete({ messages: gradeMessages(c, log, baseline, guidelines) }, 25_000);
       return parseReport(text, baseline);
     },
   };
+}
+
+// Guideline passages per (case, rubric item), cached for the server's lifetime; retrieval failures grade without them.
+const guidelineCache = new Map<string, string[]>();
+async function guidelinesFor(c: CaseFile, log: SessionLog): Promise<Record<string, string[]> | undefined> {
+  try {
+    const result: Record<string, string[]> = {};
+    for (const item of RUBRIC.filter(item => item.detect === 'llm' && applies(item, c, log))) {
+      const key = `${c.id}/${item.id}`;
+      let passages = guidelineCache.get(key);
+      if (!passages) {
+        const query = [item.label, item.hint, c.studentTask,
+          ...(c.objectives ?? []).filter(o => o.rubricIds.includes(item.id)).map(o => o.text)].join(' ');
+        const hits = await retrieveGuidelines(query, 2, { topics: item.source.split(',').map(topic => topic.trim()) });
+        passages = hits.slice(0, 2).map(({ text, sourceId }) => (sourceId ? `[${sourceId}] ` : '') + text.slice(0, 220));
+        guidelineCache.set(key, passages);
+      }
+      if (passages.length) result[item.id] = passages;
+    }
+    return Object.keys(result).length ? result : undefined;
+  } catch (error) {
+    console.warn('[report] Guideline retrieval failed; grading without passages', error);
+    return undefined;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

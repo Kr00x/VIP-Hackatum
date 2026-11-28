@@ -386,6 +386,13 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     let orientationTimer = 0;
     let previousSituation = '';
 
+    // Names appear only once the student has learned them (identity:known); until then roles only.
+    const knownPeople = new Set<string>();
+    const patientLabel = () => knownPeople.has('patient') ? patient : 'the patient';
+    const personLabel = (person: { id: string; name: string; relation: string }) =>
+      knownPeople.has(person.id) ? person.name + ' (' + person.relation + ')' : 'A visitor';
+    const addressName = (person: { id: string; name: string }) => knownPeople.has(person.id) ? firstName(person.name) + ', ' : '';
+
     function drawSituation() {
       if (!trainingMode) return;
       const relative = relativeById(c, present[0]);
@@ -395,26 +402,26 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const prompt = voice ? 'Say' : 'Type';
       switch (phase) {
         case 'outside_door':
-          if (hallwayCase) line = 'You are outside ' + patient + "'s room.";
+          if (hallwayCase) line = "You are outside the patient's room.";
           break;
         case 'hallway':
-          line = relative ? relative.name + ', ' + patient + "'s " + relative.relation + ', has stopped you in the corridor.' : 'You are in the corridor.';
+          line = relative ? (knownPeople.has(relative.id) ? relative.name + ' has' : 'Someone has') + ' stopped you in the corridor. Find out who they are.' : 'You are in the corridor.';
           break;
         case 'conversation':
-          line = 'You are with ' + patient + '.';
+          line = 'You are with ' + patientLabel() + '.';
           for (const id of present) {
             const person = relativeById(c, id);
-            if (person) line += ' ' + person.name + ' (' + person.relation + ') is here too.';
+            if (person) line += ' ' + personLabel(person) + ' is here too.';
           }
           for (const id of waiting) {
             const person = relativeById(c, id);
-            if (person) line += ' ' + person.name + ' is waiting outside.';
+            if (person) line += ' ' + (knownPeople.has(person.id) ? person.name : 'A visitor') + ' is waiting outside.';
           }
-          if (relative) sample = prompt + ': "' + relative.name + ', could you give us a moment?"';
-          else if (outside) sample = prompt + ': "' + outside.name + ', please come back in."';
+          if (relative) sample = prompt + ': "' + addressName(relative) + 'could you give us a moment?"';
+          else if (outside) sample = prompt + ': "' + addressName(outside) + 'please come back in."';
           break;
         case 'aside':
-          line = relative ? 'Side room: you are alone with ' + relative.name + ' (' + relative.relation + ').' : 'You are in the side room.';
+          line = relative ? 'Side room: you are alone with ' + (knownPeople.has(relative.id) ? relative.name : 'the visitor') + '.' : 'You are in the side room.';
           break;
         case 'closing':
           line = 'Wrapping up. End the encounter when you are done.';
@@ -447,11 +454,11 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           { key: 'E', action: 'enter', label: "Go to the patient's room" },
         );
       } else if (phase === 'aside') {
-        controls.push({ key: 'B', action: 'return_to_room', label: 'Back to ' + patientFirstName });
+        controls.push({ key: 'B', action: 'return_to_room', label: 'Back to ' + (knownPeople.has('patient') ? patientFirstName : 'the patient') });
       } else if (phase === 'conversation' || phase === 'closing') {
         if (!disinfected) controls.push({ key: 'H', action: 'hand_hygiene', label: 'Disinfect hands' });
         const relative = relativeById(c, present[0] ?? waiting[0]);
-        if (relative) controls.push({ key: 'A', action: 'take_relative_aside', label: 'Speak with ' + relative.name + ' in private' });
+        if (relative) controls.push({ key: 'A', action: 'take_relative_aside', label: 'Speak with ' + (knownPeople.has(relative.id) ? firstName(relative.name) : 'the visitor') + ' in private' });
         if (present.length) controls.push({ key: 'O', action: 'ask_relative_out' });
         if (waiting.length) controls.push({ key: 'I', action: 'invite_relative_back' });
         if (keyboard) controls.push({ key: 'S', action: seated ? 'stand_up' : 'sit_down', label: seated ? 'Stand up' : 'Sit down' });
@@ -536,8 +543,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     let captionTimer = 0;
     const relativeColors = ['#ffd18f', '#b9c6ff', '#ffaed3', '#d2ea9d'];
-    const knownPeople = new Set<string>();
-    subscriptions.push(bus.on('identity:known', ({ id }) => { knownPeople.add(id); }));
+    subscriptions.push(bus.on('identity:known', ({ id }) => { knownPeople.add(id); drawSituation(); drawActions(); }));
     subscriptions.push(bus.on('transcript', turn => {
       if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
       const relative = turn.who ? relativeById(c, turn.who) : undefined;

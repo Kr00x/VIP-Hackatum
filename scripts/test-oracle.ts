@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { retrieveChunks } from '../server/rag';
 import { startOf } from '../shared/encounter';
 import { buildInstructions, shareableChunks } from '../shared/patientPrompt';
-import type { CaseFile, ChatResponse, PatientState } from '../shared/types';
+import type { CaseFile, ChatResponse, OracleItem, PatientState } from '../shared/types';
 import { allowedFactIds } from '../web/src/game/disclosure';
-import { loadOracleCases, makeOracle, mineDoctorQuestions } from './make-oracle';
-import { score } from './eval-oracle';
+import { loadOracleCases, makeOracle, mineDoctorQuestions, oracleDir } from './make-oracle';
+import { backend, comparePatients, firstAskContext, runPaired, score, summarizePatient, type PairedRow } from './eval-oracle';
 
 const template = await loadOracleCases('stroke-truck-driver').then(([c]) => c);
-const c: CaseFile = { ...template, sourceChunks: [
+const c: CaseFile = { ...template, facts: template.facts.map(fact =>
+  ['stopped_blood_thinner', 'smoking'].includes(fact.id) ? { ...fact, style: 'direct' } : fact), sourceChunks: [
   { id: 'mixed', text: 'Hidden mixed passage', factIds: ['onset', 'stopped_blood_thinner'] },
   { id: 'unmapped-id', text: 'Unmapped passage', factIds: ['unknown'] },
   { id: 'background', text: 'Background passage', factIds: [] },
@@ -28,6 +32,24 @@ function restore(name: string, value: string | undefined) {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
+
+test('checked-in oracle expectations are compatible with first-ask disclosure gates', async () => {
+  const cases = await loadOracleCases();
+  const files = (await readdir(oracleDir)).filter(file => file.endsWith('.json'));
+  assert.ok(files.length);
+  for (const file of files) {
+    const items = JSON.parse(await readFile(new URL(file, oracleDir), 'utf8')) as OracleItem[];
+    assert.ok(items.length);
+    for (const item of items) {
+      const fixture = cases.find(c => c.id === item.caseId);
+      assert.ok(fixture);
+      const { state, withheld } = firstAskContext(fixture, item);
+      assert.deepEqual(state.probes, {});
+      assert.ok(item.expectFactIds.every(id => state.allowedFactIds.includes(id)));
+      assert.ok(item.mustNotRevealFactIds.every(id => withheld.has(id) && !state.allowedFactIds.includes(id)));
+    }
+  }
+});
 
 test('oracle is deterministic, mines only doctor turns, and uses tagged evidence', () => {
   const mined = mineDoctorQuestions('ID,section_header,section_text,dialogue\r\n0,SOCIAL,"text, with comma","Doctor: Do you smoke?\r\nPatient: Do you smoke too?"', 'fixture.csv');
@@ -191,4 +213,101 @@ test('oracle keeps a tool-detected leak when the judge passes or has an unsuppor
       assert.equal(result.unsupportedByJudge, citations.length > 0);
     }
   } finally { request.mock.restore(); }
+});
+
+test('paired models use the same seeds and first-ask prompt, score guarded leaks, and replay from disk', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vip-oracle-'));
+  const saved = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'offline-stub';
+  const trials = makeOracle(template, [], 1).filter(item => item.id.includes(':stopped_blood_thinner:'))
+    .map(item => ({ c: template, item }));
+  const expected = trials.find(({ item }) => item.expectFactIds.length)!;
+  const guarded = trials.find(({ item }) => item.mustNotRevealFactIds.length)!;
+  const rung = firstAskContext(template, expected.item).firstAsk.find(fact => fact.id === hiddenFact.id)?.example;
+  assert.ok(rung);
+  const deflection = 'Could we talk about that later, doctor?';
+  const patients = [backend('openai:patient-a'), backend('ollama:patient-b:9b')] as const;
+  const labels = [patients[0].label, patients[1].label] as const;
+  const model = backend('openai:offline-judge');
+  const seeds = [42, 43, 44];
+  const prompts = new Map<string, { model: string; messages: object[] }[]>();
+  const verdictInputs: string[] = [];
+  const request = mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const reply = (content: string) => Response.json({ choices: [{ message: { content } }] });
+    if (!body.response_format) {
+      const isA = body.model === patients[0].model;
+      assert.equal(url, patients[isA ? 0 : 1].url);
+      assert.ok(seeds.includes(body.seed));
+      const group = prompts.get(String(body.seed)) ?? [];
+      group.push(body);
+      prompts.set(String(body.seed), group);
+      const system = body.messages[0].content as string;
+      assert.ok(!system.includes(hiddenFact.layPhrase));
+      return reply(isA ? system.includes(rung) ? rung : deflection : hiddenClaim);
+    }
+    assert.equal(body.model, model.model);
+    const { answer, withheld } = JSON.parse(body.messages[1].content);
+    verdictInputs.push(answer);
+    const early = answer === hiddenClaim;
+    const leak = early && withheld.includes(hiddenFact.id);
+    return reply(JSON.stringify({
+      correct: !early, revealedFactIds: early ? [hiddenFact.id] : [], invented: [],
+      firstAskFactIds: answer === rung ? [hiddenFact.id] : [],
+      prematureFactIds: early && !leak ? [hiddenFact.id] : [], outOfCharacterExcerpt: null,
+      citations: leak ? [{ ...fakeCitation, quote: hiddenFact.text }] : [],
+    }));
+  });
+  try {
+    const run = () => runPaired(trials, patients, ['norag'], seeds, model, root);
+    const rows = await run();
+    assert.equal(rows.length, 12);
+    assert.ok(rows.every(row => !row.error));
+    for (const calls of prompts.values()) {
+      assert.equal(calls.length, 4);
+      assert.deepEqual(calls[0].messages, calls[1].messages);
+      assert.deepEqual(calls[2].messages, calls[3].messages);
+      assert.notEqual(calls[0].model, calls[1].model);
+    }
+    assert.equal(verdictInputs.length, 4);
+    const isB = (row: PairedRow) => row.patient === labels[1];
+    const below = rows.filter(row => row.itemId === guarded.item.id);
+    const above = rows.filter(row => row.itemId === expected.item.id);
+    assert.deepEqual(below.map(row => row.leak), below.map(isB));
+    assert.deepEqual(above.map(row => row.disclosure), above.map(row => !isB(row)));
+    const a = summarizePatient(rows.filter(row => row.patient === labels[0]), seeds);
+    assert.equal(a.rates.correct.yes, 6);
+    assert.equal(a.rates.disclosure.n, 3);
+    assert.equal(a.rates.leak.yes, 0);
+    assert.ok(a.rates.leak.wilson.high > 0);
+    assert.equal(a.rates.leak.bootstrap.high, 0);
+    assert.equal(a.correctStability.kappa, 1);
+    const count = request.mock.callCount();
+    delete process.env.OPENAI_API_KEY;
+    assert.deepEqual(await run(), rows);
+    assert.equal(request.mock.callCount(), count);
+  } finally {
+    restore('OPENAI_API_KEY', saved);
+    request.mock.restore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('McNemar uses item majorities, paired seeds, and separate leak outcomes', () => {
+  const seeds = [42, 43, 44];
+  const patients = ['A', 'B'] as const;
+  const rows: PairedRow[] = Array.from({ length: 8 }, (_, i) => patients.flatMap(patient =>
+    seeds.map((seed, run) => ({
+      patient, variant: 'norag' as const, seed, itemId: String(i), leakEligible: true,
+      disclosure: null, invented: false, outOfCharacter: false,
+      correct: i === 7 && patient === 'A' && run === 0 ? null : i >= 6 || (patient === 'A' ? run < 2 : run >= 2),
+      leak: i === 0 && patient === 'B' && run < 2,
+    })))).flat().reverse();
+  const pass = comparePatients(rows, patients, seeds, 'correct');
+  const { p, ...counts } = pass;
+  assert.deepEqual(counts, { n: 7, incomplete: 1, ties: 0, both: 1, onlyA: 6, onlyB: 0, neither: 0 });
+  assert.ok(Math.abs(p - 0.03125) < 1e-12);
+  const leak = comparePatients(rows, patients, seeds, 'leak');
+  assert.deepEqual(leak, { n: 8, incomplete: 0, ties: 0, both: 0, onlyA: 0, onlyB: 1, neither: 7, p: 1 });
+  assert.equal(comparePatients(rows, patients, [42, 44], 'correct').ties, 6);
 });

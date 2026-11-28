@@ -2,6 +2,10 @@
 
 **Real patients don't just listen. They watch.** VIP is a virtual neurology patient for practising history-taking and difficult conversations. Students speak with a responsive patient in a 3D clinical scene, while body language shapes trust and what the patient is willing to share.
 
+## Datasets
+
+Browse the case reports, VIP cases, and QA oracle in the [datasets folder](datasets/README.md), with an offline viewer that needs no server.
+
 ## Features
 
 - Voice patient using OpenAI Realtime, with text chat fallback

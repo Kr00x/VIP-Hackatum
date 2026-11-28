@@ -33,6 +33,8 @@ For a hospital deployment, the planned path is to connect the hospital's own let
 
 ## From dataset to cases
 
+The jury-facing [datasets folder](../datasets/README.md) contains the report sample, bundled cases, and QA oracle as JSONL, plus a self-contained offline viewer and regeneration instructions.
+
 The original PMC-Patients release has about 167k patient summaries from de-identified published case reports. Our current demo filter selects adult stroke and TIA reports. The generator processes one selected report per patient case, checks the case against the app's schema, and records the PMID for display on the case card. The same step can run on demand in batches. The app ships a few examples, and we review generated cases against their sources before adding them.
 
 GraSCCo exercises the same one-letter-to-one-case workflow on synthetic German input. The generated English case records the letter's filename and dataset attribution. Medical plausibility must be assessed separately from schema validation. [Dataset commands](../scripts/data/README.md)

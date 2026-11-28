@@ -61,6 +61,7 @@ export function noteMessages(c: CaseFile, transcript: TranscriptTurn[]) {
       keys + '.',
       'Use only what the patient or a relative actually said in the transcript. Never add anything from outside the transcript, never infer a diagnosis, and never record the doctor\'s own suggestions as facts unless the patient confirmed them.',
       'Write in clinical shorthand (e.g. "L arm weakness since yesterday morning"). Use an empty array when nothing was said for a section.',
+      'Record each piece of information in exactly ONE section, never the same statement twice. Only clinically useful content counts: skip jokes, small talk, greetings and who brought the patient in. Social history means smoking, alcohol, drugs, work, living situation; ICE means the patient\'s own ideas, worries or expectations stated as such. A section stays empty until the doctor has actually covered it.',
     ].join('\n') },
     { role: 'user' as const, content: lines.length ? lines.join('\n') : '(No conversation yet.)' },
   ];

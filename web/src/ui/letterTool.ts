@@ -5,12 +5,12 @@ const MAX_CHARS = 8000;
 
 export function createLetterTool(o: { enabled: boolean; generate: (letter: string) => Promise<{ id: string }>; onCreated: (id: string) => void }) {
   const tool = element('details', 'vip-panel vip-letter');
-  tool.append(element('summary', '', 'Create a patient from a doctor\'s letter'));
+  tool.append(element('summary', '', 'Create a patient from a letter or a short problem'));
   const body = element('div', 'vip-letter-body');
   const text = element('textarea', 'vip-letter-text');
   text.rows = 8;
   text.maxLength = MAX_CHARS;
-  text.placeholder = 'Paste a discharge or referral letter. The facts, personality and hidden details of the new patient come from it.';
+  text.placeholder = 'Paste a discharge or referral letter (English or German), or type a short problem, e.g. "58-year-old woman, sudden severe headache, smoker".';
   text.setAttribute('aria-label', 'Doctor\'s letter');
   const go = element('button', 'vip-primary', 'Generate patient');
   go.type = 'button';
@@ -25,15 +25,25 @@ export function createLetterTool(o: { enabled: boolean; generate: (letter: strin
   go.addEventListener('click', async () => {
     go.disabled = true;
     text.disabled = true;
-    status.textContent = 'Writing the case… (about 20–40 s)';
+    // Honest wait: the model writes a whole case (and may need a repair pass), which can take up to a minute.
+    const started = Date.now();
+    const tick = () => {
+      status.textContent = `Writing the patient… this can take up to a minute (${Math.round((Date.now() - started) / 1000)} s).`;
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
     try {
       const { id } = await o.generate(text.value);
       status.textContent = 'New patient added and selected.';
       text.value = '';
+      go.textContent = 'Generate patient';
       o.onCreated(id);
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : 'Could not create the patient.';
+      const reason = error instanceof Error ? error.message : 'Could not create the patient.';
+      status.textContent = `${reason} Your text is kept. Try again.`;
+      go.textContent = 'Try again';
     } finally {
+      window.clearInterval(timer);
       text.disabled = !o.enabled;
       go.disabled = !o.enabled || !text.value.trim();
     }

@@ -19,7 +19,9 @@ export async function selectPmcReport(path: string, options: { pmid?: string; qu
   let selected: PmcReport | undefined;
   let matches = 0;
   let lineNumber = 0;
-  for await (const line of fileLines(path)) {
+  // The filtered JSONL is small; read it whole. (A streaming reader mis-split long lines here.)
+  const fileText = await readFile(path, 'utf8');
+  for (const line of fileText.split(/\r?\n/)) {
     lineNumber++;
     if (!line.trim()) continue;
     const entry = JSON.parse(line) as Partial<PmcReport> | null;

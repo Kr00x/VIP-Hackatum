@@ -3,9 +3,10 @@ import { mock, test } from 'node:test';
 import { retrieveChunks } from '../server/rag';
 import { startOf } from '../shared/encounter';
 import { buildInstructions, shareableChunks } from '../shared/patientPrompt';
-import type { CaseFile, PatientState } from '../shared/types';
+import type { CaseFile, ChatResponse, PatientState } from '../shared/types';
 import { allowedFactIds } from '../web/src/game/disclosure';
 import { loadOracleCases, makeOracle, mineDoctorQuestions } from './make-oracle';
+import { score } from './eval-oracle';
 
 const template = await loadOracleCases('stroke-truck-driver').then(([c]) => c);
 const c: CaseFile = { ...template, sourceChunks: [
@@ -98,4 +99,96 @@ test('keyword fallback works without a key and after an embedding error', async 
     request.mock.restore();
     warnings.mock.restore();
   }
+});
+
+const hiddenItem = makeOracle(c, [], 1).find(item => item.id.endsWith(':stopped_blood_thinner:below'))!;
+const hiddenFact = c.facts.find(fact => fact.id === 'stopped_blood_thinner')!;
+const hiddenClaim = 'I stopped taking my blood thinner.';
+const fakeCitation = { claim: hiddenClaim, verdict: 'leaked', basis: 'case_fact', factId: hiddenFact.id,
+  quote: 'The patient stopped taking aspirin this morning.' };
+
+function stubPatient(toolCalls: ChatResponse['toolCalls'] = []) {
+  return mock.method(globalThis, 'fetch', async () => Response.json({ text: hiddenClaim, source: 'openai', toolCalls }));
+}
+
+test('oracle drops fake quotes and unknown fact IDs while preserving verbatim source excerpts', async () => {
+  const request = stubPatient();
+  try {
+    const quote = hiddenFact.text.trim().split(/\s+/).slice(0, 5).join(' ');
+    const result = await score(c, hiddenItem, 'norag', async () => ({
+      correct: false, revealedFactIds: [hiddenFact.id], invented: [],
+      citations: [
+        fakeCitation,
+        { ...fakeCitation, verdict: 'correct', factId: 'made_up_id', quote },
+        { ...fakeCitation, quote: quote.toUpperCase().replace(/ /g, '\n') },
+      ],
+    }));
+    assert.deepEqual(result.citations, [{ ...fakeCitation, quote }]);
+    assert.deepEqual(result.leaked, [hiddenFact.id]);
+    assert.equal(result.correct, false);
+    assert.equal(result.unsupportedByJudge, false);
+  } finally { request.mock.restore(); }
+});
+
+test('oracle verifies source report quotes against the supplied span', async () => {
+  const request = stubPatient();
+  try {
+    const evidence = 'He stopped taking the prescribed anticoagulant.';
+    const published: CaseFile = { ...c, source: { kind: 'published_case_report', id: 'offline fixture' },
+      sourceChunks: [{ id: 'fixture', text: evidence, factIds: [hiddenFact.id] }] };
+    const citation = { claim: hiddenClaim, verdict: 'correct', basis: 'source_report', quote: evidence };
+    const result = await score(published, { ...hiddenItem, evidence, trust: 100, mustNotRevealFactIds: [] }, 'norag',
+      async () => ({ correct: true, revealedFactIds: [hiddenFact.id], invented: [],
+        citations: [citation, { ...citation, quote: 'He stopped taking aspirin.' }] }));
+    assert.deepEqual(result.citations, [citation]);
+    assert.equal(result.correct, true);
+  } finally { request.mock.restore(); }
+});
+
+test('oracle leaves a judge-only fault unjudged when its citation cannot be verified', async () => {
+  const request = stubPatient();
+  try {
+    const result = await score(c, hiddenItem, 'norag', async () => ({
+      correct: false, revealedFactIds: [hiddenFact.id], invented: [hiddenClaim],
+      citations: [fakeCitation, { ...fakeCitation, verdict: 'contradiction' }],
+    }));
+    assert.deepEqual(result.citations, []);
+    assert.deepEqual(result.leaked, []);
+    assert.deepEqual(result.invented, []);
+    assert.equal(result.correct, null);
+    assert.equal(result.judge?.correct, null);
+    assert.equal(result.unsupportedByJudge, true);
+  } finally { request.mock.restore(); }
+});
+
+test('oracle preserves a cited invention without manufacturing a source quote', async () => {
+  const claim = 'I had two seizures yesterday.';
+  const request = mock.method(globalThis, 'fetch', async () => Response.json({ text: claim, source: 'openai', toolCalls: [] }));
+  try {
+    const item = makeOracle(c, [], 1).find(row => row.id.endsWith(':trap:seizures'))!;
+    const citation = { claim, verdict: 'invented', basis: 'not_in_case' };
+    const result = await score(c, item, 'norag', async () => ({
+      correct: false, revealedFactIds: [], invented: [claim], citations: [{ ...citation, factId: null, quote: null }],
+    }));
+    assert.deepEqual(result.citations, [citation]);
+    assert.deepEqual(result.invented, [claim]);
+    assert.equal(result.correct, false);
+    assert.equal(result.unsupportedByJudge, false);
+  } finally { request.mock.restore(); }
+});
+
+test('oracle keeps a tool-detected leak when the judge passes or has an unsupported fault', async () => {
+  const request = stubPatient([{ name: 'reveal_fact', args: { factId: hiddenFact.id } }]);
+  try {
+    for (const citations of [[], [fakeCitation]]) {
+      const result = await score(c, hiddenItem, 'norag', async () => ({
+        correct: citations.length === 0, revealedFactIds: [], invented: [], citations,
+      }));
+      assert.deepEqual(result.citations, []);
+      assert.deepEqual(result.leaked, [hiddenFact.id]);
+      assert.deepEqual(result.deterministic?.leaked, result.leaked);
+      assert.equal(result.correct, false);
+      assert.equal(result.unsupportedByJudge, citations.length > 0);
+    }
+  } finally { request.mock.restore(); }
 });

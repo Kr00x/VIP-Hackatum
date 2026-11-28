@@ -270,22 +270,20 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const encounter = encounterOf(caseFile);
         const objectives = element('ul', 'vip-list');
         for (const objective of caseFile.objectives ?? []) objectives.append(element('li', '', objective.text));
-        const present = caseFile.record.relatives.filter(relative => relative.present).map(relative => `${relative.name} (${relative.relation})`);
+        // Anonymous until introduced: the student must ask who is there (names appear via identity:known).
+        const present = caseFile.record.relatives.filter(relative => relative.present)
+          .map(relative => relative.avatar?.body === 'F' ? 'a woman' : relative.avatar?.body === 'M' ? 'a man' : 'a visitor');
         const source = caseFile.source;
         // Provenance only where it says something: a published case report (PMID) or a generated case.
         // Team-authored cases carry no statement on screen (their case files keep the note).
         const provenance = element('p', 'vip-muted vip-provenance');
         if (source?.kind === 'published_case_report') {
           provenance.append(document.createTextNode('Medical story based on a published case report: '));
-          const citation = [source.title, source.id ? `(${source.id})` : '', source.dataset, source.license]
+          // The paper title names the diagnosis, so it is left out before the encounter; PMID, dataset and licence stay.
+          // No link either: the source page would reveal the diagnosis before the student has taken the history.
+          const citation = [source.id ? `${/^\d+$/.test(source.id) ? 'PMID ' : ''}${source.id}` : '', source.dataset, source.license]
             .filter(Boolean).join(', ');
-          if (source.url) {
-            const link = element('a', '', citation || 'Source report');
-            link.href = source.url;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            provenance.append(link, document.createTextNode('.'));
-          } else provenance.append(document.createTextNode((citation || 'published case report') + '.'));
+          provenance.append(document.createTextNode((citation || 'published case report') + '.'));
         } else if (source?.kind === 'generated') {
           provenance.textContent = `Generated from ${source.title ?? 'text provided by the examiner'}.`;
         }
@@ -296,7 +294,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           element('p', '', caseFile.studentTask), element('p', 'vip-muted', encounter.context),
           // Objectives only in Training: in Test they would give away what is being graded.
           ...(options.mode === 'training' && objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
-          element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'No relatives'}`), actions, record.panel);
+          element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'nobody else'}`), actions, record.panel);
         form.hidden = true;
         letter.hidden = true; // creating a patient belongs to setup, not to the scenario screen
         content.append(scenario);
@@ -367,7 +365,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       if (text && run(() => deps.onStudentText(text), 'Could not send the message.')) input.value = '';
     });
     bottom.append(actionBar, caption, form);
-    if (trainingMode) left.insertBefore(transcript, status);
+    left.insertBefore(transcript, status);
 
     const initial = startOf(c);
     const hallwayCase = initial.phase === 'hallway';
@@ -551,13 +549,11 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const speaker = turn.speaker === 'student' ? 'You'
         : turn.speaker === 'relative' ? relative && knownPeople.has(relative.id) ? firstName(relative.name) : 'Visitor'
         : knownPeople.has('patient') ? patientFirstName : 'Patient';
-      if (trainingMode) {
-        const row = element('li');
-        row.append(element('strong', '', speaker), element('p', '', turn.text));
-        empty.hidden = true;
-        turns.append(row);
-        turns.scrollTop = turns.scrollHeight;
-      }
+      const row = element('li');
+      row.append(element('strong', '', speaker), element('p', '', turn.text));
+      empty.hidden = true;
+      turns.append(row);
+      turns.scrollTop = turns.scrollHeight;
       if (turn.speaker === 'student') return;
 
       const name = element('strong', '', speaker + ': ');

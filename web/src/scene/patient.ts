@@ -1,5 +1,6 @@
 import { Euler, Object3D, Quaternion, Vector3 } from 'three';
 import type { BodyAction, CaseFile, CueType, Deficit, ExamTest, Mood, Setting } from '../../../shared/types';
+import { disableMoodPoses } from './avatarPose';
 import { bedOrigin, clinicGaitRoute, patientChair } from './layout';
 import { bedBackAngle, bedReclineZ, bedTop, chairTop } from './room';
 import { createTears, setMorph } from './emotion';
@@ -44,6 +45,8 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   let turn = 0;
   let entryStride: number | undefined;
   const applied = new Set<string>();
+
+  disableMoodPoses(head);
 
   // TalkingHead's sitting template is a floor pose. Build chair and bed poses
   // from its standing template so its normal morphs, gestures and gaze still run.

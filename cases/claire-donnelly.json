@@ -1,0 +1,417 @@
+{
+  "id": "claire-donnelly",
+  "title": "Sudden Weakness After Prior Stroke",
+  "specialty": "neurology",
+  "setting": "bed",
+  "scenarioCard": "You're seeing a 39-year-old woman on the ward after transfer to hospital. She was found unconscious at home, is confused, and wants to go home. Take a focused neurological history, examine her, and explain what the findings may mean.",
+  "studentTask": "Take a focused stroke and risk-factor history, perform a bedside neurological exam, and discuss the likely diagnosis and next steps in plain language.",
+  "encounter": {
+    "entry": "knock_enter",
+    "context": "You're at the bedside on the ward after transfer to hospital. The patient is irritable, wants to go home, and is slow to answer at times.",
+    "timeLimitMin": 10
+  },
+  "objectives": [
+    {
+      "id": "ward_entry",
+      "text": "Knock, wait, introduce yourself and confirm the patient's identity.",
+      "rubricIds": [
+        "knock_wait",
+        "greet_patient",
+        "introduce_name_role",
+        "confirm_identity"
+      ]
+    },
+    {
+      "id": "history_onset",
+      "text": "Establish the onset and course of the left-sided weakness and reduced use of the left hand and leg.",
+      "rubricIds": [
+        "open_question",
+        "time_of_onset",
+        "critical_facts"
+      ]
+    },
+    {
+      "id": "prior_stroke",
+      "text": "Ask about the earlier stroke and recovery.",
+      "rubricIds": [
+        "critical_facts",
+        "cue_followup"
+      ]
+    },
+    {
+      "id": "risk_factors",
+      "text": "Explore the relevant clotting, vascular, smoking, and family history risk factors.",
+      "rubricIds": [
+        "critical_facts",
+        "cue_followup"
+      ]
+    },
+    {
+      "id": "focused_exam",
+      "text": "Ask permission and perform a brief neurological examination of face, arms, visual fields, and gait if safe.",
+      "rubricIds": [
+        "hand_hygiene",
+        "exam_consent",
+        "fast_exam",
+        "exam_explained"
+      ]
+    },
+    {
+      "id": "explain_findings",
+      "text": "Explain the likely stroke diagnosis in plain language and check what the patient has understood.",
+      "rubricIds": [
+        "lay_language",
+        "plan_next_steps",
+        "check_understanding"
+      ]
+    }
+  ],
+  "patient": {
+    "name": "Claire Donnelly",
+    "age": 39,
+    "sex": "F",
+    "occupation": "Unknown",
+    "personality": "Irritable, impatient, and eager to go home, but able to answer if kept focused.",
+    "speechStyle": "Short, blunt answers with a slightly defensive edge; may sound annoyed if asked to repeat herself.",
+    "avatar": {
+      "url": "/avatars/julia.glb",
+      "body": "F"
+    },
+    "voice": "ash",
+    "baselineMood": "angry"
+  },
+  "diagnosis": "Bilateral internal carotid artery occlusions with acute right hemispheric infarction and old left hemispheric infarcts",
+  "openingLine": "Can we hurry this up? I want to go home.",
+  "facts": [
+    {
+      "id": "onset",
+      "category": "complaint",
+      "text": "Abrupt onset of left-sided weakness with decreased use of the left hand and difficulty bearing weight on the left leg, beginning 3 days before presentation.",
+      "layPhrase": "Three days ago my left hand and leg just went weak all of a sudden.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "found_unconscious",
+      "category": "complaint",
+      "text": "She was found unconscious at home and was confused on presentation.",
+      "layPhrase": "I was found out cold at home, and people said I was confused.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "prior_stroke",
+      "category": "history",
+      "text": "Had a left middle cerebral artery stroke 1 year earlier with expressive aphasia and right arm and leg weakness, followed by complete recovery after rehabilitation.",
+      "layPhrase": "I had a stroke a year ago. My speech and right side were weak, but I got better after rehab.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "miscarriage",
+      "category": "history",
+      "text": "Had a miscarriage at 12 weeks' gestation 3 years earlier.",
+      "layPhrase": "I had a miscarriage about three years ago, around 12 weeks.",
+      "disclose": {
+        "type": "trust",
+        "min": 58
+      }
+    },
+    {
+      "id": "methamphetamine",
+      "category": "social",
+      "text": "History of intravenous methamphetamine use, stopped 13 years ago.",
+      "layPhrase": "I used meth by injection years ago, but I stopped 13 years back.",
+      "disclose": {
+        "type": "trust",
+        "min": 62
+      }
+    },
+    {
+      "id": "smoking",
+      "category": "social",
+      "text": "Has an 18 pack-year smoking history.",
+      "layPhrase": "Yeah, I smoked for years — about 18 pack-years.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "no_vascular_rf",
+      "category": "history",
+      "text": "No history of hypertension, diabetes, or hyperlipidemia.",
+      "layPhrase": "I don't have high blood pressure, diabetes, or high cholesterol.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "no_estrogen_or_vte",
+      "category": "history",
+      "text": "Does not use birth control pills and has no history of deep venous thrombosis or pulmonary embolism.",
+      "layPhrase": "I'm not on birth control pills, and I've never had a blood clot in my legs or lungs.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "family_autoimmune",
+      "category": "family",
+      "text": "Father has systemic lupus erythematosus.",
+      "layPhrase": "My dad has lupus.",
+      "disclose": {
+        "type": "trust",
+        "min": 66
+      }
+    },
+    {
+      "id": "family_ttp",
+      "category": "family",
+      "text": "Brother was diagnosed with thrombotic thrombocytopenic purpura.",
+      "layPhrase": "My brother had thrombotic thrombocytopenic purpura.",
+      "disclose": {
+        "type": "trust",
+        "min": 72
+      }
+    }
+  ],
+  "cues": [
+    {
+      "id": "irritable_about_history",
+      "factId": "found_unconscious",
+      "triggerTopic": "being found unconscious and confused",
+      "cue": "sighs",
+      "correctReading": "She is irritated and wants to move on; acknowledge this and keep questions brief and focused."
+    },
+    {
+      "id": "hesitant_family",
+      "factId": "family_autoimmune",
+      "triggerTopic": "family history",
+      "cue": "looks_away",
+      "correctReading": "Family history is sensitive. Ask gently and give her space to answer."
+    },
+    {
+      "id": "quiet_about_substance_use",
+      "factId": "methamphetamine",
+      "triggerTopic": "past injection drug use",
+      "cue": "quiet_voice",
+      "correctReading": "She may be uncomfortable discussing prior drug use. Ask calmly and thank her for answering."
+    }
+  ],
+  "exam": [
+    {
+      "test": "smile",
+      "finding": "There is a left lower facial weakness.",
+      "deficit": "left_facial_droop"
+    },
+    {
+      "test": "raise_arms",
+      "finding": "The left arm is weak and drifts down compared with the right.",
+      "deficit": "left_arm_drift"
+    },
+    {
+      "test": "follow_finger",
+      "finding": "There is a left homonymous hemianopsia.",
+      "deficit": "none"
+    },
+    {
+      "test": "squeeze_hands",
+      "finding": "Left hand grip is weaker than the right.",
+      "deficit": "left_arm_drift"
+    },
+    {
+      "test": "show_teeth",
+      "finding": "There is a left lower facial weakness.",
+      "deficit": "left_facial_droop"
+    },
+    {
+      "test": "walk",
+      "finding": "Gait was not assessed.",
+      "deficit": "none"
+    }
+  ],
+  "symptoms": [
+    "left_arm_drift",
+    "left_facial_droop"
+  ],
+  "badNews": {
+    "severe": true,
+    "news": "The tests suggest strokes affecting both sides of the brain's blood supply, with a new stroke on the right and older strokes on the left. The large arteries in the neck on both sides are blocked, so the brain is relying on smaller collateral vessels.",
+    "reaction": "silence",
+    "question": "The patient falls quiet after hearing this. How should you interpret that reaction?",
+    "options": [
+      "She is refusing further discussion.",
+      "She likely needs a moment to absorb difficult news and may be annoyed, overwhelmed, or embarrassed.",
+      "She is unconvinced because the diagnosis is definitely wrong."
+    ],
+    "correctIndex": 1,
+    "explanation": "Silence can reflect overwhelm or frustration. Pause, acknowledge the difficulty, and offer to explain again in simpler terms."
+  },
+  "record": {
+    "summary": "39-year-old woman admitted after being found unconscious, with 3-day history of abrupt left-sided weakness and a previous left MCA stroke with full recovery.",
+    "history": [
+      "Prior left middle cerebral artery stroke 1 year earlier with expressive aphasia and right-sided weakness, fully recovered after rehabilitation.",
+      "Miscarriage at 12 weeks 3 years earlier.",
+      "Past intravenous methamphetamine use stopped 13 years ago.",
+      "18 pack-year smoking history.",
+      "No hypertension, diabetes, hyperlipidemia, birth control pill use, DVT, or pulmonary embolism.",
+      "Father with systemic lupus erythematosus; brother with thrombotic thrombocytopenic purpura."
+    ],
+    "medications": [],
+    "allergies": [],
+    "relatives": [],
+    "notes": [
+      "Gait not assessed on examination.",
+      "Blood pressure 126/80 mm Hg, heart rate 91 beats/min and regular, and no cardiac murmur.",
+      "Laboratory and imaging findings are not presented to the patient as already known in the opening history."
+    ]
+  },
+  "outcome": {
+    "withdrawsIfTrustBelow": 20,
+    "note": "The patient becomes irritable and wants to end the conversation if pressed too hard, so use brief questions and reassurance."
+  },
+  "trust": {
+    "start": 47
+  },
+  "source": {
+    "kind": "published_case_report",
+    "dataset": "PMC-Patients (Zhao et al., Scientific Data 2023)",
+    "id": "PMID 24707268",
+    "title": "Bilateral Internal Carotid Artery Occlusion Associated with the Antiphospholipid Antibody Syndrome",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/24707268/",
+    "license": "CC BY-NC-SA 4.0",
+    "note": "Name, personality and conversation details are fictional; the medical facts follow the published report."
+  },
+  "sourceChunks": [
+    {
+      "id": "chunk-1",
+      "text": "A 39-year-old woman was transferred to our hospital after being found unconscious at home.",
+      "factIds": [
+        "found_unconscious"
+      ]
+    },
+    {
+      "id": "chunk-2",
+      "text": "She was confused, but was able to give a history of left-sided weakness with decreased use of her left hand and difficulty bearing weight on her left leg that had begun abruptly 3 days prior to presentation.\\nShe had had one prior outside hospital admission 1 year earlier for a left middle cerebral artery stroke that",
+      "factIds": [
+        "onset",
+        "prior_stroke"
+      ]
+    },
+    {
+      "id": "chunk-3",
+      "text": "presented with expressive aphasia and right arm and leg weakness. Limited MRI at that time revealed 2 areas of restricted diffusion in the left parietal lobe with increased FLAIR signal and associated cortical/subcortical enhancement.",
+      "factIds": [
+        "prior_stroke"
+      ]
+    },
+    {
+      "id": "chunk-4",
+      "text": "Axial T1-weighted images showed the absence of a flow void in the left internal carotid artery, while the right internal carotid artery appeared patent based on the presence of a normal flow void. Imaging showed no evidence of dissection.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-5",
+      "text": "The patient underwent stereotactic biopsy of the left parietal lesion to rule out a neoplasm. The results showed nonspecific necrotic changes and no evidence of a neoplasm.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-6",
+      "text": "She was discharged to inpatient rehabilitation, and over the subsequent months her speech and motor function completely recovered.\\nThree years prior to her current presentation, the patient had had a miscarriage at 12 weeks’ gestation.",
+      "factIds": [
+        "prior_stroke",
+        "miscarriage"
+      ]
+    },
+    {
+      "id": "chunk-7",
+      "text": "Her history was also significant for intravenous methamphetamine use, ending 13 years prior to presentation, and an 18 pack-year smoking history. She had no history of head or neck trauma. She did not have hypertension, diabetes, or hyperlipidemia.",
+      "factIds": [
+        "methamphetamine",
+        "smoking",
+        "no_vascular_rf"
+      ]
+    },
+    {
+      "id": "chunk-8",
+      "text": "She did not use birth control pills and did not have a history of deep venous thrombosis or pulmonary embolism.",
+      "factIds": [
+        "no_estrogen_or_vte"
+      ]
+    },
+    {
+      "id": "chunk-9",
+      "text": "Her family history was remarkable for systemic lupus erythematosus in her father and a brother who was diagnosed with thrombotic thrombocytopenia purpura.\\nOn examination, her blood pressure was 126/80 mm Hg, and her heart rate was 91 beats/min and regular. There was no cardiac murmur.",
+      "factIds": [
+        "family_autoimmune",
+        "family_ttp"
+      ]
+    },
+    {
+      "id": "chunk-10",
+      "text": "She was alert and oriented to person, but not place, time, or situation. She was able to follow simple commands, but was slow to respond. Her speech was fluent, with intact repetition and naming and without aphasia or dysarthria.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-11",
+      "text": "Cranial nerve examination was significant for a left homonymous hemianopsia and left lower facial weakness. Her motor exam revealed left hemiparesis, left hyperreflexia, and a left Babinski sign. She had intact sensation of light touch bilaterally, but extinction on the left with double simultaneous stimuli.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-12",
+      "text": "Movements were slow on the left side, but there was no ataxia.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-13",
+      "text": "Gait was not assessed.\\nAbnormal coagulation studies included a prolonged activated partial thromboplastin time at 42.6 s (normal range 25.1–37.6 s) which did not correct with a 1:1 mix with normal plasma, a thromboplastin inhibition test that was strongly positive for lupus anticoagulant, and a dilute Russell's viper",
+      "factIds": []
+    },
+    {
+      "id": "chunk-14",
+      "text": "venom test that was prolonged at 64.3 s (normal 29–46 s) which corrected with the addition of phospholipids. Other coagulation studies, which included anticardiolipin and anti-β2 glycoprotein antibodies, were within normal limits.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-15",
+      "text": "Erythrocyte sedimentation rate (55 mm/h) and C-reactive protein (5.7 mg/l) were moderately elevated, and the antinuclear antibody assay was elevated at 1:160. Anti-dsDNA was negative.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-16",
+      "text": "Other studies were normal or negative, including complete blood count, platelet count, renal, liver, and thyroid functions, hemoglobin A1c, and LDL cholesterol.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-17",
+      "text": "Electrocardiogram and transthoracic echocardiogram were normal.\\nA CT scan showed areas of evolving infarction in the right anterior and middle cerebral artery distributions. CT angiography showed bilateral internal carotid artery occlusions extending from the level of the bifurcation to the supraclinoid segments.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-18",
+      "text": "MRI showed areas of acute infarction within the right middle cerebral artery-anterior cerebral artery watershed territory and chronic infarcts in the left middle cerebral artery-anterior cerebral artery watershed territory (fig.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-19",
+      "text": ").\\nConventional angiography confirmed bilateral internal carotid artery occlusions in the proximal cervical segments, with reconstitution of the carotid arteries at the supraclinoid segments via the ethmoidal branches of the distal internal maxillary arteries and the ophthalmic arteries (fig. ).",
+      "factIds": []
+    },
+    {
+      "id": "chunk-20",
+      "text": "Posterior communicating arteries were present bilaterally. The posterior circulation was normal, with extensive collaterals to the anterior circulation via the posterior communicating arteries.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-21",
+      "text": "No abnormalities concerning for vasculopathy or dissection were noted in the aortic arch or in the carotid, vertebral, subclavian, renal, or femoral arteries.",
+      "factIds": []
+    }
+  ]
+}

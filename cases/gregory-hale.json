@@ -1,0 +1,391 @@
+{
+  "id": "gregory-hale",
+  "title": "Stroke With Low Platelets",
+  "specialty": "neurology",
+  "setting": "bed",
+  "scenarioCard": "You're seeing a 56-year-old man on the ward after transfer from another hospital for low platelets following a recent stroke-like episode. Take a focused neurological history, ask about relevant medical and family history, and examine him briefly.",
+  "studentTask": "Take a focused neurological and hematology-related history, perform a brief bedside neurological exam, and explain the likely concern in plain language.",
+  "encounter": {
+    "entry": "knock_enter",
+    "context": "You're at the bedside on the ward after transfer from another hospital. The patient is alert, chatty, and a bit worried, often bringing up his family.",
+    "timeLimitMin": 10
+  },
+  "objectives": [
+    {
+      "id": "ward_entry",
+      "text": "Knock, wait, introduce yourself and confirm the patient's identity.",
+      "rubricIds": [
+        "knock_wait",
+        "greet_patient",
+        "introduce_name_role",
+        "confirm_identity"
+      ]
+    },
+    {
+      "id": "history_onset",
+      "text": "Establish the onset and course of the stroke symptoms and current residual deficits.",
+      "rubricIds": [
+        "open_question",
+        "time_of_onset",
+        "critical_facts"
+      ]
+    },
+    {
+      "id": "hematology_history",
+      "text": "Ask about the low platelets, prior treatment, and whether symptoms changed over time.",
+      "rubricIds": [
+        "critical_facts",
+        "cue_followup"
+      ]
+    },
+    {
+      "id": "relevant_background",
+      "text": "Explore the vascular risk factors and any personal or family history that may be relevant.",
+      "rubricIds": [
+        "critical_facts",
+        "cue_followup"
+      ]
+    },
+    {
+      "id": "focused_exam",
+      "text": "Ask permission and perform a brief neurological examination of face, arms, speech-related function, and gait if safe.",
+      "rubricIds": [
+        "hand_hygiene",
+        "exam_consent",
+        "fast_exam",
+        "exam_explained"
+      ]
+    },
+    {
+      "id": "explain_findings",
+      "text": "Explain the likely concern in plain language and check what the patient has understood.",
+      "rubricIds": [
+        "lay_language",
+        "plan_next_steps",
+        "check_understanding"
+      ]
+    }
+  ],
+  "patient": {
+    "name": "Gregory Hale",
+    "age": 56,
+    "sex": "M",
+    "occupation": "Unknown",
+    "personality": "Chatty and worried, keeps bringing the conversation back to his family and whether this could happen to them too.",
+    "speechStyle": "Talkative, slightly anxious, and reassured by clear explanations. He may keep circling back to family risks and asks lots of follow-up questions.",
+    "avatar": {
+      "url": "/avatars/david.glb",
+      "body": "M"
+    },
+    "voice": "ash",
+    "baselineMood": "fear"
+  },
+  "diagnosis": "Acute ischemic stroke with thrombocytopenia and later confirmed thrombotic thrombocytopenic purpura due to severe ADAMTS13 deficiency",
+  "openingLine": "I’m just nervous about all this. My face and speech got better, but I keep wondering why my platelets dropped so low — and whether this runs in my family.",
+  "facts": [
+    {
+      "id": "stroke_onset",
+      "category": "complaint",
+      "text": "Presented with sudden left-sided weakness, slurred speech, and left facial droop.",
+      "layPhrase": "All of a sudden I got weak on my left side, my speech got slurred, and my face drooped on that side.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "current_residuals",
+      "category": "complaint",
+      "text": "At transfer he still had clumsiness in his left arm, but was able to carry out daily activities with minimal difficulty.",
+      "layPhrase": "My left arm still feels clumsy, but I can still do most day-to-day things.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "stroke_history",
+      "category": "history",
+      "text": "Has a history of multiple transient ischemic attacks.",
+      "layPhrase": "I’ve had a few TIAs before this.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "dyslipidemia",
+      "category": "history",
+      "text": "Has dyslipidemia and was taking atorvastatin before admission.",
+      "layPhrase": "I’ve got high cholesterol, and I was on atorvastatin for it.",
+      "disclose": {
+        "type": "on_ask"
+      },
+      "critical": true
+    },
+    {
+      "id": "smoking",
+      "category": "social",
+      "text": "Has a 40 pack-year smoking history.",
+      "layPhrase": "I’ve smoked a lot over the years — about 40 pack-years.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "family_history",
+      "category": "family",
+      "text": "Family history is significant for stroke and diabetes in multiple family members.",
+      "layPhrase": "Stroke and diabetes run in my family on a lot of sides, so that’s been on my mind.",
+      "disclose": {
+        "type": "trust",
+        "min": 60
+      }
+    },
+    {
+      "id": "no_autoimmune_history",
+      "category": "history",
+      "text": "Has no history of connective tissue or autoimmune disease.",
+      "layPhrase": "I’ve never been told I’ve got any connective tissue disease or autoimmune problem.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "aspirin_statin_received",
+      "category": "medication",
+      "text": "During the admission he received a single dose of atorvastatin 80 mg and aspirin 325 mg orally; he never received clopidogrel or ticlopidine.",
+      "layPhrase": "They gave me one big dose of atorvastatin and aspirin in hospital. I never had clopidogrel or ticlopidine.",
+      "disclose": {
+        "type": "on_ask"
+      }
+    },
+    {
+      "id": "platelets_dropped",
+      "category": "complaint",
+      "text": "Developed worsening thrombocytopenia over the next few days, with a nadir of 16,000 per cubic mm and no improvement after platelet transfusion.",
+      "layPhrase": "Then my platelets just kept dropping. Even after a platelet transfusion, it didn’t really help.",
+      "disclose": {
+        "type": "trust",
+        "min": 65
+      }
+    },
+    {
+      "id": "relapse_warning",
+      "category": "concern",
+      "text": "Was advised to seek medical attention immediately if neurological symptoms worsen because of concern for TTP relapse.",
+      "layPhrase": "They told me to come back right away if the neuro symptoms get worse because of relapse.",
+      "disclose": {
+        "type": "trust",
+        "min": 70
+      }
+    }
+  ],
+  "cues": [
+    {
+      "id": "family_worry",
+      "factId": "family_history",
+      "triggerTopic": "family history",
+      "cue": "sighs",
+      "correctReading": "He is worried about whether this could affect his family. Acknowledge the concern and answer clearly without dismissing it."
+    },
+    {
+      "id": "platelet_worry",
+      "factId": "platelets_dropped",
+      "triggerTopic": "low platelets or transfusion",
+      "cue": "fidgets",
+      "correctReading": "He is anxious about the falling platelet count and may need reassurance and a simple explanation."
+    },
+    {
+      "id": "relapse_fear",
+      "factId": "relapse_warning",
+      "triggerTopic": "future relapse or worsening symptoms",
+      "cue": "quiet_voice",
+      "correctReading": "He is frightened about recurrence. Pause, acknowledge the fear, and explain the safety-net advice."
+    }
+  ],
+  "exam": [
+    {
+      "test": "smile",
+      "finding": "Mild residual facial asymmetry is not apparent at the bedside.",
+      "deficit": "none"
+    },
+    {
+      "test": "raise_arms",
+      "finding": "No arm drift is seen; strength appears improved.",
+      "deficit": "none"
+    },
+    {
+      "test": "follow_finger",
+      "finding": "No gaze palsy is reported on bedside testing.",
+      "deficit": "none"
+    },
+    {
+      "test": "squeeze_hands",
+      "finding": "Grip is symmetric on brief testing.",
+      "deficit": "none"
+    },
+    {
+      "test": "show_teeth",
+      "finding": "Speech is still slightly dysarthric but facial weakness has resolved.",
+      "deficit": "none"
+    },
+    {
+      "test": "walk",
+      "finding": "Gait was not specifically assessed.",
+      "deficit": "none"
+    }
+  ],
+  "symptoms": [
+    "none"
+  ],
+  "badNews": {
+    "severe": true,
+    "news": "The picture fits a serious blood condition called thrombotic thrombocytopenic purpura, which can cause low platelets and stroke-like symptoms. The good news is that his symptoms and platelet count improved with plasma exchange, but it needs careful follow-up because it can come back.",
+    "reaction": "silence",
+    "question": "He goes quiet after hearing the explanation. How should you interpret that reaction?",
+    "options": [
+      "He is refusing all treatment.",
+      "He is likely processing worrying news and may need time, reassurance, and a chance to ask questions.",
+      "He is definitely unconvinced and does not believe the diagnosis."
+    ],
+    "correctIndex": 1,
+    "explanation": "Silence can reflect shock, anxiety, or careful processing. Pause, acknowledge the difficulty, and invite questions."
+  },
+  "record": {
+    "summary": "56-year-old man transferred after acute ischemic stroke symptoms with subsequent severe thrombocytopenia, later confirmed to have severe ADAMTS13 deficiency consistent with TTP.",
+    "history": [
+      "Multiple transient ischemic attacks.",
+      "Dyslipidemia treated with atorvastatin.",
+      "40 pack-year smoking history.",
+      "No history of connective tissue or autoimmune disease.",
+      "Family history of stroke and diabetes in multiple family members."
+    ],
+    "medications": [
+      "Atorvastatin before admission.",
+      "Received a single inpatient dose of atorvastatin 80 mg and aspirin 325 mg orally."
+    ],
+    "allergies": [],
+    "relatives": [],
+    "notes": [
+      "Never received clopidogrel or ticlopidine.",
+      "Peripheral smear initially showed no schistocytes at the outside hospital; later smear showed 5-6 schistocytes/high-power field.",
+      "B12, folate, antiphospholipid panel, DIC panel, coagulation panel, ANA, RF, HIV, hepatitis B, and direct Coombs were within normal limits or negative.",
+      "ADAMTS13 activity later returned <5% with inhibitor testing <0.4 inhibitor units.",
+      "Platelet count normalized with daily plasma exchange and neurologic deficits improved.",
+      "Advise urgent review if neurologic symptoms worsen because of possible relapse.",
+      "Follow-up after discharge showed eventual normalization of LDH and no relapse for 2 years."
+    ]
+  },
+  "outcome": {
+    "withdrawsIfTrustBelow": 20,
+    "note": "The patient remains anxious and keeps asking about his family, so clear reassurance and safety-netting help build trust."
+  },
+  "trust": {
+    "start": 48
+  },
+  "source": {
+    "kind": "published_case_report",
+    "dataset": "PMC-Patients (Zhao et al., Scientific Data 2023)",
+    "id": "PMID 30766737",
+    "title": "Atypical Thrombotic Thrombocytopenic Purpura Presenting as Stroke",
+    "url": "https://pubmed.ncbi.nlm.nih.gov/30766737/",
+    "license": "CC BY-NC-SA 4.0",
+    "note": "Name, personality and conversation details are fictional; the medical facts follow the published report."
+  },
+  "sourceChunks": [
+    {
+      "id": "chunk-1",
+      "text": "A 56-year-old man with a history of dyslipidemia, multiple transient ischemic attacks (TIAs), and a 40 pack-year smoking history presented to the local hospital with sudden left-sided weakness, slurred speech, and left facial droop. His family history was significant for stroke and diabetes in multiple family members.",
+      "factIds": [
+        "stroke_onset",
+        "stroke_history",
+        "dyslipidemia",
+        "smoking",
+        "family_history"
+      ]
+    },
+    {
+      "id": "chunk-2",
+      "text": "He was on atorvastatin for dyslipidemia. He had no history of connective tissue or autoimmune disease. He was diagnosed with acute ischemic cerebrovascular accident and was given tissue plasminogen activator (tPA).",
+      "factIds": [
+        "dyslipidemia",
+        "no_autoimmune_history"
+      ]
+    },
+    {
+      "id": "chunk-3",
+      "text": "The patient received a single dose of atorvastatin 80 mg and aspirin 325 mg orally during the admission; he never received clopidogrel or ticlopidine therapy. The symptoms improved gradually, but he developed thrombocytopenia that worsened over the next few days.",
+      "factIds": [
+        "aspirin_statin_received",
+        "platelets_dropped"
+      ]
+    },
+    {
+      "id": "chunk-4",
+      "text": "The team discontinued statin and aspirin therapy once they observed low platelets. The patient was managed conservatively, but his platelet counts reached a nadir at 16,000 per cubic mm. His peripheral blood smear showed no schistocytes in high-power fields.",
+      "factIds": [
+        "platelets_dropped"
+      ]
+    },
+    {
+      "id": "chunk-5",
+      "text": "He was given a platelet transfusion with no improvement. He was then transferred to our hospital, and the inpatient hematology team was consulted. At the time of presentation, the patient complained of clumsiness in his left arm, although he was able to carry out daily activities with minimal difficulty.",
+      "factIds": [
+        "current_residuals"
+      ]
+    },
+    {
+      "id": "chunk-6",
+      "text": "He was stable, the facial droop had resolved and speech slightly improved with residual dysarthria and expressive aphasia, and his motor power was better. A review of outside laboratory results revealed that 2 days before his transfer, his platelet count was 115,000 per cubic mm, BUN was 16, and his creatinine was 1.3.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-7",
+      "text": "His initial lab values on arrival at our hospital were as follows: platelets 26,000 cells per cubic mm, hemoglobin (Hb) 10.7 g/dl, hematocrit (Hct) 31.2/L, leucocytes 16,300 cells per cubic mm, blood urea nitrogen 35, blood urea nitrogen/creatinine 27, lactic acid dehydrogenase of 794 (98–192), bilirubin 0.9, and",
+      "factIds": []
+    },
+    {
+      "id": "chunk-8",
+      "text": "reticulocyte count 2.8. During admission, B12 and folic acid levels, antiphospholipid panel, disseminated intravascular coagulation panel, coagulation panel, antinuclear antibodies, and rheumatoid factor were measured and found to be within normal limits. HIV, hepatitis B, and direct Coombs tests were negative.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-9",
+      "text": "However, his peripheral blood smear showed 5-6 schistocytes/high-power field. Neither the patient nor his family members underwent any screening for connective tissue or autoimmune disorders.\\nThe patient was immediately started on a daily total plasma exchange (TPE).",
+      "factIds": []
+    },
+    {
+      "id": "chunk-10",
+      "text": "On day 3, his neurological symptoms improved significantly, and his platelet count normalized to 167,000 per cubic mm. Despite the improved platelet count, TPE was continued for 2 more days. By day 5, his speech was clear and his expressive aphasia resolved.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-11",
+      "text": "He recovered full strength in his right extremities and TPE was stopped. Blood samples were sent to the Blood Center of Wisconsin, Milwaukee, for measurement of ADAMTS13 levels, and we got the results 5 days later. ADAMTS13 activity measured using FRETS-VWF73 substrate was <5% (reference range ≥67%).",
+      "factIds": []
+    },
+    {
+      "id": "chunk-12",
+      "text": "ADAMTS13 inhibitor was measured using mixing studies with standard pooled plasma, and residual ADAMTS13 activity measured using FRETS-VWF73 substrate was <0.4 inhibitor units (reference range ≤0.4). Platelet count remained stable throughout the patient's stay.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-13",
+      "text": "At the time of discharge, his counts and Hb/Hct remained stable, lactate dehydrogenase (LDH) was 249, and no schistocytes were present in peripheral blood smears.",
+      "factIds": []
+    },
+    {
+      "id": "chunk-14",
+      "text": "Because of his atypical presentation of TTP, he was advised to seek medical attention immediately if his neurological symptoms worsen to evaluate TTP relapse. After discharge, he was evaluated twice weekly with a CBC and LDH measurements after discharge for 2 weeks and once a week afterward.",
+      "factIds": [
+        "relapse_warning"
+      ]
+    },
+    {
+      "id": "chunk-15",
+      "text": "Higher levels of LDH were noticed subsequently normalized in 2 months. He complained of intermittent left facial numbness and tingling of the left hand during follow-up visits. The patient remained in remission without a relapse for 2 years after his initial presentation.",
+      "factIds": []
+    }
+  ]
+}

@@ -17,7 +17,9 @@ export type Deficit =
   | 'gaze_palsy'
   | 'limp'
   | 'tremor';
-export type BodyAction = 'sit_up' | 'lie_back' | 'limp_to_chair' | 'stand_up' | 'leave_room' | 'wave_off';
+// Patients never walk out or get up on their own. An unhappy patient withdraws: turns away, answers briefly.
+export type BodyAction = 'sit_up' | 'lie_back' | 'turn_away' | 'face_doctor';
+export type RelativeEmotion = 'calm' | 'worried' | 'sad' | 'crying' | 'angry' | 'relieved';
 export type BadNewsReaction = 'shock' | 'denial' | 'anger' | 'silence';
 
 export type DisclosureRule =
@@ -64,6 +66,7 @@ export interface Relative {
   concerns?: string[]; // what this person worries about and will ask
   knowsFactIds?: string[]; // case facts this person can tell the doctor (collateral history)
   openingLine?: string; // first line when this relative starts the encounter (hallway)
+  look?: { outfit?: string; hair?: string }; // hex colour tints so people sharing an avatar model look different
 }
 
 // ───────────────────────── Encounter flow ─────────────────────────
@@ -194,7 +197,7 @@ export interface CaseFile {
     relatives: Relative[];
     notes: string[];
   };
-  outcome: { leavesIfTrustBelow?: number; leavesRegardless?: boolean; note?: string };
+  outcome: { withdrawsIfTrustBelow?: number; note?: string };
   trust: { start: number };
   encounter?: Encounter; // default: { entry: setting === 'bed' ? 'knock_enter' : 'patient_enters' }
   objectives?: Objective[];
@@ -263,7 +266,7 @@ export type PatientToolCall =
   | { name: 'reveal_fact'; args: { factId: string } }
   | { name: 'bad_news_received'; args: { reaction: BadNewsReaction } }
   // A present relative speaks (played with the relative's own TTS voice on the relative's avatar).
-  | { name: 'relative_speak'; args: { relative: string; text: string } }
+  | { name: 'relative_speak'; args: { relative: string; text: string; emotion?: RelativeEmotion } }
   | { name: 'relative_action'; args: { relative: string; action: RelativeAction } }
   // The patient answers whether this relative may stay / be told medical information.
   | { name: 'consent'; args: { relative: string; allowed: 'yes' | 'no' } };
@@ -285,7 +288,7 @@ export interface PatientState {
   allowedFactIds: string[]; // facts the patient may reveal now (if asked)
   relativePresent: boolean; // = relativesPresent.length > 0
   badNewsDelivered: boolean;
-  shouldLeave: boolean; // outcome rule says the patient walks out now
+  withdrawn: boolean; // the patient has shut down (low trust): turns away, short answers, wants a break
   nonverbalNote?: string; // latest short description of the student's body language
   phase: Phase;
   location: Location;
@@ -344,6 +347,7 @@ export interface Report {
   rubric?: (RubricResult & { label: string; phase: RubricPhase; standard: string; source: string; weight: number })[];
   phaseScores?: { phase: RubricPhase; score: number; max: number }[]; // points per phase over applicable items
   flags?: { kind: 'confidentiality' | 'character_break' | 'entry' | 'safety'; detail: string }[];
+  thoughts?: { t: number; text: string }[]; // the patient's private impressions ('think' tool), shown only after the session
 }
 
 export interface Health {
@@ -356,7 +360,7 @@ export interface Health {
 
 export interface AppEvents {
   'session:start': { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean };
-  'session:end': { reason: 'user' | 'patient_left' | 'error' };
+  'session:end': { reason: 'user' | 'error' };
   'transcript': TranscriptTurn;
   'patient:tool': PatientToolCall;
   'patient:speaking': { speaking: boolean };
@@ -373,7 +377,7 @@ export interface AppEvents {
   'error': { message: string };
   // Encounter flow (game owns the state; main routes to scene and connection)
   'student:action': { action: StudentAction }; // from UI buttons / keys
-  'encounter:phase': { phase: Phase; location: Location; relativesPresent: string[] }; // game → scene
+  'encounter:phase': { phase: Phase; location: Location; relativesPresent: string[]; waitingOutside: string[] }; // game → scene, UI
   'director:note': { text: string; respond: boolean }; // game → connection: "[Event] …" / "[Director] …" notes
   'persona:switch': { persona: string }; // game → main: reconnect the voice model as this persona
   'relative:speaking': { relative: string; speaking: boolean }; // scene → game / ui

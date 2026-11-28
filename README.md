@@ -31,6 +31,18 @@ npm run dev
 
 Open <http://localhost:5173>. Without an OpenAI key, the app uses its scripted patient and text mode. You can also choose keyboard tracking to demo without a camera.
 
+### Check examiner-provided cases before the judging
+
+The start screen's "Create a patient from a letter or a short problem" turns an examiner's letter (English or German) or a
+two-line problem into a new patient. To check it with the real model (no files are written):
+
+```powershell
+npx tsx scripts/try-examiner-cases.ts
+```
+
+It runs a full letter, a two-line problem and a German letter, and prints for each whether it became a valid patient, the
+mode, name, voice, number of facts and how long it took.
+
 ## Configuration
 
 | Variable | Purpose |

@@ -283,6 +283,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
             link.rel = 'noopener';
             provenance.append(link, document.createTextNode('.'));
           } else provenance.append(document.createTextNode((citation || 'published case report') + '.'));
+        } else if (source?.kind === 'generated') {
+          provenance.textContent = `Generated from ${source.title ?? 'text provided by the examiner'}.`;
         } else provenance.textContent = 'Fictional case written by the team.';
         if (source?.note) provenance.append(element('span', 'vip-muted', ` ${source.note}`));
         scenario.append(title, element('p', 'vip-muted', settingLabels[caseFile.setting]),

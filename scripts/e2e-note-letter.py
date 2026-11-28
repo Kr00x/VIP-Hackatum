@@ -33,9 +33,12 @@ def stop(proc):
 answer = json.loads((ROOT / 'cases/tia-teacher-anxious.json').read_text())
 answer['patient']['name'] = 'Erika Vogel'
 class FakeModel(BaseHTTPRequestHandler):
+    fail = 0  # number of upcoming requests answered with garbage (generation then fails validation)
     def do_POST(self):
         self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        body = json.dumps({'choices': [{'message': {'content': json.dumps(answer)}}]}).encode()
+        content = 'not a case' if FakeModel.fail > 0 else json.dumps(answer)
+        FakeModel.fail = max(0, FakeModel.fail - 1)
+        body = json.dumps({'choices': [{'message': {'content': content}}]}).encode()
         self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 
@@ -69,18 +72,36 @@ async def note_flow(page):
     await page.screenshot(path='/tmp/e2e-note-report.png', full_page=True)
     print('note flow ok:', count, 'items;', items[:3])
 
+async def provenance_of(page, case_text):
+    await page.locator('label.vip-case-card', has_text=case_text).click()
+    await page.get_by_text('Review scenario').click()
+    text = await page.locator('.vip-provenance').inner_text()
+    await page.goto('http://localhost:5173/')
+    return text
+
 async def letter_flow(page):
     await page.goto('http://localhost:5173/')
+    assert 'Fictional case written by the team' in await provenance_of(page, 'Day One on the Stroke Unit'), 'authored cards unchanged'
     tool = page.locator('details.vip-letter')
     await tool.locator('summary').click()
-    generate = tool.get_by_role('button', name='Generate patient')
+    generate = tool.locator('button')
     assert await generate.is_disabled(), 'empty letter cannot be sent'
-    await tool.locator('textarea').fill('Dear colleague, I am referring Mrs Erika Vogel, 61, with transient right hand weakness.')
+    letter = 'Dear colleague, I am referring Mrs Erika Vogel, 61, with transient right hand weakness.'
+    await tool.locator('textarea').fill(letter)
+    FakeModel.fail = 2  # first answer and the repair both fail -> 422
+    await generate.click()
+    status = tool.locator('[role=status]')
+    assert 'up to a minute' in await status.inner_text(), 'honest wait message while generating'
+    await page.wait_for_function("() => document.querySelector('details.vip-letter [role=status]').textContent.includes('Try again')", timeout=30000)
+    assert await tool.locator('textarea').input_value() == letter, 'the letter is kept after a failure'
+    assert (await generate.inner_text()).strip() == 'Try again'
+    await page.screenshot(path='/tmp/e2e-letter-failed.png')
     await generate.click()
     card = page.locator('label.vip-case-card', has_text='Erika Vogel')
     await card.wait_for(timeout=20000)
     assert await card.locator('input').is_checked(), 'the new case is selected'
     await page.screenshot(path='/tmp/e2e-letter.png')
+    assert "Generated from a doctor's letter provided by the examiner" in await provenance_of(page, 'Erika Vogel')
     print('letter flow ok')
 
 async def main():

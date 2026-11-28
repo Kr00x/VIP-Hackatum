@@ -5,7 +5,7 @@ import type {
   CaseFile, Location, NonverbalState, PatientToolCall, Phase, RelativeEmotion, Setting, StudentAction,
 } from '../../../shared/types';
 import { createEncounter } from './encounter';
-import { cameraFov, roomFrames } from './layout';
+import { cameraFar, cameraFov, cameraNear, roomFrames } from './layout';
 import { createNameTags } from './nameTags';
 import { createPatient } from './patient';
 import { createRelatives } from './relatives';
@@ -209,9 +209,7 @@ export function createScene(): SceneController {
           if (audioSource && target) Object.assign(target, { newvalue: value, needsUpdate: true });
         };
         processor.onstarted = () => {
-          if (activeSpeaker !== 'patient') {
-            speakerAvatar()?.speakWithHands();
-          } else if (patient && !patient.moving && !patient.gazeOverride()) {
+          if (activeSpeaker === 'patient' && patient && !patient.moving && !patient.gazeOverride()) {
             owner.speakWithHands();
             gazeIn = 0;
           }
@@ -375,6 +373,9 @@ export function createScene(): SceneController {
           modelPixelRatio: Math.min(1, 1.7 / (window.devicePixelRatio || 1)),
           update: tick,
         });
+        head.camera.near = cameraNear;
+        head.camera.far = cameraFar;
+        head.camera.updateProjectionMatrix();
         // Dev-only handle for performance checks (draw calls, triangles, GPU memory) from the browser console.
         if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __vipHead?: unknown }).__vipHead = head;
       } catch (error) {
@@ -501,7 +502,6 @@ export function createScene(): SceneController {
         speaking = on;
         const synced = !!audioSource && !!lipSync;
         if (activeSpeaker === 'patient') patient?.setSpeaking(on, synced);
-        else if (on && changed && !synced) speakerAvatar()?.speakWithHands();
         relatives?.setRemoteMouth(on && !synced && activeSpeaker !== 'patient' ? activeSpeaker : undefined);
         if (changed) relatives?.refreshGaze();
       } catch (error) {

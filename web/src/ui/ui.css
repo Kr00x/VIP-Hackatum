@@ -132,7 +132,6 @@
 #ui .vip-hud-left { display: grid; gap: 8px; justify-items: start; }
 #ui .vip-hud-right { grid-column: -2 / -1; position: relative; display: grid; gap: 8px; justify-items: end; }
 #ui .vip-hud-right button { font-size: .875rem; padding-inline: 12px; }
-body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 #ui .vip-hud-bottom {
   position: absolute;
   z-index: 6;

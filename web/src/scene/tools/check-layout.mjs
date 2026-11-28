@@ -4,11 +4,12 @@ import {
   Box3, Euler, Mesh, PerspectiveCamera, Raycaster, Texture, TextureLoader, Triangle, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { comfortGesture } from '../avatarPose.ts';
 import { createRoom } from '../room.ts';
 import { prepareHospital } from '../hospitalRoom.ts';
 import { createPatient } from '../patient.ts';
 import {
-  cameraFov, clinicEntryRoute, clinicGaitRoute, frames, hallwayStartFor, mirrorComfortGesture, openDoorAngle,
+  cameraFar, cameraFov, cameraNear, clinicEntryRoute, clinicGaitRoute, frames, hallwayStartFor, mirrorComfortGesture, openDoorAngle,
   relativeRoute, relativeSpot, roomFrames, wardWalkIn,
 } from '../layout.ts';
 
@@ -77,7 +78,7 @@ if (!source) throw new Error('TalkingHead straight pose was not found');
 const straight = { props: Function('return (' + source + ')')() };
 const gestureSource = talkingHead.split('this.gestureTemplates = {')[1]?.match(/'side':\s*(\{[\s\S]*?\n\s*\}),/)?.[1];
 if (!gestureSource) throw new Error('TalkingHead side gesture was not found');
-const sideGesture = Function('return (' + gestureSource + ')')();
+const sideGesture = comfortGesture(straight.props, Function('return (' + gestureSource + ')')());
 const mirroredSide = Object.fromEntries(Object.entries(sideGesture).map(([key, { x, y, z }]) => [
   key.startsWith('Left') ? key.replace('Left', 'Right') : key.replace('Right', 'Left'), { x, y: -y, z: -z },
 ]));
@@ -95,7 +96,7 @@ function applyPose(root, props) {
 }
 
 const avatars = [];
-for (const name of ['david', 'julia', 'mpfb']) {
+for (const name of ['david', 'julia', 'mpfb', 'tom', 'linda', 'margaret', 'frank']) {
   const bytes = await readFile(new URL('avatars/' + name + '.glb', publicDir));
   const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   scene.traverse(object => { if (object.isBone) object.name = object.name.replaceAll('mixamorig', ''); });
@@ -149,10 +150,10 @@ function distance(a, b) {
   );
 }
 
-function clearance(label, box, obstacles, minimum) {
+function clearance(label, box, obstacles, minimum, recordStanding = true) {
   for (const obstacle of obstacles) {
     const gap = distance(box, obstacle.box);
-    if (minimum) stats.minClearance = Math.min(stats.minClearance, gap);
+    if (minimum && recordStanding) stats.minClearance = Math.min(stats.minClearance, gap);
     if (gap < minimum - 0.0001 || box.intersectsBox(obstacle.box)) {
       errors.add(label + ' vs ' + obstacle.mesh.name + ' (' + gap.toFixed(3) + ' m)');
     }
@@ -201,7 +202,7 @@ function corners(box) {
 
 function checkFrame(label, view, place, setting, group, anchors, world, otherPeople = []) {
   for (const aspect of [16 / 9, 16 / 10]) {
-    const camera = new PerspectiveCamera(cameraFov(aspect, place, setting, group), aspect, 0.1, 2000);
+    const camera = new PerspectiveCamera(cameraFov(aspect, place, setting, group), aspect, cameraNear, cameraFar);
     for (const x of [-0.115, 0, 0.115]) for (const y of [-0.095, 0.095]) for (const z of [0, 0.065]) {
       const offset = new Vector3(x, y, z).clampLength(0, 0.15);
       camera.position.copy(view.position).add(offset);
@@ -254,7 +255,7 @@ function relativeAt(avatar, at, eye, gesture) {
 
 function patientAt(avatar, setting, upright) {
   const head = {
-    armature: avatar.root, poseTemplates: { straight }, mtAvatar: {}, stopGesture() {},
+    armature: avatar.root, poseTemplates: { straight }, mtAvatar: {}, animMoods: {}, animQueue: [], stopGesture() {},
     async playPose(name) { applyPose(avatar.root, this.poseTemplates[name].props); },
   };
   avatar.root.rotation.set(0, 0, 0);
@@ -298,8 +299,36 @@ function checkRoute(label, avatar, path, obstacles, otherPeople, chairContact = 
   }
 }
 
+function checkDoors(room) {
+  const corridor = room.group.getObjectByName('Ward corridor');
+  corridor.updateWorldMatrix(true, true);
+  const parts = mesh => ({ mesh, box: new Box3().setFromObject(mesh) });
+  const walls = corridor.children.filter(child => child.name === 'Wall').map(parts);
+  const skirting = corridor.children.filter(child => child.name === 'Skirting').map(parts);
+  const frames = corridor.children.filter(child => /^(Door jamb|Door header)$/.test(child.name)).map(parts);
+  for (const door of corridor.children.filter(child => child.name === 'Door' && child !== room.door)) {
+    const leaf = parts(door.getObjectByName('Door leaf'));
+    clearance('Corridor door leaf', leaf.box, [...walls, ...skirting, ...frames], 0.005, false);
+  }
+  for (const trim of frames.slice(3)) {
+    clearance('Corridor ' + trim.mesh.name, trim.box, [...walls, ...skirting], 0.005, false);
+  }
+  for (const face of corridor.children.filter(child => /^Room \d|^Sanitizer$/.test(child.name))) {
+    clearance(face.name, parts(face).box, walls, 0.005, false);
+  }
+  const threshold = parts(corridor.getObjectByName('Threshold'));
+  const leaf = room.door.getObjectByName('Door leaf');
+  for (let i = 0; i <= 90; i++) {
+    room.setDoorAngle(i * openDoorAngle / 90);
+    room.door.updateWorldMatrix(true, true);
+    clearance('Patient door during swing', parts(leaf).box, [...walls, ...frames, threshold], 0.005, false);
+  }
+  room.setDoorAngle(0);
+}
+
 for (const setting of ['bed', 'desk']) {
   const room = createRoom(setting, () => {});
+  checkDoors(room);
   for (const scanned of setting === 'bed' ? [false, true] : [false]) {
     const label = setting + (scanned ? ' / scan' : ' / procedural');
     if (scanned) {

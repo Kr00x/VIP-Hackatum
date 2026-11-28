@@ -4,6 +4,7 @@ import { Color, MathUtils, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 
 import { LipsyncEn } from '../../../vendor/TalkingHead/modules/lipsync-en.mjs';
 import type { CaseFile, Mood, Relative, RelativeEmotion } from '../../../shared/types';
 import { bus } from '../bus';
+import { configureRelativePose } from './avatarPose';
 import { createCheekWipe, createTears, expressions, setMorph } from './emotion';
 import type { createNameTags } from './nameTags';
 
@@ -141,7 +142,6 @@ export function createRelatives(
   let localSpeaker: string | undefined;
   let remoteMouth: string | undefined;
   let gazeIn = 0;
-  let gestureIn = 4000;
   let queue = Promise.resolve();
 
   function setEmotion(avatar: any, emotion: RelativeEmotion) {
@@ -189,6 +189,8 @@ export function createRelatives(
           });
           if (signal.aborted) break;
           avatar.armature.visible = false;
+          await configureRelativePose(avatar);
+          if (signal.aborted) break;
           const shared = url === patientUrl;
           const look = relative.look ?? (shared ? { outfit: '#3e79b4', hair: '#494054' } : undefined);
           if (shared) avatar.armature.scale.multiplyScalar(0.97);
@@ -260,7 +262,6 @@ export function createRelatives(
           begin();
           await boundedPlayback(signal, decoded.duration * 1000 + 2500, finish => {
             if (avatar) {
-              if (reactions.get(id)?.emotion !== 'crying') avatar.speakWithHands();
               const words = chunk.match(/\S+/g) ?? [];
               const weights = words.map(word => Math.max(2, word.length));
               const unit = decoded.duration * 1000 / weights.reduce((sum, weight) => sum + weight, 0);
@@ -290,7 +291,6 @@ export function createRelatives(
           begin();
           await browserSpeech(chunk, body, signal, on => {
             localMouth = on ? id : undefined;
-            if (on && reactions.get(id)?.emotion !== 'crying') avatar?.speakWithHands();
           });
           clearMouth(localMouth);
           localMouth = undefined;
@@ -311,6 +311,9 @@ export function createRelatives(
   return {
     load: () => Promise.all([...definitions.values()].map(load)),
     avatar: (id: string) => avatars.get(id),
+    comfort(id: string, mirror: boolean) {
+      avatars.get(id)?.playGesture('vip-comfort', 1.25, mirror, 320);
+    },
     has: (id: string) => avatars.has(id),
     armature: (id: string): Object3D | undefined => avatars.get(id)?.armature,
     get speaker() { return localSpeaker; },
@@ -337,7 +340,6 @@ export function createRelatives(
     },
     update(dt: number, watchPatient: boolean, patient: Object3D | undefined) {
       gazeIn -= dt;
-      gestureIn -= dt;
       for (const [id, avatar] of avatars) {
         const reaction = reactions.get(id)!;
         const step = steps.get(id);
@@ -365,11 +367,6 @@ export function createRelatives(
             avatar.makeEyeContact(1400);
           }
         }
-        if (gestureIn <= 0 && reaction.emotion === 'calm') {
-          if (!step && !watchPatient && !avatar.isSpeaking && id !== remoteMouth && id !== localMouth) {
-            avatar.playGesture('side', 0.8, false, 320);
-          }
-        }
         avatar.animate(dt);
         const { curl, dip } = expressions[reaction.emotion];
         const blend = Math.min(1, dt / 360);
@@ -384,12 +381,10 @@ export function createRelatives(
             const swing = Math.sin(step.angle + (side === 'Left' ? 0 : Math.PI)) * step.strength;
             avatar.armature.getObjectByName(side + 'UpLeg')?.rotateX(-swing * 0.27);
             avatar.armature.getObjectByName(side + 'Leg')?.rotateX(-Math.max(0, -swing) * 0.30);
-            avatar.armature.getObjectByName(side + 'Arm')?.rotateX(swing * 0.12);
           }
         }
       }
       if (gazeIn <= 0) gazeIn = 1100;
-      if (gestureIn <= 0) gestureIn = 5900;
     },
     refreshGaze() { gazeIn = 0; },
     dispose() {

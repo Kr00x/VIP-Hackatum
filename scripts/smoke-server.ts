@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { CaseFile, CaseSummary, ChatResponse, Health, SessionLog } from '../shared/types';
+import type { CaseFile, CaseSummary, ChatResponse, Health, Report, SessionLog } from '../shared/types';
 
 async function request(path: string, body?: object, expectedStatus = 200): Promise<unknown> {
   const response = await fetch(`http://127.0.0.1:${process.env.PORT || 8787}/api/${path}`, body === undefined ? undefined : {
@@ -24,11 +24,17 @@ async function main() {
   // Intentionally omit the phase, location, persona, presence list and consent map.
   const chat = {
     caseId,
-    state: { trust: 50, allowedFactIds: [], relativePresent: false, badNewsDelivered: false, shouldLeave: false },
+    state: { trust: 50, allowedFactIds: [], relativePresent: false, badNewsDelivered: false, withdrawn: false },
     messages: [],
   };
   const result = await request('chat', chat, expectedStatus) as ChatResponse;
   if (c) assert.ok(result.text);
+  if (c && health.textModel === 'mock') {
+    const legacyState = { ...chat.state, withdrawn: undefined, shouldLeave: true };
+    const legacy = await request('chat', { ...chat, state: legacyState }) as ChatResponse;
+    assert.deepEqual(legacy, result);
+    await request('chat', { ...chat, state: { ...chat.state, withdrawn: 'yes' } }, 400);
+  }
   const hallwayCase = cases.find(item => item.id === 'stroke-son-hallway');
   if (hallwayCase && health.textModel === 'mock') {
     const fullCase = await request('cases/' + hallwayCase.id) as CaseFile;
@@ -64,12 +70,37 @@ async function main() {
     }]);
     const handoff = await patientTurn(`Could I talk to ${relative.name}?`);
     assert.equal(handoff.text, '');
-    assert.equal(handoff.toolCalls[0]?.name, 'relative_speak');
+    const relativeSpeech = handoff.toolCalls[0];
+    assert.equal(relativeSpeech?.name, 'relative_speak');
+    assert.equal(relativeSpeech.args.emotion, 'worried');
+    const authorized = fullCase.record.relatives.find(item => item.authorized);
+    assert.ok(authorized);
+    const afterNews = await patientTurn(`${authorized.name}, how are you feeling?`, {
+      badNewsDelivered: true, relativesPresent: [authorized.id],
+    });
+    const reaction = afterNews.toolCalls[0];
+    assert.equal(reaction?.name, 'relative_speak');
+    assert.equal(reaction.args.emotion, 'crying');
     const leave = await patientTurn(`${relative.name}, could you give us a moment?`);
     assert.deepEqual(leave.toolCalls.map(call => call.name), ['relative_speak', 'relative_action']);
     const absent = await patientTurn(`Could I talk to ${relative.name}?`, { relativesPresent: [] });
     assert.match(absent.text, /isn’t here/);
     assert.deepEqual(absent.toolCalls, []);
+    const invitation = await patientTurn(`${relative.name}, please come in.`, { relativesPresent: [] });
+    assert.deepEqual(invitation.toolCalls, [{ name: 'relative_action', args: { relative: relative.id, action: 'return' } }]);
+    const gait = await patientTurn('Could you stand up and take a few steps?');
+    assert.match(gait.text, /allowed me up yet/i);
+    assert.deepEqual(gait.toolCalls, []);
+    const withdrawn = await patientTurn('Can you tell me what happened?', { withdrawn: true });
+    assert.match(withdrawn.text, /like a break/i);
+    assert.deepEqual(withdrawn.toolCalls, [{ name: 'body_action', args: { action: 'turn_away' } }]);
+    const stillWithdrawn = await request('chat', {
+      caseId: fullCase.id,
+      state: { ...state, phase: 'conversation', location: 'room', persona: 'patient', withdrawn: true },
+      messages: [{ role: 'patient', text: withdrawn.text }, { role: 'student', text: 'Could you smile?' }],
+    }) as ChatResponse;
+    assert.match(stillWithdrawn.text, /like a break/i);
+    assert.deepEqual(stillWithdrawn.toolCalls, []);
     await request('chat', { caseId: fullCase.id, state: { ...state, persona: 'unknown-relative' }, messages: [] }, 400);
     if (!health.openai) {
       const session = {
@@ -85,11 +116,13 @@ async function main() {
   const log: SessionLog = {
     caseId, mode: 'training', setting: c?.setting ?? 'desk', startedAt: now, endedAt: now + 1000,
     transcript: text ? [{ speaker: 'patient', t: now, text }] : [],
-    tools: [], signals: [], trust: [{ t: now, value: 50, reason: 'Start' }], recordOpenMs: 0, screenStaringMs: 0,
+    tools: [{ t: now, call: { name: 'think', args: { text: 'I think they’re listening.' } } }],
+    signals: [], trust: [{ t: now, value: 50, reason: 'Start' }], recordOpenMs: 0, screenStaringMs: 0,
     entry: c?.setting === 'bed' ? 'knock_enter' : 'patient_enters',
     actions: [], phases: [], consent: {}, characterBreaks: [], rubric: [],
   };
-  await request('report', log, expectedStatus);
+  const report = await request('report', log, expectedStatus) as Report;
+  if (c) assert.deepEqual(report.thoughts, [{ t: now, text: 'I think they’re listening.' }]);
 }
 
 main().catch(error => {

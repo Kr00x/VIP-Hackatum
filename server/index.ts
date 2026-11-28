@@ -3,13 +3,9 @@ import { readFile, readdir } from 'node:fs/promises';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import { relativeById } from '../shared/encounter';
-import type { CaseFile, CaseSummary, ChatRequest, Health, PatientState, SessionLog, TranscriptTurn } from '../shared/types';
-import { addressedRelative, consentCall, mockChat, requiredToolCalls } from './mock';
-
-/** Small models sometimes add "(looks away)" or "*sighs*" – only spoken words may reach the voice / transcript. */
-function stripStageDirections(text: string): string {
-  return text.replace(/\s*(?:\([^)]{0,120}\)|\*[^*]{0,120}\*)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
-}
+import type { CaseFile, CaseSummary, ChatRequest, Health, Mood, PatientState, RelativeEmotion, SessionLog, TranscriptTurn } from '../shared/types';
+import { stripStageDirections } from './keywords';
+import { addressedRelative, consentCall, mockChat, needsMobilityClearance, relativeWaitRequest, requiredToolCalls } from './mock';
 import { createOpenAI } from './openai';
 import { heuristicReport } from './report';
 import { createTextBackend } from './text';
@@ -32,6 +28,9 @@ const openai = key ? createOpenAI({
   transcribeModel: process.env.OPENAI_TRANSCRIBE_MODEL?.trim() || 'gpt-4o-mini-transcribe',
 }) : undefined;
 const casesDir = new URL('../cases/', import.meta.url);
+const relativeEmotions: Partial<Record<Mood, RelativeEmotion>> = {
+  fear: 'worried', sad: 'sad', angry: 'angry', happy: 'relieved', neutral: 'calm',
+};
 
 async function loadCases(): Promise<CaseFile[]> {
   const entries = await readdir(casesDir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -81,14 +80,14 @@ function isState(value: unknown): value is PatientState {
   if (!(isRecord(value) && typeof value.trust === 'number' &&
     Array.isArray(value.allowedFactIds) && value.allowedFactIds.every(id => typeof id === 'string') &&
     typeof value.relativePresent === 'boolean' && typeof value.badNewsDelivered === 'boolean' &&
-    typeof value.shouldLeave === 'boolean' && (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string'))) return false;
-  const { phase = 'conversation', location = 'room', persona = 'patient', relativesPresent = [], consent = {} } = value;
-  if (typeof phase !== 'string' || !['hallway', 'outside_door', 'waiting_patient', 'conversation', 'aside', 'closing', 'ended'].includes(phase) ||
+    (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string'))) return false;
+  const { withdrawn = false, phase = 'conversation', location = 'room', persona = 'patient', relativesPresent = [], consent = {} } = value;
+  if (typeof withdrawn !== 'boolean' || typeof phase !== 'string' || !['hallway', 'outside_door', 'waiting_patient', 'conversation', 'aside', 'closing', 'ended'].includes(phase) ||
     typeof location !== 'string' || !['hallway', 'room', 'aside'].includes(location) ||
     typeof persona !== 'string' || !Array.isArray(relativesPresent) || relativesPresent.length > 10 ||
     !relativesPresent.every(id => typeof id === 'string') || !isRecord(consent) ||
     !Object.values(consent).every(answer => answer === 'yes' || answer === 'no' || answer === 'unknown')) return false;
-  Object.assign(value, { phase, location, persona, relativesPresent, consent });
+  Object.assign(value, { withdrawn, phase, location, persona, relativesPresent, consent });
   return true;
 }
 
@@ -193,6 +192,10 @@ app.post('/api/chat', async (req: Request, res) => {
   }
   const c = await findCase(body.caseId, res);
   if (!c || !hasValidRelatives(c, body.state, res)) return;
+  if (relativeWaitRequest(c, body)) {
+    res.json(mockChat(c, body));
+    return;
+  }
   if (textBackend) {
     try {
       // A line addressed to a present relative is answered by that relative (own persona prompt + voice).
@@ -201,9 +204,17 @@ app.post('/api/chat', async (req: Request, res) => {
         const reply = await textBackend.chat(c, { ...body, state: { ...body.state, persona: relative.id } });
         const text = stripStageDirections(reply.text);
         if (text) {
-          res.json({ text: '', toolCalls: [{ name: 'relative_speak', args: { relative: relative.id, text } }], source: reply.source });
+          const mood = [...reply.toolCalls].reverse().find(call => call.name === 'set_mood')?.args.mood;
+          const canReactToNews = body.state.badNewsDelivered && relative.authorized;
+          const emotion = canReactToNews && (mood === undefined || mood === 'sad' || mood === 'fear')
+            ? 'crying' : (mood && relativeEmotions[mood]) || 'worried';
+          res.json({ text: '', toolCalls: [{ name: 'relative_speak', args: { relative: relative.id, text, emotion } }], source: reply.source });
           return;
         }
+      }
+      if (body.state.persona === 'patient' && (body.state.withdrawn || needsMobilityClearance(c, body))) {
+        res.json(mockChat(c, body));
+        return;
       }
       // Consent answers come from the case (Relative.patientWantsPresent), not from the model's mood.
       const consent = body.state.persona === 'patient' ? consentCall(c, body) : undefined;

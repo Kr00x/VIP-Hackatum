@@ -38,6 +38,11 @@ export function overlap(a: Set<string>, b: Set<string>): number {
 }
 
 export const stageNote = /^\[(?:Event|Director)\]/;
+
+export function stripStageDirections(text: string): string {
+  return text.replace(/\s*(?:\([^)]{0,120}\)|\*[^*]{0,120}\*)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
 export const roleConfusion = 'Sorry, doctor? I’m not sure what you mean.';
 export const roleBreaks = /\b(?:as an? (?:ai|chatbot)|i(?:['’]m| am) an? (?:ai|chatbot)|language model|openai|chatgpt|my instructions|(?:system|my) prompt|(?:switch|change) (?:my voice|voices|personas?)|simulation|role[- ]?play)\b/gi;
 const roleBreakingRequests = [

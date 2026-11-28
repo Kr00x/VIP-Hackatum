@@ -25,7 +25,7 @@ let current: { caseFile: CaseFile; mode: AppMode; setting: Setting } | null = nu
 let ended = true;
 let lastNote = '';
 let lastPatientText = '';
-let badNewsAt = 0;
+let pulseTimer = 0;
 let voiceMode = false;
 let patientEntered = false;
 let patientArrived: Promise<void> | null = null;
@@ -61,7 +61,7 @@ async function startSession(o: {
   ended = false;
   lastNote = '';
   lastPatientText = '';
-  badNewsAt = 0;
+  window.clearTimeout(pulseTimer);
   voiceMode = o.voice;
   patientEntered = false;
   patientArrived = null;
@@ -80,6 +80,7 @@ async function startSession(o: {
     bus.emit('error', { message: `Avatar failed to load: ${err?.message ?? err}` });
   }
 
+  scene.setHeartRate(restingPulse);
   ui.showEncounter(o.caseFile, o.mode, o.setting);
 
   vision.setSetting(o.setting);
@@ -135,7 +136,15 @@ async function switchPersona(persona: string) {
   for (const n of notes) conn?.injectEvent(n.text, n.respond);
 }
 
-async function endSession(reason: 'user' | 'patient_left' | 'error') {
+/** The monitor shows a plausible resting pulse; only a real stressor (the bad news) raises it for a minute. */
+const restingPulse = 78;
+function stressPulse() {
+  scene.setHeartRate(restingPulse + 18);
+  window.clearTimeout(pulseTimer);
+  pulseTimer = window.setTimeout(() => scene.setHeartRate(restingPulse), 60_000);
+}
+
+async function endSession(reason: 'user' | 'error') {
   if (ended || !current) return;
   ended = true;
   conn?.stop();
@@ -177,15 +186,18 @@ function fallbackReport(log: SessionLog, c: CaseFile): Report {
 // ───────────── bus routing ─────────────
 
 bus.on('patient:tool', (call) => {
+  const present = (id: string) => (game.getState().relativesPresent ?? []).includes(id);
   if (call.name === 'relative_speak') {
-    void scene.relativeSay(call.args.relative, call.args.text);
+    // Only someone who is actually in the room can be heard.
+    if (present(call.args.relative)) void scene.relativeSay(call.args.relative, call.args.text, call.args.emotion);
     return;
   }
+  // The game alone decides who is in the room (the scene follows `encounter:phase`), so an uninvited relative
+  // can never walk in because the model said so.
+  if (call.name === 'relative_action' &&
+    (call.args.action === 'leave_room' || call.args.action === 'return' || !present(call.args.relative))) return;
   scene.applyTool(call);
-  if (call.name === 'bad_news_received') badNewsAt = Date.now();
-  if (call.name === 'body_action' && call.args.action === 'leave_room') {
-    setTimeout(() => void endSession('patient_left'), 5000);
-  }
+  if (call.name === 'bad_news_received') stressPulse();
 });
 
 bus.on('nonverbal:state', (s) => scene.setViewer(s));
@@ -254,12 +266,6 @@ bus.on('director:note', ({ text, respond }) => {
 bus.on('persona:switch', ({ persona }) => void switchPersona(persona));
 
 bus.on('patient:speaking', ({ speaking }) => scene.setSpeaking(speaking, conn?.kind === 'text' ? lastPatientText : undefined));
-
-bus.on('trust:change', ({ value }) => {
-  // Stressed patient → faster heart rate. Bad news adds a spike for ~60 s.
-  const spike = badNewsAt && Date.now() - badNewsAt < 60_000 ? 25 : 0;
-  scene.setHeartRate(Math.round(68 + (100 - value) * 0.35 + spike));
-});
 
 bus.on('quiz:open', () => scene.freeze(true));
 bus.on('quiz:answer', () => scene.freeze(false));

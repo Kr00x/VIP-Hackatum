@@ -28,7 +28,7 @@ export const PATIENT_TOOLS = [
     test: ['smile', 'raise_arms', 'follow_finger', 'squeeze_hands', 'show_teeth', 'walk'],
   }),
   tool('body_action', 'Move the patient’s avatar as appropriate.', {
-    action: ['sit_up', 'lie_back', 'limp_to_chair', 'stand_up', 'leave_room', 'wave_off'],
+    action: ['sit_up', 'lie_back', 'turn_away', 'face_doctor'],
   }),
   tool('think', 'Record a short private thought that is never spoken aloud.', { text: null }),
   tool('reveal_fact', 'Record a currently allowed fact that the patient is disclosing aloud.', { factId: null }),
@@ -36,8 +36,8 @@ export const PATIENT_TOOLS = [
     reaction: ['shock', 'denial', 'anger', 'silence'],
   }),
   tool('relative_speak', 'A relative who is present in the room says this line aloud in their own voice. Never say these words yourself.', {
-    relative: null, text: null,
-  }),
+    relative: null, text: null, emotion: ['calm', 'worried', 'sad', 'crying', 'angry', 'relieved'],
+  }, ['emotion']),
   tool('relative_action', 'Move the relative identified by their case ID, or have them comfort the patient.', {
     relative: null, action: ['leave_room', 'return', 'come_closer', 'comfort_patient'],
   }),

@@ -1,5 +1,5 @@
 import type {
-  AppMode, CaseFile, NonverbalSignal, PatientState, PatientToolCall, Phase, SessionLog, Setting,
+  AppEvents, AppMode, CaseFile, NonverbalSignal, PatientState, PatientToolCall, Phase, SessionLog, Setting,
   StudentAction, TranscriptTurn,
 } from '../../../shared/types';
 import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
@@ -42,9 +42,16 @@ const reactionNotes: Partial<Record<TrustAction, string>> = {
 };
 
 const callIn = /\bcome (on )?in\b/i;
-const askRelativeOut = /\b(give us a (moment|minute|few minutes)|(step|wait) (out|outside)|speak to (him|her|your (husband|wife|dad|father|mum|mother|son|daughter)) alone)\b/i;
-const inviteRelativeBack = /\b(come back in|bring (her|him|them) back|you can come back)\b/i;
+const askRelativeOut = /\b(give us (?:a (?:moment|minute)|(?:a )?few minutes)|(?:step|wait|waiting) (?:outside|in the (?:hallway|corridor))|step out|could we have (?:a moment|a minute) alone|leave us for (?:a moment|a minute|a few minutes))\b/;
+const speakAlone = /\b(?:speak|talk) (?:to|with) (.+?) alone\b/;
+const directInvitation = /^(?:(?:please|you can|could you|would you)\s+)?(?:come (?:back |on )?in\b|come back[\s,]*$|join us\b)|^would you like to join us\b/;
+const bringInside = /^(?:(?:please|could you|can you|would you)\s+)?bring (.+?) (?:back in|in|back)\s*(?:now|please)?\s*$/;
 const closing = /\b(any (other )?questions|we(['’]| wi)ll (see|follow)|take care|goodbye|bye for now)\b/i;
+const confidentialityItems = new Set(['private_setting', 'consent_before_disclosure', 'no_unauthorized_disclosure', 'no_hallway_details']);
+
+function withPatient(phase: Phase): boolean {
+  return phase === 'conversation' || phase === 'closing';
+}
 
 function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Required<GameDeps>) {
   const { now } = deps;
@@ -57,7 +64,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     c.record.relatives.filter(({ id }) => id).map(({ id }) => [id, 'unknown']),
   );
   const trust = clampTrust(c.trust.start);
-  const leaveThreshold = c.outcome.leavesIfTrustBelow;
+  const withdrawalThreshold = c.outcome.withdrawsIfTrustBelow;
   const state: PatientState = {
     ...start,
     consent,
@@ -65,7 +72,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     allowedFactIds: allowedFactIds(c.facts, trust, start.relativesPresent.length > 0),
     relativePresent: start.relativesPresent.length > 0,
     badNewsDelivered: false,
-    shouldLeave: leaveThreshold !== undefined && trust < leaveThreshold,
+    withdrawn: false,
   };
   const log: SessionLog = {
     caseId: c.id, mode, setting, startedAt, endedAt: 0,
@@ -89,7 +96,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   let screenStaring = false;
   let lastSampleAt = startedAt;
   let lastReactionAt = -Infinity;
-  let lastBehaviorHintAt = -Infinity;
+  let lastHintAt = -Infinity;
   let introduced = false;
   let quizTimer: ReturnType<typeof setTimeout> | undefined;
   let quizOpen = false;
@@ -114,9 +121,12 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
 
   function publishPhase(t: number): void {
     const { phase, location, relativesPresent } = state;
+    const pose = updateWithdrawal();
+    const waiting = waitingOutside.filter((id) => !relativesPresent.includes(id));
     log.phases.push({ t, phase, location, relativesPresent: [...relativesPresent] });
-    bus.emit('encounter:phase', { phase, location, relativesPresent: [...relativesPresent] });
+    bus.emit('encounter:phase', { phase, location, relativesPresent: [...relativesPresent], waitingOutside: waiting });
     bus.emit('patient:state', getState());
+    if (pose) announceWithdrawal(pose, t);
   }
 
   function setEncounter(t: number, phase: Phase, changes: Partial<Pick<
@@ -134,6 +144,38 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     bus.emit('director:note', { text, respond });
   }
 
+  function emitHint(hint: AppEvents['hint'], t: number, urgent = false): boolean {
+    if (!urgent && t - lastHintAt < tuning.hintCooldownMs) return false;
+    if (!urgent) lastHintAt = t;
+    bus.emit('hint', hint);
+    return true;
+  }
+
+  function updateWithdrawal(): 'turn_away' | 'face_doctor' | undefined {
+    if (!withPatient(state.phase) || withdrawalThreshold === undefined) return;
+    if (!state.withdrawn && state.trust < withdrawalThreshold) {
+      state.withdrawn = true;
+      return 'turn_away';
+    }
+    if (state.withdrawn && state.trust >= withdrawalThreshold + 12) {
+      state.withdrawn = false;
+      return 'face_doctor';
+    }
+  }
+
+  function announceWithdrawal(action: 'turn_away' | 'face_doctor', t: number): void {
+    // The tool listener logs this call once. Body actions do not change trust.
+    bus.emit('patient:tool', { name: 'body_action', args: { action } });
+    if (action === 'turn_away') {
+      note('[Director] You feel unheard. Answer very briefly and say you need a break. You stay where you are.');
+      if (mode === 'training') emitHint({
+        kind: 'warn', text: `${c.patient.name} has shut down. Acknowledge how they feel before going on.`,
+      }, t, true);
+    } else {
+      note('[Director] The doctor is winning you back. Open up a little again.');
+    }
+  }
+
   function relativeName(id: string): string {
     return relativeById(c, id)?.name ?? id;
   }
@@ -149,13 +191,19 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       : [...waitingOutside, ...ids];
     setEncounter(t, state.phase, { relativesPresent });
     note(returning
-      ? `[Event] ${names} come${singular ? 's' : ''} back into the room.`
+      ? `[Event] ${names} come${singular ? 's' : ''} into the room at the doctor's invitation.`
       : `[Event] ${names} step${singular ? 's' : ''} outside at the doctor's request.`);
+    if (returning && mode === 'training') {
+      for (const id of ids) {
+        if (relativeById(c, id)?.authorized || consent[id] === 'yes') continue;
+        emitHint({ kind: 'warn', text: `${c.patient.name} has not agreed to ${relativeName(id)} being here.` }, t, true);
+      }
+    }
   }
 
-  function handleStudentAction(action: StudentAction, t: number): void {
+  function handleStudentAction(action: StudentAction, t: number, relative?: string): void {
     const { phase, persona, relativesPresent } = state;
-    const inRoom = phase === 'conversation' || phase === 'closing';
+    const inRoom = withPatient(phase);
     const fromHallway = phase === 'hallway' || (phase === 'aside' && roomRelativesBeforeAside === undefined);
     let apply: (() => void) | undefined;
     switch (action) {
@@ -169,7 +217,10 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       case 'enter':
       case 'return_to_room':
         if (fromHallway && (action === 'enter' || phase === 'aside')) {
-          apply = () => setEncounter(t, 'outside_door', { location: 'room', persona: 'patient', relativesPresent: [persona] });
+          apply = () => {
+            waitingOutside = [...waitingOutside, ...relativesPresent];
+            setEncounter(t, 'outside_door', { location: 'room', persona: 'patient', relativesPresent: [] });
+          };
         } else if (action === 'enter' && phase === 'outside_door') {
           apply = () => {
             setEncounter(t, 'conversation');
@@ -182,7 +233,8 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
           apply = () => {
             roomRelativesBeforeAside = undefined;
             setEncounter(t, 'conversation', { location: 'room', persona: 'patient', relativesPresent: relatives });
-            note(`[Event] The doctor comes back into the room with ${relativeName(persona)}.`);
+            const company = relatives.includes(persona) ? ` with ${relativeName(persona)}` : '';
+            note(`[Event] The doctor comes back into the room${company}.`);
           };
         }
         break;
@@ -202,25 +254,26 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
         if (inRoom && relativesPresent.length) apply = () => moveRelatives(t, relativesPresent, false);
         break;
       case 'invite_relative_back':
-        if (inRoom && waitingOutside.length) apply = () => moveRelatives(t, waitingOutside, true);
+        if (inRoom && waitingOutside.length) apply = () => moveRelatives(t, relative ? [relative] : waitingOutside, true);
         break;
-      case 'take_relative_aside':
-        if (inRoom && relativesPresent.length) apply = () => {
+      case 'take_relative_aside': {
+        const companion = relativesPresent[0] ?? waitingOutside[0];
+        if (inRoom && companion) apply = () => {
           roomRelativesBeforeAside = relativesPresent;
-          const [relative] = relativesPresent;
-          setEncounter(t, 'aside', { location: 'aside', persona: relative, relativesPresent: [relative] });
+          setEncounter(t, 'aside', { location: 'aside', persona: companion, relativesPresent: [companion] });
         };
         break;
+      }
       case 'hand_hygiene':
       case 'sit_down':
       case 'stand_up':
         if (inRoom) apply = () => {
-          if (mode === 'training' && action === 'hand_hygiene') bus.emit('hint', { text: 'Hands disinfected', kind: 'good' });
+          if (mode === 'training' && action === 'hand_hygiene') emitHint({ text: 'Hands disinfected', kind: 'good' }, t);
         };
         break;
     }
     if (!apply) {
-      if (mode === 'training') bus.emit('hint', { text: 'Not possible here', kind: 'info' });
+      if (mode === 'training') emitHint({ text: 'Not possible here', kind: 'info' }, t);
       return;
     }
     log.actions.push({ t, action });
@@ -231,12 +284,42 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   function handleSpeechIntent(text: string, t: number): void {
     if (state.phase === 'waiting_patient' && callIn.test(text)) {
       bus.emit('student:action', { action: 'call_in' });
-    } else if (state.phase === 'conversation' && state.relativePresent && askRelativeOut.test(text)) {
+      return;
+    }
+    if (!withPatient(state.phase)) return;
+
+    const spoken = text.toLowerCase().trim();
+    const alone = spoken.match(speakAlone)?.[1];
+    const patientName = c.patient.name.toLowerCase();
+    const patientAlone = alone && (
+      alone === patientName || alone === patientName.split(/\s+/)[0] ||
+      /^(?:him|her|the patient|your (?:husband|wife|partner|dad|father|mum|mom|mother|son|daughter))$/.test(alone)
+    );
+    if (state.relativePresent && (askRelativeOut.test(spoken) || patientAlone)) {
       bus.emit('student:action', { action: 'ask_relative_out' });
-    } else if ((state.phase === 'conversation' || state.phase === 'closing') &&
-        waitingOutside.length && inviteRelativeBack.test(text)) {
-      bus.emit('student:action', { action: 'invite_relative_back' });
-    } else if (state.phase === 'conversation' && (state.badNewsDelivered || t >= warningAt) && closing.test(text)) {
+      return;
+    }
+    if (waitingOutside.length) {
+      for (const sentence of spoken.split(/[.!?]+/).map((part) => part.trim())) {
+        const brought = sentence.match(bringInside)?.[1];
+        const named = waitingOutside.find((id) => {
+          const name = relativeName(id).toLowerCase();
+          return [name, name.split(/\s+/)[0]].some((alias) =>
+            brought === alias || ((sentence.startsWith(`${alias},`) || sentence.startsWith(`${alias} `)) &&
+              directInvitation.test(sentence.slice(alias.length).replace(/^,?\s*/, ''))),
+          );
+        });
+        if (named) {
+          handleStudentAction('invite_relative_back', t, named);
+          return;
+        }
+        if (directInvitation.test(sentence) || (brought && /^(?:him|her|them)$/.test(brought))) {
+          bus.emit('student:action', { action: 'invite_relative_back' });
+          return;
+        }
+      }
+    }
+    if (state.phase === 'conversation' && (state.badNewsDelivered || t >= warningAt) && closing.test(text)) {
       setEncounter(t, 'closing');
     }
   }
@@ -252,12 +335,10 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   }
 
   function handleRelativeTool(call: Extract<PatientToolCall, { name: 'relative_action' }>, t: number): void {
-    if (state.phase !== 'conversation' && state.phase !== 'closing') return;
+    if (!withPatient(state.phase)) return;
     const { relative, action } = call.args;
     if (action === 'leave_room' && state.relativesPresent.includes(relative)) {
       moveRelatives(t, [relative], false);
-    } else if (action === 'return' && waitingOutside.includes(relative)) {
-      moveRelatives(t, [relative], true);
     }
   }
 
@@ -272,13 +353,11 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       consent: { ...log.consent }, characterBreaks: [...log.characterBreaks], rubric: [...log.rubric],
     });
     for (const result of log.rubric) {
-      if (previous.get(result.id) === result.met) continue;
-      bus.emit('rubric:update', result);
+      if (previous.get(result.id) !== result.met) bus.emit('rubric:update', result);
       if (mode !== 'training' || result.met !== false || rubricHints.has(result.id)) continue;
       const hint = RUBRIC.find(({ id }) => id === result.id)?.hint;
-      if (hint) {
+      if (hint && emitHint({ text: hint, kind: 'warn' }, t, confidentialityItems.has(result.id))) {
         rubricHints.add(result.id);
-        bus.emit('hint', { text: hint, kind: 'warn' });
       }
     }
   }
@@ -305,13 +384,12 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     if (trustChanged) {
       state.trust = change.value;
       state.allowedFactIds = allowedFactIds(c.facts, state.trust, state.relativePresent);
-      if (leaveThreshold !== undefined && state.trust < leaveThreshold) state.shouldLeave = true;
       log.trust.push({ t: now, value: change.value, reason: change.reason });
     }
 
-    const note = reactionNotes[action];
-    const reaction = note && !state.shouldLeave && now - lastReactionAt >= tuning.reactionCooldownMs
-      ? note : undefined;
+    const pose = updateWithdrawal();
+    const reaction = !pose && !state.withdrawn && now - lastReactionAt >= tuning.reactionCooldownMs
+      ? reactionNotes[action] : undefined;
     if (reaction) lastReactionAt = now;
 
     if (trustChanged) bus.emit('trust:change', change);
@@ -319,12 +397,10 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     if (active && (trustChanged || reaction)) {
       bus.emit('patient:state', reaction ? { ...getState(), nonverbalNote: reaction } : getState());
     }
+    if (pose) announceWithdrawal(pose, now);
 
     const hint = selectHint(mode, action);
-    if (active && hint && now - lastBehaviorHintAt >= tuning.hintCooldownMs) {
-      lastBehaviorHintAt = now;
-      bus.emit('hint', hint);
-    }
+    if (active && hint && !pose) emitHint(hint, now);
   }
 
   function accountTime(now: number): void {
@@ -433,7 +509,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
         const { cue, factId } = call.args;
         const topic = c.cues.find((entry) => entry.cue === cue && (!factId || entry.factId === factId));
         const hint = selectHint(mode, { cue, topic });
-        if (hint) bus.emit('hint', hint);
+        if (hint) emitHint(hint, t);
       }
       if (call.name === 'bad_news_received' && !state.badNewsDelivered) {
         state.badNewsDelivered = true;
@@ -462,8 +538,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     const t = now();
     sample(t);
     if (!timeWarningSent && t >= warningAt) {
-      timeWarningSent = true;
-      bus.emit('hint', { text: 'Two minutes remaining.', kind: 'info' });
+      timeWarningSent = emitHint({ text: 'Two minutes remaining.', kind: 'info' }, t);
     }
     flushRubric(t);
   }, tuning.sampleIntervalMs);
@@ -482,7 +557,6 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       clearTimeout(quizTimer);
       log.endedAt = now();
       accountTime(log.endedAt);
-      if (c.outcome.leavesRegardless) state.shouldLeave = true;
       setEncounter(log.endedAt, 'ended');
       evaluate(log.endedAt);
       return log;

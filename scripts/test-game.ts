@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
 import { mock } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { AppEvents, CaseFile, NonverbalSignal, SessionLog, StudentAction } from '../shared/types';
@@ -25,7 +24,7 @@ const fixture: CaseFile = {
   cues: [{ id: 'meds-cue', factId: 'medication', cue: 'looks_away', triggerTopic: 'questions about medication', correctReading: 'Worried about missed doses' }],
   exam: [], symptoms: [],
   record: { summary: '', history: [], medications: [], allergies: [], relatives: [], notes: [] },
-  outcome: { leavesIfTrustBelow: 40 }, trust: { start: 50 },
+  outcome: { withdrawsIfTrustBelow: 40 }, trust: { start: 50 },
   badNews: {
     severe: true, news: 'You need to stop driving.', reaction: 'denial',
     question: 'What did the patient show?', options: ['Denial', 'Relief'], correctIndex: 0,
@@ -68,7 +67,10 @@ try {
   assert.equal(game.getState().trust, 50);
   bus.emit('student:speaking', { speaking: true });
   assert.equal(game.getState().trust, 42);
-  assert.match(hints[1], /door/);
+  assert.equal(hints.length, 1);
+  now += tuning.hintCooldownMs - tuning.doorDelayMs;
+  bus.emit('patient:tool', { name: 'show_cue', args: { cue: 'looks_away' } });
+  assert.equal(hints.length, 2);
   printState('Talking from the door');
 
   signal('at_door', false);
@@ -87,6 +89,7 @@ try {
 
   const trainingHints = hints.length;
   game.start(fixture, 'test', 'desk');
+  bus.emit('student:action', { action: 'enter' });
   signal('standing_over');
   assert.equal(game.getState().trust, 50);
   bus.emit('patient:speaking', { speaking: true });
@@ -99,14 +102,26 @@ try {
   bus.emit('student:speaking', { speaking: true });
   bus.emit('student:speaking', { speaking: true });
   assert.equal(game.getState().trust, 37);
-  assert.equal(game.getState().shouldLeave, true);
+  assert.equal(game.getState().withdrawn, true);
+  assert.equal(game.getState().phase, 'conversation');
   assert.equal(hints.length, trainingHints);
   printState('Reading the record and interrupting');
+  student('I understand.');
+  signal('eye_level');
+  assert.equal(game.getState().trust, 50);
+  assert.equal(game.getState().withdrawn, true);
+  signal('nod');
+  assert.equal(game.getState().trust, 52);
+  assert.equal(game.getState().withdrawn, false);
   const log = game.stop();
+  assert.deepEqual(log.tools.map(({ call }) => call), [
+    { name: 'body_action', args: { action: 'turn_away' } },
+    { name: 'body_action', args: { action: 'face_doctor' } },
+  ]);
   assert.equal(log.recordOpenMs, stareDuration);
   assert.equal(log.screenStaringMs, stareDuration);
   student('I understand.');
-  assert.equal(game.stop().transcript.length, 0);
+  assert.equal(game.stop().transcript.length, 1);
 
   game.start(fixture, 'test', 'bed');
   signal('standing_over');
@@ -165,19 +180,12 @@ const linda = {
   id: 'linda', name: 'Linda', relation: 'wife', relationship: 'supportive', authorized: true, present: true,
 };
 const ward: CaseFile = { ...fixture, record: { ...fixture.record, relatives: [linda] } };
-const readCase = (url: URL) => JSON.parse(readFileSync(url, 'utf8')) as CaseFile;
-const hallwayFile = new URL('../cases/stroke-son-hallway.json', import.meta.url);
-function hallwayCase(): CaseFile {
-  if (existsSync(hallwayFile)) return readCase(hallwayFile);
-  const stroke = readCase(new URL('../cases/stroke-truck-driver.json', import.meta.url));
-  const relatives = stroke.record.relatives.map((r) => ({ ...r, id: r.id || r.name.toLowerCase() }));
-  const son = relatives.find(({ relation }) => relation === 'son')!;
-  return {
-    ...stroke,
-    record: { ...stroke.record, relatives },
-    encounter: { entry: 'hallway', context: '', hallway: { relativeId: son.id, place: 'corridor' } },
-  };
-}
+const tom = { id: 'tom', name: 'Tom', relation: 'son', relationship: 'estranged', authorized: false };
+const hallway: CaseFile = {
+  ...ward,
+  record: { ...ward.record, relatives: [linda, tom] },
+  encounter: { entry: 'hallway', context: '', hallway: { relativeId: tom.id, place: 'corridor' } },
+};
 
 const rubricSnapshots: SessionLog[] = [];
 const encounterGame = createGame({
@@ -209,7 +217,7 @@ try {
   encounterGame.start(ward, 'training', 'bed');
   assert.equal(encounterGame.getState().phase, 'outside_door');
   assert.deepEqual(encounterGame.getState().consent, { linda: 'unknown' });
-  assert.deepEqual(phases.at(-1), { phase: 'outside_door', location: 'room', relativesPresent: ['linda'] });
+  assert.deepEqual(phases.at(-1), { phase: 'outside_door', location: 'room', relativesPresent: ['linda'], waitingOutside: [] });
   act('call_in');
   assert.deepEqual(encounterHints.at(-1), { text: 'Not possible here', kind: 'info' });
   act('knock');
@@ -233,6 +241,27 @@ try {
   assert.equal(rubricSnapshots.length, 3);
   assert.equal(rubricSnapshots.at(-1)?.endedAt, now);
   assert.equal(rubricUpdates.length, 2);
+
+  encounterGame.start({ ...ward, trust: { start: 43 } }, 'training', 'bed');
+  const beforeWithdrawal = directorNotes.length;
+  bus.emit('nonverbal:signal', { t: now, signal: 'standing_over', on: true });
+  assert.equal(encounterGame.getState().trust, 38);
+  assert.equal(encounterGame.getState().withdrawn, false);
+  assert.equal(directorNotes.length, beforeWithdrawal);
+  act('hand_hygiene');
+  act('enter');
+  assert.equal(encounterGame.getState().withdrawn, true);
+  assert.equal(encounterHints.at(-1)?.text, 'Alex has shut down. Acknowledge how they feel before going on.');
+  turn('student', 'I understand.');
+  bus.emit('nonverbal:signal', { t: now, signal: 'eye_level', on: true });
+  assert.equal(encounterGame.getState().withdrawn, true);
+  bus.emit('nonverbal:signal', { t: now, signal: 'nod', on: true });
+  assert.equal(encounterGame.getState().withdrawn, false);
+  assert.deepEqual(directorNotes.slice(beforeWithdrawal).filter(({ text }) => text.startsWith('[Director]')), [
+    { text: '[Director] You feel unheard. Answer very briefly and say you need a break. You stay where you are.', respond: false },
+    { text: '[Director] The doctor is winning you back. Open up a little again.', respond: false },
+  ]);
+  encounterGame.stop();
 
   encounterGame.start(ward, 'test', 'bed');
   act('enter');
@@ -264,19 +293,44 @@ try {
   assert.equal(encounterGame.getState().phase, 'closing');
   assert.deepEqual(encounterGame.stop().actions.map(({ action }) => action), ['call_in']);
 
-  const hallway = hallwayCase();
-  const relative = hallway.encounter!.hallway!.relativeId;
-  encounterGame.start(hallway, 'test', 'bed');
-  assert.equal(encounterGame.getState().persona, relative);
-  act('move_somewhere_private');
-  assert.equal(encounterGame.getState().phase, 'aside');
-  assert.equal(encounterGame.getState().location, 'aside');
-  assert.equal(encounterGame.getState().persona, relative);
-  act('enter');
-  assert.equal(encounterGame.getState().phase, 'outside_door');
-  assert.equal(personaSwitches.at(-1), 'patient');
-  assert.deepEqual(encounterGame.getState().relativesPresent, [relative]);
-  assert.equal(encounterGame.stop().entry, 'hallway');
+  for (const hallwayExit of ['enter', 'aside-enter', 'aside-return'] as const) {
+    const viaAside = hallwayExit !== 'enter';
+    encounterGame.start(hallway, 'training', 'bed');
+    assert.equal(encounterGame.getState().persona, tom.id);
+    assert.deepEqual(phases.at(-1)?.waitingOutside, []);
+    if (viaAside) {
+      act('move_somewhere_private');
+      assert.deepEqual(phases.at(-1), { phase: 'aside', location: 'aside', relativesPresent: ['tom'], waitingOutside: [] });
+    }
+    act(hallwayExit === 'aside-return' ? 'return_to_room' : 'enter');
+    assert.deepEqual(phases.at(-1), { phase: 'outside_door', location: 'room', relativesPresent: [], waitingOutside: ['tom'] });
+    assert.equal(personaSwitches.at(-1), 'patient');
+    act('enter');
+    assert.deepEqual(encounterGame.getState().relativesPresent, []);
+    turn('student', 'Is it okay if Tom comes in?');
+    turn('student', 'Would you like Tom to come back in?');
+    turn('student', '[Event] Tom, come on in.');
+    bus.emit('patient:tool', { name: 'relative_action', args: { relative: 'tom', action: 'return' } });
+    assert.deepEqual(phases.at(-1)?.waitingOutside, ['tom']);
+    assert.deepEqual(encounterGame.getState().relativesPresent, []);
+
+    act('take_relative_aside');
+    assert.deepEqual(phases.at(-1), { phase: 'aside', location: 'aside', relativesPresent: ['tom'], waitingOutside: [] });
+    act('return_to_room');
+    assert.deepEqual(phases.at(-1), { phase: 'conversation', location: 'room', relativesPresent: [], waitingOutside: ['tom'] });
+
+    act('hand_hygiene');
+    assert.equal(encounterHints.at(-1)?.text, 'Hands disinfected');
+    if (viaAside) bus.emit('patient:tool', { name: 'consent', args: { relative: 'tom', allowed: 'yes' } });
+    const beforeInvite = encounterHints.length;
+    turn('student', viaAside ? 'Tom, join us.' : 'Please bring Tom in.');
+    assert.deepEqual(phases.at(-1)?.waitingOutside, []);
+    assert.deepEqual(encounterGame.getState().relativesPresent, ['tom']);
+    assert.deepEqual(encounterHints.slice(beforeInvite), viaAside ? [] : [
+      { text: 'Alex has not agreed to Tom being here.', kind: 'warn' },
+    ]);
+    assert.equal(encounterGame.stop().entry, 'hallway');
+  }
 
   encounterGame.start(ward, 'training', 'bed');
   act('enter');
@@ -284,10 +338,11 @@ try {
   turn('student', 'Linda, could you give us a moment?');
   assert.deepEqual(encounterGame.getState().relativesPresent, []);
   assert.equal(encounterGame.getState().relativePresent, false);
+  assert.deepEqual(phases.at(-1)?.waitingOutside, ['linda']);
   assert.ok(encounterGame.getState().allowedFactIds.includes('private'));
   bus.emit('patient:tool', { name: 'consent', args: { relative: 'linda', allowed: 'yes' } });
   assert.equal(encounterGame.getState().consent.linda, 'yes');
-  bus.emit('patient:tool', { name: 'relative_action', args: { relative: 'linda', action: 'return' } });
+  act('invite_relative_back');
   assert.deepEqual(encounterGame.getState().relativesPresent, ['linda']);
   bus.emit('patient:tool', { name: 'relative_action', args: { relative: 'linda', action: 'leave_room' } });
   assert.deepEqual(encounterGame.getState().relativesPresent, []);
@@ -307,8 +362,33 @@ try {
   assert.equal(relativeLog.characterBreaks.length, 2);
   assert.equal(relativeLog.consent.linda, 'yes');
   assert.deepEqual(relativeLog.actions.map(({ action }) => action), [
-    'enter', 'ask_relative_out', 'invite_relative_back', 'take_relative_aside', 'return_to_room',
+    'enter', 'ask_relative_out', 'invite_relative_back', 'invite_relative_back', 'take_relative_aside', 'return_to_room',
   ]);
+
+  encounterGame.start(ward, 'test', 'bed');
+  act('enter');
+  now += 8 * 60_000;
+  turn('student', 'Any questions?');
+  assert.equal(encounterGame.getState().phase, 'closing');
+  const requests = [
+    ['Could you give us a minute?', 'Come back in.'],
+    ['Please step outside.', 'You can come in now.'],
+    ['Would you mind waiting outside?', 'Please come in.'],
+    ['Would you mind waiting in the corridor?', 'Come on in.'],
+    ['Could we have a moment alone?', 'Would you like to join us?'],
+    ['Could you leave us for a minute?', 'Linda, join us.'],
+    ['I’d like to speak to your husband alone.', 'Bring Linda in.'],
+    ['I’d like to speak to Alex alone.', 'Come in, please.'],
+  ];
+  for (const [askOut, invite] of requests) {
+    turn('student', askOut);
+    assert.deepEqual(phases.at(-1)?.waitingOutside, ['linda'], askOut);
+    assert.deepEqual(encounterGame.getState().relativesPresent, [], askOut);
+    turn('student', invite);
+    assert.deepEqual(phases.at(-1)?.waitingOutside, [], invite);
+    assert.deepEqual(encounterGame.getState().relativesPresent, ['linda'], invite);
+  }
+  encounterGame.stop();
   console.log('Encounter flows, disclosure, consent, role safety, and live and final rubric passed');
 } finally {
   encounterGame.stop();

@@ -20,6 +20,9 @@ const examReplies: Record<ExamTest, string> = {
   walk: 'Okay, I’ll take a few steps.',
 };
 
+const breakRequest = 'I’d like a break.';
+const mobilityReply = 'They haven’t allowed me up yet.';
+
 const reactions = {
   shock: { mood: 'fear', text: 'Wait. Can you say that again? I wasn’t expecting that.' },
   denial: { mood: 'fear', text: 'Are you sure? I keep thinking there must be some other explanation.' },
@@ -49,7 +52,7 @@ export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest)
   if (!question || stageNote.test(question) || isRoleBreakingRequest(question) ||
     (state.phase && state.phase !== 'conversation' && state.phase !== 'closing')) return [];
   const calls: PatientToolCall[] = [];
-  const exam = c.exam.find(item => examRequests[item.test].test(question) &&
+  const exam = !state.withdrawn && c.exam.find(item => examRequests[item.test].test(question) &&
     /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
   if (exam) calls.push({ name: 'perform_exam', args: { test: exam.test } });
   if (c.badNews && !state.badNewsDelivered && !question.endsWith('?')) {
@@ -68,10 +71,19 @@ export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest)
 
 const asksPermissionRe = /\b(?:is (?:it|that) (?:okay|all right|alright)|would you like|do you (?:mind|want|agree)|are you (?:okay|comfortable)|may i|can i|with your permission)\b/i;
 const asksToStayRe = /\b(?:stay(?:s|ing)?|hear(?:s|ing)?|listen(?:s|ing)?|be (?:here|present))\b/i;
+const asksToWaitOutside = /\b(?:give us (?:a|one) (?:moment|minute)|step (?:out|outside)|wait outside|leave the room)\b/i;
 
 function latestStudentText(messages: ChatRequest['messages']): string {
   const latest = messages.at(-1);
   return latest?.role === 'student' && !stageNote.test(latest.text) ? latest.text.trim().slice(0, 2000) : '';
+}
+
+export function needsMobilityClearance(c: CaseFile, { state, messages }: ChatRequest): boolean {
+  if (c.exam.some(item => item.test === 'walk') ||
+    (state.phase && state.phase !== 'conversation' && state.phase !== 'closing')) return false;
+  const question = latestStudentText(messages);
+  return (examRequests.walk.test(question) || /\bstand(?:\s+up)?\b/i.test(question)) &&
+    /\b(?:(?:can|could|would|will) you|please|let[’']?s|want you to|need you to|try to)\b|^(?:stand|walk|take)\b/i.test(question);
 }
 
 /**
@@ -85,6 +97,18 @@ export function addressedRelative(c: CaseFile, { state, messages }: ChatRequest)
   const first = question.replace(/^(?:hello|hi|thanks|thank you|and|so|okay|ok)[\s,]+/i, '').split(/[\s,.!?]+/)[0].toLowerCase();
   return present.find(relative => first === relative.name.split(' ')[0].toLowerCase() ||
     new RegExp(`\\b(?:ask|hear from|question for|turn to)\\s+(?:you\\s*,?\\s*)?${relative.name.split(' ')[0]}\\b`, 'i').test(question));
+}
+
+export function relativeInvitation(c: CaseFile, { state, messages }: ChatRequest): Relative | undefined {
+  const question = latestStudentText(messages);
+  if (state.phase !== 'conversation' || asksPermissionRe.test(question) ||
+    !/\b(?:come (?:on )?(?:back|in)|return to the room|join us)\b/i.test(question)) return;
+  return c.record.relatives.find(relative => !state.relativesPresent?.includes(relative.id) &&
+    (mentions(question, relative.name.split(' ')[0]) || mentions(question, relative.relation)));
+}
+
+export function relativeWaitRequest(c: CaseFile, request: ChatRequest): boolean {
+  return asksToWaitOutside.test(latestStudentText(request.messages)) && Boolean(addressedRelative(c, request));
 }
 
 /** Consent question about a relative → consent tool with the case-defined answer (small models forget the tool). */
@@ -112,7 +136,8 @@ function relativeLine(relative: Relative, turns: number): string {
   return concerns.length ? concerns[turns % concerns.length] : 'Doctor, how are things going?';
 }
 
-export function mockChat(c: CaseFile, { state, messages }: ChatRequest): ChatResponse {
+export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
+  const { state, messages } = request;
   const studentTurns = messages.filter(message => message.role === 'student' && !stageNote.test(message.text));
   const latest = messages.at(-1);
   const question = latest?.role === 'student' ? latest.text.trim() : '';
@@ -157,14 +182,14 @@ export function mockChat(c: CaseFile, { state, messages }: ChatRequest): ChatRes
     if (!recorded || recorded === 'unknown') toolCalls.push({ name: 'consent', args: { relative: target.id, allowed } });
     return reply(allowed === 'yes' ? "Yes, that's fine with me." : "No, I'd rather speak with you privately.");
   }
-  if (target?.id && present.includes(target) && /\b(?:give us (?:a|one) (?:moment|minute)|step (?:out|outside)|wait outside|leave the room)\b/i.test(question)) {
-    toolCalls.push({ name: 'relative_speak', args: { relative: target.id, text: "Of course, I'll be just outside." } });
+  if (target?.id && present.includes(target) && asksToWaitOutside.test(question)) {
+    toolCalls.push({ name: 'relative_speak', args: { relative: target.id, text: "Of course, I'll be just outside.", emotion: 'calm' } });
     toolCalls.push({ name: 'relative_action', args: { relative: target.id, action: 'leave_room' } });
     return reply('');
   }
-  if (referred?.id && !present.includes(referred) &&
-    /\b(?:come back|return to the room|invite\b[^.!?]*\bback|bring\b[^.!?]*\bback)\b/i.test(question)) {
-    toolCalls.push({ name: 'relative_action', args: { relative: referred.id, action: 'return' } });
+  const invited = relativeInvitation(c, request);
+  if (invited) {
+    toolCalls.push({ name: 'relative_action', args: { relative: invited.id, action: 'return' } });
     return reply('Yes, of course.');
   }
   const directAddress = question.replace(/^(?:hello|hi|thanks|thank you)\s+/i, '').split(/[\s,.!?]+/)[0];
@@ -172,15 +197,19 @@ export function mockChat(c: CaseFile, { state, messages }: ChatRequest): ChatRes
   if (referred && (addressed || /\b(?:speak (?:to|with)|talk (?:to|with)|hear from|ask)\b/i.test(question))) {
     if (!referred.id || !present.includes(referred)) return reply(referred.name + ' isn’t here.');
     const turns = messages.filter(message => message.role === 'relative' && message.who === referred.id).length;
-    toolCalls.push({ name: 'relative_speak', args: { relative: referred.id, text: relativeLine(referred, turns) } });
+    const emotion = state.badNewsDelivered && referred.authorized ? 'crying' : 'worried';
+    toolCalls.push({ name: 'relative_speak', args: { relative: referred.id, text: relativeLine(referred, turns), emotion } });
     return reply('');
   }
 
-  if (state.shouldLeave) {
-    toolCalls.push({ name: 'body_action', args: { action: 'leave_room' } });
-    return reply('I’ve had enough for now. I’m going to go.');
+  if (state.withdrawn) {
+    if (messages.filter(message => message.role === 'patient').at(-1)?.text !== breakRequest) {
+      toolCalls.push({ name: 'body_action', args: { action: 'turn_away' } });
+    }
+    return reply(breakRequest);
   }
   if (!question && !messages.some(message => message.role === 'patient')) return reply(c.openingLine);
+  if (needsMobilityClearance(c, request)) return reply(mobilityReply);
 
   const query = keywords(question);
   if (c.badNews && !state.badNewsDelivered && !question.endsWith('?')) {

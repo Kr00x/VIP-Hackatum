@@ -1,6 +1,6 @@
-import { Vector3, type Object3D } from 'three';
+import { CatmullRomCurve3, Vector3, type Object3D } from 'three';
 import { startOf } from '../../../shared/encounter';
-import type { CaseFile, Location, Phase, Posture, RelativeAction, Setting, StudentAction, Zone } from '../../../shared/types';
+import type { CaseFile, Location, Phase, RelativeAction, Setting, StudentAction } from '../../../shared/types';
 import { animate, ease, playEffect, route } from './effects';
 import type { createPatient } from './patient';
 import type { createRelatives } from './relatives';
@@ -11,21 +11,20 @@ type Frame = { position: Vector3; target: Vector3 };
 const frame = (x: number, y: number, z: number, tx: number, ty: number, tz: number): Frame =>
   ({ position: new Vector3(x, y, z), target: new Vector3(tx, ty, tz) });
 const roomFrames = {
-  bed: frame(1.22, 1.27, 1.92, -0.17, 1.14, -0.13),
-  desk: frame(0.28, 1.27, 2.12, 0, 0.96, 0),
+  bed: frame(0.63, 1.54, 2.22, -0.16, 1.34, -0.36),
+  desk: frame(0.28, 1.34, 2.35, -0.08, 1.14, -0.12),
 };
 const frames = {
   door: frame(-1.97, 1.59, -5.64, -1.73, 1.48, -2.82),
   hallway: frame(-5.6, 1.60, -5.06, -2.7, 1.42, -3.95),
   aside: frame(14.36, 1.60, 2.10, 14.0, 1.28, -0.68),
-  threshold: frame(doorPosition.x, 1.64, -3.3, doorPosition.x, 1.56, -1.5),
-  inside: frame(-1.75, 1.64, 0.6, -0.05, 1.2, -0.05),
-  clinicDoor: frame(0.28, 1.27, 2.12, -0.88, 1.09, -0.60),
+  clinicDoor: frame(0.28, 1.34, 2.35, -0.88, 1.32, -0.60),
 };
 const hallwayStart = new Vector3(-0.42, 0, -4.24);
 const hallwaySpot = new Vector3(-3.53, 0, -4.38);
 const asideSpot = new Vector3(14.57, 0, -0.45);
 const patientChair = new Vector3();
+const wardAisle = new Vector3(-1.76, 0, -1.48);
 const placeOf = (phase: Phase, location: Location): Place => phase === 'outside_door' ? 'door' : location;
 
 export function createEncounter(
@@ -43,48 +42,34 @@ export function createEncounter(
   let waiting = waitingAtStart;
   let waited = false;
   let knock = 0;
-  let active = start.persona;
-  let localSpeaker: string | undefined;
-  let visible: string | undefined;
-  let movingRelative = false;
+  const visible = new Set<string>();
   let hallwayApproach = place === 'hallway';
-  const outside = new Set<string>();
+  const slots = c.record.relatives.map(relative => relative.id);
   let queue = Promise.resolve();
   let scheduled = false;
-  let busy = 0;
   let roomView = waiting ? frames.clinicDoor : roomFrames[setting];
-  let atRoomDoor = false;
   let enteringPatient = false;
   let standing = false;
-  let lastZone: Zone | undefined;
   const door = room.door;
   const limp = c.symptoms.includes('limp');
 
   const tween = (ms: number, update: (progress: number) => void) => animate(ms, signal, frozen, update);
   const sound = (kind: 'knock' | 'hygiene') => playEffect(context, kind, signal);
   function enqueue(work: () => Promise<void>) {
-    busy++;
     queue = queue.then(async () => {
       if (!signal.aborted) await work();
-    }).catch(error => console.warn('[scene] Encounter animation failed', error)).finally(() => {
-      busy--;
-      if (!busy && !signal.aborted) {
-        try { placeRelative(); }
-        catch (error) { console.warn('[scene] Relative placement failed', error); }
-      }
-    });
+    }).catch(error => console.warn('[scene] Encounter animation failed', error));
     return queue;
   }
   function setView(next: Frame) {
     view.position.copy(next.position);
     view.target.copy(next.target);
   }
-  function viewTo(next: Frame, ms: number, bob = false) {
+  function viewTo(next: Frame, ms: number) {
     const from = { position: view.position.clone(), target: view.target.clone() };
     return tween(ms, t => {
       const progress = ease(t);
       view.position.lerpVectors(from.position, next.position, progress);
-      if (bob) view.position.y += Math.sin(t * Math.PI * 6) * Math.sin(Math.PI * t) * 0.024;
       view.target.lerpVectors(from.target, next.target, progress);
     });
   }
@@ -93,45 +78,45 @@ export function createEncounter(
     return tween(360, t => { door.rotation.y = from + (angle - from) * ease(t); });
   }
   function showPatient() {
-    if (patientArmature) patientArmature.visible = place === 'room' && !waiting && !patient?.departed;
+    if (patientArmature) patientArmature.visible = place === 'room' && !waiting && phase !== 'ended';
   }
-  function spot() {
-    if (place === 'hallway') return hallwaySpot;
-    if (place === 'aside') return asideSpot;
-    // Bed: far side of the bed near the head end, so she never stands between the door / bedside camera and the patient.
-    return setting === 'bed' ? new Vector3(1.02, 0, 0.35) : new Vector3(0.67, 0, -0.69);
+  function spot(id: string) {
+    const slot = Math.max(0, slots.indexOf(id));
+    const side = slot % 2 === 0 ? 1 : -1;
+    const row = Math.floor(slot / 2) * 0.55;
+    if (place === 'hallway') return hallwaySpot.clone().add(new Vector3(row, 0, -0.55 * slot));
+    if (place === 'aside') return asideSpot.clone().add(new Vector3(-1.1 * slot, 0, -row));
+    return setting === 'bed'
+      ? new Vector3(side > 0 ? 0.91 : -1.38, 0, -0.43 - row)
+      : new Vector3(side * 0.91, 0, -0.51 - row);
   }
-  function faceViewer(armature: Object3D) {
-    armature.rotation.y = Math.atan2(view.position.x - armature.position.x, view.position.z - armature.position.z);
+  function faceViewer(armature: Object3D, eye = view.position) {
+    armature.rotation.y = Math.atan2(eye.x - armature.position.x, eye.z - armature.position.z);
   }
-  function chooseRelative() {
-    if (place === 'door' || phase === 'ended') return undefined;
-    return [localSpeaker, active, visible, ...wanted].find(id => id && wanted.has(id) && relatives.has(id));
+  function showRelative(id: string, at: Vector3, eye?: Vector3) {
+    const actor = relatives.armature(id);
+    if (!actor) return;
+    actor.position.copy(at);
+    faceViewer(actor, eye);
+    actor.visible = true;
+    visible.add(id);
+    relatives.refreshGaze();
   }
-  function showRelative(id: string | undefined, at?: Vector3) {
-    if (visible !== id) {
-      const previous = visible && relatives.armature(visible);
-      if (previous) previous.visible = false;
-      visible = id;
-      relatives.refreshGaze();
-    }
-    const actor = id && relatives.armature(id);
-    if (actor) {
-      if (at) actor.position.copy(at);
-      faceViewer(actor);
-      actor.visible = true;
-    }
+  function hideRelative(id: string) {
+    const actor = relatives.armature(id);
+    if (actor) actor.visible = false;
+    visible.delete(id);
   }
-  function placeRelative() {
-    if (movingRelative) return;
-    const next = chooseRelative();
-    if (next !== visible) showRelative(next, hallwayApproach ? hallwayStart : spot());
+  function placeRelatives(eye?: Vector3) {
+    for (const id of visible) hideRelative(id);
+    if (place === 'door' || place !== wantedPlace || phase === 'ended') return;
+    for (const id of wanted) showRelative(id, hallwayApproach ? hallwayStart : spot(id), eye);
   }
   function placeAt(next: Place, nextFrame?: Frame) {
     place = next;
     setView(nextFrame ?? (next === 'room' ? roomView : frames[next]));
     showPatient();
-    showRelative(chooseRelative(), hallwayApproach ? hallwayStart : spot());
+    placeRelatives();
   }
   async function crossfade(next: Place) {
     if (next === place) return;
@@ -146,21 +131,36 @@ export function createEncounter(
     }
   }
   async function enter() {
-    if (place === 'hallway') return crossfade('door');
-    if (place !== 'door') return;
+    if (place === 'hallway' && wantedPlace === 'door') return crossfade('door');
+    if (place !== 'door' || wantedPlace !== 'room') return;
     await doorTo(-1.75);
     if (signal.aborted) return;
-    // Let the furniture and patient appear through the open door before crossing it.
-    if (patientArmature && !waiting && !patient?.departed) patientArmature.visible = true;
-    await viewTo(frames.threshold, 660, true);
-    if (signal.aborted) return;
+    if (wantedPlace !== 'room') {
+      await doorTo(0);
+      return;
+    }
     place = 'room';
-    roomView = frames.inside;
-    atRoomDoor = true;
-    standing = true;
-    placeRelative();
-    await viewTo(roomView, 870, true);
-    if (!signal.aborted) await doorTo(0);
+    showPatient();
+    placeRelatives(roomView.position);
+    const walk = new CatmullRomCurve3([
+      view.position.clone(), new Vector3(doorPosition.x, 1.62, doorPosition.z),
+      new Vector3(wardAisle.x, 1.62, wardAisle.z), new Vector3(-1.98, 1.61, 0.55),
+      new Vector3(-1.45, 1.57, 1.88), roomView.position,
+    ]);
+    const startTarget = view.target.clone();
+    const direction = new Vector3();
+    await tween(3000, t => {
+      const progress = ease(t);
+      walk.getPointAt(progress, view.position);
+      walk.getTangentAt(progress, direction);
+      view.target.copy(view.position).addScaledVector(direction, 2.3);
+      view.target.lerp(startTarget, 1 - Math.min(1, progress * 9));
+      view.target.lerp(roomView.target, ease(Math.max(0, (progress - 0.42) / 0.58)));
+    });
+    if (!signal.aborted) {
+      setView(roomView);
+      await doorTo(0);
+    }
   }
   async function patientEnter() {
     if (!waiting || setting !== 'desk') return;
@@ -202,7 +202,6 @@ export function createEncounter(
   async function moveRelative(id: string, points: Vector3[], ms: number, depart = false) {
     const actor = relatives.armature(id);
     if (!actor) return;
-    movingRelative = true;
     const walk = route(points);
     showRelative(id, points[0]);
     try {
@@ -210,7 +209,7 @@ export function createEncounter(
         const step = walk(t);
         actor.position.copy(step.position);
         actor.position.y += Math.abs(Math.sin(t * Math.PI * (ms / 200))) * Math.sin(t * Math.PI) * 0.035;
-        relatives.setStride(t * Math.PI * (ms / 200), Math.min(1, t * 8, (1 - t) * 8));
+        relatives.setStride(id, t * Math.PI * (ms / 200), Math.min(1, t * 8, (1 - t) * 8));
         const heading = t < 0.86 || depart ? step.yaw
           : Math.atan2(view.position.x - actor.position.x, view.position.z - actor.position.z);
         const angle = heading - actor.rotation.y;
@@ -218,56 +217,57 @@ export function createEncounter(
       });
       if (signal.aborted) return;
       actor.position.copy(points[points.length - 1]);
-      if (depart) showRelative(undefined);
+      if (depart) hideRelative(id);
       else faceViewer(actor);
     } finally {
-      movingRelative = false;
-      relatives.setStride(0, 0);
+      relatives.setStride(id, 0, 0);
     }
   }
+  function relativePath(at: Vector3) {
+    const path = [corridorThreshold, doorPosition, wardAisle];
+    if (at.x > -0.7) path.push(new Vector3(at.x, 0, -1.48));
+    path.push(at);
+    return path;
+  }
   async function relativeAction(id: string, action: RelativeAction) {
-    if (action === 'leave_room') {
-      outside.add(id);
-      wanted.delete(id);
-      const actor = relatives.armature(id);
-      if (place !== 'room' || visible !== id || !actor) return placeRelative();
-      await doorTo(-1.75);
-      if (signal.aborted) return;
-      await moveRelative(id, [actor.position.clone(), new Vector3(-1.40, 0, -1.94), doorPosition, corridorThreshold], 1550, true);
-      if (signal.aborted) return;
-      await doorTo(0);
-      if (!signal.aborted) placeRelative();
-    } else if (action === 'return') {
-      outside.delete(id);
-      wanted.add(id);
-      if (place !== 'room' || visible === id || !relatives.has(id)) return placeRelative();
-      await doorTo(-1.75);
-      if (signal.aborted) return;
-      await moveRelative(id, [corridorThreshold, doorPosition, new Vector3(-1.40, 0, -1.94), spot()], 1550);
-      if (!signal.aborted) await doorTo(0);
-    } else {
-      const actor = relatives.armature(id);
-      if (!actor || visible !== id) return;
-      const from = actor.position.clone();
-      const person = patientArmature?.position ?? patientChair;
-      const to = action === 'comfort_patient' && place === 'room'
-        ? new Vector3(person.x + (setting === 'bed' ? -0.62 : 0.61), 0, person.z - 0.18)
-        : from.clone().lerp(new Vector3(view.position.x, 0, view.position.z), 0.19);
-      await moveRelative(id, [from, to], 680);
-      if (!signal.aborted && action === 'comfort_patient') relatives.avatar(id)?.playGesture('side', 1.25, true, 320);
+    if (action === 'leave_room' || action === 'return') return; // Phase updates own who enters and leaves.
+    const actor = relatives.armature(id);
+    if (!actor || !visible.has(id) || !wanted.has(id)) return;
+    if (action === 'comfort_patient') {
+      relatives.avatar(id)?.playGesture('side', 1.25, true, 320);
+      return;
     }
+    const from = actor.position.clone();
+    const to = from.clone().lerp(new Vector3(view.position.x, 0, view.position.z), 0.10);
+    to.x = from.x;
+    await moveRelative(id, [from, to], 680);
   }
   async function sync() {
     if (wantedPlace === 'room' && place === 'door') await enter();
     else await crossfade(wantedPlace);
     if (signal.aborted) return;
+    showPatient();
     if (phase === 'conversation' && place === 'room' && waiting) await patientEnter();
     if (signal.aborted) return;
-    if (place === 'room' && visible && !wanted.has(visible)) await relativeAction(visible, 'leave_room');
+    if (place !== 'room' || phase === 'ended') {
+      placeRelatives();
+      return;
+    }
+    const departures = [...visible].filter(id => !wanted.has(id));
+    const arrivals = [...wanted].filter(id => !visible.has(id) && relatives.has(id));
+    if (!departures.length && !arrivals.length) return;
+    await doorTo(-1.75);
     if (signal.aborted) return;
-    const next = [...wanted].find(id => id !== visible && outside.has(id) && relatives.has(id));
-    if (place === 'room' && next) await relativeAction(next, 'return');
-    if (!signal.aborted) placeRelative();
+    for (const id of departures) {
+      const actor = relatives.armature(id);
+      if (actor && !wanted.has(id)) await moveRelative(id, relativePath(actor.position.clone()).reverse(), 2050, true);
+      if (signal.aborted || wantedPlace !== 'room') break;
+    }
+    for (const id of arrivals) {
+      if (signal.aborted || wantedPlace !== 'room') break;
+      if (wanted.has(id)) await moveRelative(id, relativePath(spot(id)), 2050);
+    }
+    if (!signal.aborted) await doorTo(0);
   }
   function perform(action: StudentAction): Promise<void> {
     switch (action) {
@@ -290,10 +290,9 @@ export function createEncounter(
       case 'sit_down':
       case 'stand_up': return enqueue(async () => {
         const nextStanding = action === 'stand_up';
-        if (nextStanding === standing && !atRoomDoor) return;
+        if (nextStanding === standing) return;
         standing = nextStanding;
         if (place !== 'room') return;
-        atRoomDoor = false;
         const base = waiting ? frames.clinicDoor : roomFrames[setting];
         const next = { position: base.position.clone(), target: base.target.clone() };
         next.position.y += standing ? 0.35 : 0;
@@ -301,25 +300,6 @@ export function createEncounter(
         roomView = next;
         return viewTo(next, 590);
       });
-      case 'ask_relative_out': return enqueue(async () => {
-        const left = new Set([...wanted, ...(visible ? [visible] : [])]);
-        const visibleAtStart = visible;
-        for (const id of left) {
-          wanted.delete(id);
-          outside.add(id);
-        }
-        if (visibleAtStart) await relativeAction(visibleAtStart, 'leave_room');
-      });
-      case 'invite_relative_back': return enqueue(async () => {
-        const ids = [...outside];
-        for (const id of ids) wanted.add(id);
-        const next = ids.find(id => relatives.has(id));
-        if (next) await relativeAction(next, 'return');
-        for (const id of ids) outside.delete(id);
-      });
-      case 'take_relative_aside':
-      case 'move_somewhere_private': return enqueue(() => crossfade('aside'));
-      case 'return_to_room': return enqueue(() => crossfade(wantedPlace === 'door' ? 'door' : 'room'));
       default: return Promise.resolve();
     }
   }
@@ -328,35 +308,17 @@ export function createEncounter(
   return {
     view,
     get place() { return place; },
-    get visible() { return visible; },
-    get activeSpeaker() { return active; },
-    get wideView() { return waiting || enteringPatient || atRoomDoor; },
+    get relativesPresent() { return [...visible].filter(id => wanted.has(id)); },
+    get activeSpeaker() { return start.persona; },
+    get wideView() { return waiting || enteringPatient; },
     get patientVisible() { return !!patientArmature?.visible; },
-    /** Webcam distance moves the student in the room: close to the camera = at the bedside, far = by the door. */
-    approach(zone: Zone, posture: Posture) {
-      if (place !== 'room' || waiting || enteringPatient || setting !== 'bed' || zone === lastZone) return;
-      if (zone !== 'bedside' && zone !== 'door') return;
-      lastZone = zone;
-      if (zone === 'bedside' && atRoomDoor) void enqueue(async () => {
-        atRoomDoor = false;
-        standing = !(posture === 'low' || posture === 'seated');
-        const next = { position: roomFrames.bed.position.clone(), target: roomFrames.bed.target.clone() };
-        if (standing) { next.position.y += 0.35; next.target.y += 0.14; }
-        roomView = next;
-        await viewTo(next, 900, true);
-      });
-      else if (zone === 'door' && !atRoomDoor) void enqueue(async () => {
-        atRoomDoor = true;
-        roomView = frames.inside;
-        await viewTo(frames.inside, 900, true);
-      });
-    },
     ready() {
-      placeRelative();
+      placeRelatives();
       if (hallwayApproach) void enqueue(async () => {
         try {
-          const id = chooseRelative();
-          if (place === 'hallway' && id) await moveRelative(id, [hallwayStart, hallwaySpot], 1700);
+          if (place === 'hallway' && wantedPlace === 'hallway') {
+            for (const id of wanted) await moveRelative(id, [hallwayStart, spot(id)], 1700);
+          }
         } finally {
           hallwayApproach = false;
         }
@@ -372,8 +334,7 @@ export function createEncounter(
       const present = new Set(ids);
       const resetWaiting = next === 'waiting_patient' && setting === 'desk' && !waiting;
       if (next === phase && nextPlace === wantedPlace && present.size === wanted.size
-        && [...present].every(id => wanted.has(id))
-        && (busy > 0 || (place === nextPlace && !resetWaiting && visible === chooseRelative()))) return;
+        && [...present].every(id => wanted.has(id)) && !resetWaiting) return;
       if (resetWaiting) {
         waiting = true;
         roomView = frames.clinicDoor;
@@ -399,13 +360,5 @@ export function createEncounter(
     perform,
     patientEnter: () => enqueue(patientEnter),
     relativeAction: (id: string, action: RelativeAction) => enqueue(() => relativeAction(id, action)),
-    setActive(id: string) {
-      active = id;
-      if (!busy) placeRelative();
-    },
-    setLocalSpeaker(id?: string) {
-      localSpeaker = id;
-      if (!busy) placeRelative();
-    },
   };
 }

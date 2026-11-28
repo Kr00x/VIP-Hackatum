@@ -3,6 +3,23 @@ import { buildInstructions } from '../shared/patientPrompt';
 import { toolsFor } from '../shared/patientTools';
 import type { CaseFile, PatientState, TranscriptTurn } from '../shared/types';
 
+/**
+ * Hackathon Wi-Fi / VPN drops DNS or the TCP connect now and then ("fetch failed": ENOTFOUND, ETIMEDOUT).
+ * Retry those network errors twice with a short pause; HTTP errors from OpenAI are not retried.
+ */
+export async function withNetworkRetry(request: () => Promise<Response>, attempts = 3): Promise<Response> {
+  for (let i = 1; ; i++) {
+    try {
+      return await request();
+    } catch (error) {
+      const network = error instanceof TypeError && /fetch failed/i.test(error.message);
+      if (!network || i >= attempts) throw error;
+      console.warn(`[openai] network error (${String((error as any).cause?.code ?? error.message)}), retry ${i}/${attempts - 1}`);
+      await new Promise((resolve) => setTimeout(resolve, 800 * i));
+    }
+  }
+}
+
 export function createOpenAI(config: { key: string; realtimeModel: string; transcribeModel: string }) {
   return {
     async realtime(c: CaseFile, state: PatientState, sdp: string, history?: TranscriptTurn[]): Promise<string> {
@@ -20,18 +37,18 @@ export function createOpenAI(config: { key: string; realtimeModel: string; trans
           output: { voice },
         },
       }));
-      const response = await fetch(`https://api.openai.com/v1/realtime/calls?model=${encodeURIComponent(config.realtimeModel)}`, {
+      const response = await withNetworkRetry(() => fetch(`https://api.openai.com/v1/realtime/calls?model=${encodeURIComponent(config.realtimeModel)}`, {
         method: 'POST', headers: { Authorization: `Bearer ${config.key}` }, body: form, signal: AbortSignal.timeout(25_000),
-      });
+      }));
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`OpenAI realtime/calls returned HTTP ${response.status}`);
+        const detail = (await response.text().catch(() => '')).slice(0, 300);
+        throw new Error(`OpenAI realtime/calls returned HTTP ${response.status} ${detail}`);
       }
       return response.text();
     },
 
     async tts(text: string, voice: string, instructions?: string): Promise<ArrayBuffer> {
-      const response = await fetch('https://api.openai.com/v1/audio/speech', {
+      const response = await withNetworkRetry(() => fetch('https://api.openai.com/v1/audio/speech', {
         method: 'POST',
         headers: { Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -39,7 +56,7 @@ export function createOpenAI(config: { key: string; realtimeModel: string; trans
           voice, input: text, instructions, response_format: 'mp3',
         }),
         signal: AbortSignal.timeout(20_000),
-      });
+      }));
       if (!response.ok) {
         await response.body?.cancel();
         throw new Error(`Audio speech returned HTTP ${response.status}`);

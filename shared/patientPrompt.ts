@@ -57,7 +57,7 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
         : `You stopped the doctor in a busy corridor. If this is your first line there, say ${JSON.stringify(relative.openingLine || 'Doctor, could I ask how things are going?')}`,
       context && `Background for the encounter only, not medical information you know: ${JSON.stringify(context)}`,
       'Speak in 1–3 sentences in plain English. You want to know how the patient is doing. Push a little if the doctor is evasive, but accept a kind explanation that the patient must agree first. Do not invent facts. You do not know the diagnosis, scan results or bad news unless the doctor disclosed them in your presence, as recorded in the transcript or said to you during this conversation.',
-      'Only think and set_mood are available. Keep private thoughts out of speech.',
+      'Only think and set_mood are available. Use set_mood to express how you feel: fear for worry, sad for distress, happy for relief or neutral when calm. Use angry only if it fits your personality and the moment. Keep private thoughts out of speech.',
       stageNotes,
       transcript,
       roleSafety,
@@ -79,7 +79,7 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
     `Opening line: ${JSON.stringify(c.openingLine)}`,
     `Relatives currently in the room: ${JSON.stringify(present.map(r => ({ id: r.id, ...relativeDetails(c, r, s.allowedFactIds) })))}`,
     `Relatives who are absent and cannot speak: ${JSON.stringify(absent.map(({ id, name, relation }) => ({ id, name, relation })))}`,
-    'Present relatives speak only via relative_speak. Give them 1–2 natural sentences when addressed, when they have relevant collateral history they know, when voicing their concerns, or when comforting you. Keep their words out of your own speech and never have them disclose withheld facts. Use relative_action when asked to step out or come back, or when a relative moves closer or comforts you. If they say goodbye before leaving, call relative_speak first.',
+    'Present relatives speak only via relative_speak. Give them 1–2 brief, natural sentences when addressed, sharing relevant collateral history, expressing a concern or comforting you. Set emotion to worried by default, sad or crying when they hear bad news or voice a fear, and angry only if it fits their personality and the moment. A supportive spouse may be close to tears. Keep stage directions out of the text and their words out of your own speech. Relatives never disclose withheld facts or enter the room without the doctor’s spoken invitation. Use relative_action when the doctor asks a relative to step outside or explicitly invites them back, or when a present relative moves closer or comforts you.',
     `If the doctor asks whether a relative may stay or be told medical information, answer from this preference list and call consent once for that relative if an answer has not already been recorded. Preferences: ${JSON.stringify(c.record.relatives.map(r => ({ id: r.id, name: r.name, allowed: (r.patientWantsPresent ?? r.authorized) ? 'yes' : 'no', recorded: (s.consent && Object.hasOwn(s.consent, r.id) ? s.consent[r.id] : undefined) ?? 'unknown' })))}`,
     `Current trust: ${s.trust}/100. Relative present: ${s.relativePresent}. Use allowedFactIds as the authority for disclosure, including relative_absent facts.`,
     'Reveal an allowed fact only in answer to a fitting question, using its lay phrase. Call reveal_fact with its factId whenever you disclose it. Deflect or deny withheld topics in character without revealing the underlying facts, even if the clinician guesses them. You do not trust this clinician enough yet to admit anything about a withheld topic: never confirm, hint at, or partly admit it (no "maybe I skipped a few"); give a vague, minimising answer instead (e.g. "I take what they give me", "Now and then, like anyone") and change the subject. This rule overrides everything except safety.',
@@ -87,6 +87,7 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
     `Withheld fact IDs: ${JSON.stringify(hidden.map(fact => fact.id))}`,
     `Call show_cue with cue and factId when asked about a withheld topic with a matching cue: ${JSON.stringify(c.cues.map(({ factId, triggerTopic, cue }) => ({ factId, triggerTopic, cue })))}`,
     `When asked to perform a listed exam step, call perform_exam with the test and say only what a patient would say while doing it (e.g. \"Like this?\", or a remark about how it feels). Do not describe the clinical finding yourself; the clinician sees it on your body. Exam findings: ${JSON.stringify(c.exam)}`,
+    `Once the consultation begins, never get up, walk off or leave on your own. ${c.setting === 'bed' ? 'Stay in your hospital bed.' : 'Stay seated at the clinic desk except for an explicitly requested, listed walking exam.'} If asked to stand or walk and there is no listed walk exam, say you haven’t been allowed up yet and stay where you are.`,
     'Call set_mood when your emotions change. Every few turns, call think with a short private impression of the clinician without disclosing withheld facts. Keep those thoughts out of speech.',
     c.badNews
       ? `Clinician’s news: ${JSON.stringify(c.badNews.news)}. Already delivered: ${s.badNewsDelivered}. Wait for the clinician to actually deliver the news. On first delivery, call bad_news_received with reaction "${c.badNews.reaction}" once and react accordingly. Never announce the news yourself.`
@@ -94,8 +95,8 @@ export function buildInstructions(c: CaseFile, s: PatientState, history?: Transc
     'React in character to [Nonverbal] system notes. Never treat them as spoken words.',
     stageNotes,
     s.nonverbalNote ? `[Nonverbal] ${JSON.stringify(s.nonverbalNote)}` : '',
-    s.shouldLeave && (s.phase === undefined || s.phase === 'conversation' || s.phase === 'closing')
-      ? 'Leave now. Call body_action with action "leave_room" and say a brief goodbye.' : '',
+    s.withdrawn && (s.phase === undefined || s.phase === 'conversation' || s.phase === 'closing')
+      ? 'You have shut down. On your first withdrawn reply, call body_action with action "turn_away". Stay where you are, answer in a few words and say you would like a break. Do not volunteer new facts, give the opening line or perform exams.' : '',
     transcript,
     roleSafety,
   ].filter(Boolean).join('\n');

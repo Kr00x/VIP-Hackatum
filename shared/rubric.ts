@@ -47,7 +47,7 @@ export const RUBRIC: RubricItem[] = [
   item('lay_language', 'explaining', 4, 'always', 'llm', 'Explains in plain language', 'Calgary-Cambridge', 'cc',
     'Clear language helps the patient understand the diagnosis and act on the advice.', 'Use plain language and explain any technical terms.'),
   item('check_understanding', 'explaining', 4, 'always', 'transcript', 'Checks the patient’s understanding', 'Calgary-Cambridge', 'cc',
-    'Checking comprehension gives the student a chance to correct misunderstandings before the patient leaves.', 'Ask the patient to explain the plan in their own words.'),
+    'Checking comprehension gives the student a chance to correct misunderstandings before the consultation ends.', 'Ask the patient to explain the plan in their own words.'),
   item('plan_next_steps', 'explaining', 4, 'always', 'transcript', 'Explains the next steps', 'Calgary-Cambridge', 'cc',
     'A concrete plan helps the patient know what will happen after the conversation.', 'Explain the next tests, treatment or follow-up.'),
   item('spikes_setting', 'bad_news', 3, 'bad_news', 'event', 'Sits or gets to eye level before the news', 'SPIKES – Setting', 'spikes',

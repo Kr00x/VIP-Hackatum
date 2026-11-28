@@ -9,6 +9,15 @@ const empathy = /\b(?:i understand|i can see|i hear you|that sounds|must be|sorr
 const directorNote = /^\s*\[(?:event|director)\]/i;
 const items = new Map(RUBRIC.map(item => [item.id, item]));
 type ReportRubric = NonNullable<Report['rubric']>;
+const strengthKeywords: Record<string, RegExp> = {
+  eye_contact: /\beye[ -]contact\b/i,
+  eye_level: /\beye[ -]level\b/i,
+  introduce_name_role: /\bintroduc/i,
+  knock_wait: /\bknock/i,
+  exam_consent: /\bconsent\b/i,
+  consent_before_disclosure: /\bconsent\b/i,
+  hand_hygiene: /\b(?:hygiene|(?:clean|wash|saniti[sz])\w* (?:your )?hands)\b/i,
+};
 
 const signalChecks: { signal: NonverbalSignal; label: string; good: boolean; detail: string }[] = [
   { signal: 'eye_contact', label: 'Eye contact', good: true, detail: 'You made eye contact.' },
@@ -34,6 +43,9 @@ export function heuristicReport(c: CaseFile, log?: Partial<SessionLog> | null): 
   const studentTurns = transcript.filter(turn => turn.speaker === 'student').sort((a, b) => a.t - b.t);
   const patientTurns = transcript.filter(turn => turn.speaker === 'patient').map(turn => ({ ...turn, words: keywords(turn.text) }));
   const tools = rows(log?.tools).filter(event => event.call?.args && Number.isFinite(event.t));
+  const thoughts = tools.flatMap(({ t, call }) =>
+    call.name === 'think' && typeof call.args.text === 'string' && call.args.text.trim()
+      ? [{ t, text: call.args.text.trim() }] : []).slice(0, 8);
 
   const facts = c.facts.map(fact => {
     const statements = [fact.layPhrase, fact.text].map(keywords);
@@ -131,9 +143,9 @@ export function heuristicReport(c: CaseFile, log?: Partial<SessionLog> | null): 
     facts, cues, nonverbal, quiz,
     trustCurve: rows(log?.trust).filter(point => Number.isFinite(point.t) && Number.isFinite(point.value))
       .map(({ t, value }) => ({ t, value })),
-    strengths: combine(4, feedback.strengths, strengths),
-    improvements: combine(5, feedback.improvements, improvements),
-    diagnosis: c.diagnosis, rubric, phaseScores: weighted.phaseScores, flags,
+    strengths: combine(3, feedback.strengths, strengths),
+    improvements: combine(3, feedback.improvements, improvements),
+    diagnosis: c.diagnosis, rubric, phaseScores: weighted.phaseScores, flags, thoughts,
   };
 }
 
@@ -166,6 +178,7 @@ export function gradeMessages(
     'Assess only the listed eligible rubric items. Use true for demonstrated behavior, false for a supported miss after its decision point, and null when the item lacks evidence or opportunity. Never invent an event, infer permission from silence, or penalize a model role break.',
     'Use the case objectives and the timestamps. For lay_language assess unexplained jargon in an actual explanation. For exam_explained look for explanations spoken during the exam. For involve_relative consider respect, the patient’s wishes and what was appropriate to share.',
     'The case objectives list station goals and the rubric IDs they inform. Use those goals as context for the listed checks. Omitted evidence can make an item unjudgeable.',
+    'Do not contradict deterministic checklist results in feedback. Never praise behavior that failed a deterministic item, such as eye contact when eye_contact is false.',
     'Return strict JSON only with shape {"rubric":[{"id":"item_id","met":true,"evidence":"short quote or observed event"}],"strengths":[],"improvements":[],"summary":""}. met may be true, false or null, and evidence is at most 120 characters. Give specific strengths and actionable improvements.',
     'Eligible items:\n' + candidates.join('\n'),
   ].join('\n\n');
@@ -306,14 +319,19 @@ export function parseReport(text: string, baseline: Report): Report {
   });
   const weighted = rubric && summarizeRubric(rubric);
   if (weighted && (judge || weighted.judged >= 6)) score.total = weighted.total;
+  const deterministic = baseline.rubric?.filter(row => items.get(row.id)?.detect !== 'llm') ?? [];
+  const deterministicFeedback = rubricFeedback(deterministic);
+  const failedKeywords = deterministic.flatMap(row =>
+    row.met === false && Object.hasOwn(strengthKeywords, row.id) ? [strengthKeywords[row.id]] : []);
+  const judgeStrengths = isStringArray(parsed.strengths)
+    ? parsed.strengths.filter(strength => !failedKeywords.some(keyword => keyword.test(strength))) : [];
+  const judgeImprovements = isStringArray(parsed.improvements) ? parsed.improvements : [];
   const feedback = rubricFeedback(rubric ?? []);
   return {
     ...baseline, generatedBy: 'llm', score, facts, cues, nonverbal,
     rubric, phaseScores: weighted?.phaseScores ?? baseline.phaseScores,
-    strengths: judge ? combine(4, isStringArray(parsed.strengths) ? parsed.strengths : [], feedback.strengths, baseline.strengths)
-      : isStringArray(parsed.strengths) ? parsed.strengths : baseline.strengths,
-    improvements: judge ? combine(5, feedback.improvements, isStringArray(parsed.improvements) ? parsed.improvements : [], baseline.improvements)
-      : isStringArray(parsed.improvements) ? parsed.improvements : baseline.improvements,
+    strengths: combine(3, deterministicFeedback.strengths, judgeStrengths, feedback.strengths, baseline.strengths),
+    improvements: combine(3, deterministicFeedback.improvements, judgeImprovements, feedback.improvements, baseline.improvements),
   };
 }
 

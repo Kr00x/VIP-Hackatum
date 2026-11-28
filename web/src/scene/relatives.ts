@@ -1,11 +1,49 @@
 import { TalkingHead } from '@talkinghead';
-import { Object3D, Vector3 } from 'three';
+import { Color, MathUtils, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three';
 // @ts-expect-error The vendored English lip-sync module has no declarations.
 import { LipsyncEn } from '../../../vendor/TalkingHead/modules/lipsync-en.mjs';
-import type { CaseFile, Relative } from '../../../shared/types';
+import type { CaseFile, Mood, Relative, RelativeEmotion } from '../../../shared/types';
 import { bus } from '../bus';
+import { createCheekWipe, createTears, expressions, setMorph } from './emotion';
+import type { createNameTags } from './nameTags';
 
 const report = (error: unknown) => console.warn('[scene] Relative avatar or speech failed', error);
+const voiceInstructions: Record<RelativeEmotion, string> = {
+  calm: 'Speak naturally and steadily at a conversational volume, with clear phrasing.',
+  worried: 'Speak softly with audible concern. Use slightly tense phrasing and brief pauses before questions.',
+  sad: 'Speak quietly and slowly, with a low, subdued tone and longer pauses.',
+  crying: 'Speak with a shaky, tearful voice, pausing as if holding back tears. Keep it quiet and let the voice occasionally break.',
+  angry: 'Speak in a firm, tense voice with clipped phrasing and controlled frustration.',
+  relieved: 'Let the tension release with a small audible exhale, then speak in a warmer and lighter voice.',
+};
+const moodEmotions: Partial<Record<Mood, RelativeEmotion>> = {
+  neutral: 'calm', fear: 'worried', sad: 'sad', angry: 'angry', happy: 'relieved',
+};
+
+function tintLook(root: Object3D, look: NonNullable<Relative['look']>) {
+  const restore: (() => void)[] = [];
+  root.traverse(object => {
+    if (!(object instanceof Mesh) || Array.isArray(object.material)) return;
+    const original = object.material;
+    if (!(original instanceof MeshStandardMaterial)) return;
+    const names = object.name + ' ' + original.name;
+    const outfit = /Wolf3D_Outfit_Top|female_casualsuit01/i.test(names);
+    const hair = /Wolf3D_Hair|Wolf3D_Beard|ponytail01/i.test(names);
+    const tint = outfit ? look.outfit : hair ? look.hair : undefined;
+    if (!tint || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(tint)) return;
+    const material = original.clone();
+    if (outfit) {
+      // Recolour the fabric without the original dye in the base-colour map.
+      material.color.set(tint);
+      material.map = null;
+    } else {
+      material.color.multiply(new Color(tint));
+    }
+    object.material = material;
+    restore.push(() => { object.material = original; material.dispose(); });
+  });
+  return () => restore.forEach(undo => undo());
+}
 
 function boundedPlayback(
   signal: AbortSignal, limit: number, play: (finish: () => void) => () => void,
@@ -78,19 +116,45 @@ function speechChunks(text: string) {
 
 export function createRelatives(
   c: CaseFile, owner: any, surface: HTMLElement, signal: AbortSignal,
-  onFocus: (id?: string) => void,
+  tags: ReturnType<typeof createNameTags> | undefined, patientUrl: string,
 ) {
   const context: AudioContext = owner.audioCtx;
   const definitions = new Map(c.record.relatives.filter(relative => relative.id).map(relative => [relative.id, relative]));
   const avatars = new Map<string, any>();
+  const reactions = new Map<string, {
+    emotion: RelativeEmotion; age: number; hold: number; curl: number; dip: number;
+    tears: ReturnType<typeof createTears>; wipe: ReturnType<typeof createCheekWipe>; undoTint?: () => void;
+  }>();
+  const steps = new Map<string, { angle: number; strength: number }>();
+  const morphKeys = new Set(Object.values(expressions).flatMap(expression =>
+    Object.keys(expression.morphs).flatMap(key => key === 'browInnerUp' ? [key] : [key + 'Left', key + 'Right'])));
   const point = new Vector3();
   let localMouth: string | undefined;
+  let localSpeaker: string | undefined;
   let remoteMouth: string | undefined;
   let gazeIn = 0;
   let gestureIn = 4000;
-  let stepAngle = 0;
-  let stepStrength = 0;
   let queue = Promise.resolve();
+
+  function setEmotion(avatar: any, emotion: RelativeEmotion) {
+    avatar.setMood(expressions[emotion].mood);
+    for (const key of morphKeys) setMorph(avatar, key, null);
+    for (const [key, value] of Object.entries(expressions[emotion].morphs)) {
+      if (key === 'browInnerUp') setMorph(avatar, key, value);
+      else for (const side of ['Left', 'Right']) setMorph(avatar, key + side, value);
+    }
+  }
+
+  function emote(id: string, emotion: RelativeEmotion, hold = 15000, mood?: Mood) {
+    const reaction = reactions.get(id);
+    const avatar = avatars.get(id);
+    if (!reaction || !avatar) return;
+    if (reaction.emotion !== emotion) reaction.age = 0;
+    reaction.emotion = emotion;
+    reaction.hold = hold;
+    setEmotion(avatar, emotion);
+    if (mood && expressions[emotion].mood !== mood) avatar.setMood(mood);
+  }
 
   function clearMouth(id: string | undefined) {
     const jaw = id && avatars.get(id)?.mtAvatar?.jawOpen;
@@ -117,6 +181,15 @@ export function createRelatives(
           });
           if (signal.aborted) break;
           avatar.armature.visible = false;
+          const shared = url === patientUrl;
+          const look = relative.look ?? (shared ? { outfit: '#3e79b4', hair: '#494054' } : undefined);
+          if (shared) avatar.armature.scale.multiplyScalar(0.97);
+          reactions.set(relative.id, {
+            emotion: 'calm', age: 0, hold: Infinity, curl: 0, dip: 0,
+            tears: createTears(avatar.armature), wipe: createCheekWipe(avatar.armature),
+            undoTint: look ? tintLook(avatar.armature, look) : undefined,
+          });
+          tags?.add(relative.id, relative.name, relative.relation, avatar.armature);
           avatars.set(relative.id, avatar);
           return;
         } catch (error) {
@@ -130,17 +203,19 @@ export function createRelatives(
     }
   }
 
-  async function speak(id: string, text: string) {
+  async function speak(id: string, text: string, emotion?: RelativeEmotion) {
     const relative = definitions.get(id);
     if (!relative || !text.trim() || signal.aborted) return;
     const avatar = avatars.get(id);
     const body = relative.avatar?.body ?? 'M';
     const voice = relative.voice ?? (body === 'F' ? 'coral' : 'echo');
+    const feeling = emotion ?? reactions.get(id)?.emotion ?? 'calm';
     let speaking = false;
     const begin = () => {
       if (speaking) return;
       speaking = true;
-      onFocus(id);
+      localSpeaker = id;
+      emote(id, feeling, Infinity);
       bus.emit('relative:speaking', { relative: id, speaking: true });
     };
     try {
@@ -149,7 +224,7 @@ export function createRelatives(
         try {
           const response = await fetch('/api/tts', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: chunk, voice }),
+            body: JSON.stringify({ text: chunk, voice, instructions: voiceInstructions[feeling] }),
             signal: AbortSignal.any([signal, AbortSignal.timeout(9000)]),
           });
           if (!response.ok) throw new Error(`TTS returned ${response.status}`);
@@ -163,7 +238,7 @@ export function createRelatives(
           begin();
           await boundedPlayback(signal, decoded.duration * 1000 + 2500, finish => {
             if (avatar) {
-              avatar.speakWithHands();
+              if (reactions.get(id)?.emotion !== 'crying') avatar.speakWithHands();
               const words = chunk.match(/\S+/g) ?? [];
               const weights = words.map(word => Math.max(2, word.length));
               const unit = decoded.duration * 1000 / weights.reduce((sum, weight) => sum + weight, 0);
@@ -193,7 +268,7 @@ export function createRelatives(
           begin();
           await browserSpeech(chunk, body, signal, on => {
             localMouth = on ? id : undefined;
-            if (on) avatar?.speakWithHands();
+            if (on && reactions.get(id)?.emotion !== 'crying') avatar?.speakWithHands();
           });
           clearMouth(localMouth);
           localMouth = undefined;
@@ -203,7 +278,9 @@ export function createRelatives(
       clearMouth(localMouth);
       localMouth = undefined;
       if (speaking) {
-        onFocus();
+        localSpeaker = undefined;
+        const reaction = reactions.get(id);
+        if (reaction) reaction.hold = 15000;
         bus.emit('relative:speaking', { relative: id, speaking: false });
       }
     }
@@ -214,30 +291,49 @@ export function createRelatives(
     avatar: (id: string) => avatars.get(id),
     has: (id: string) => avatars.has(id),
     armature: (id: string): Object3D | undefined => avatars.get(id)?.armature,
-    say(id: string, text: string) {
-      queue = queue.then(() => speak(id, text)).catch(report);
+    get speaker() { return localSpeaker; },
+    reactToNews(ids: Iterable<string>) {
+      for (const id of ids) {
+        const relative = definitions.get(id);
+        if (relative) emote(id, relative.authorized || relative.relationship === 'supportive' ? 'crying' : 'worried');
+      }
+    },
+    setMood(id: string, mood: Mood) {
+      emote(id, moodEmotions[mood] ?? 'calm', Infinity, mood);
+    },
+    say(id: string, text: string, emotion?: RelativeEmotion) {
+      queue = queue.then(() => speak(id, text, emotion)).catch(report);
       return queue;
     },
     setRemoteMouth(id?: string) {
       if (remoteMouth !== id) clearMouth(remoteMouth);
       remoteMouth = id;
     },
-    setStride(angle: number, strength: number) {
-      stepAngle = angle;
-      stepStrength = strength;
+    setStride(id: string, angle: number, strength: number) {
+      if (strength) steps.set(id, { angle, strength });
+      else steps.delete(id);
     },
-    update(dt: number, visible: string | undefined, watchPatient: boolean, patient: Object3D | undefined) {
+    update(dt: number, watchPatient: boolean, patient: Object3D | undefined) {
       gazeIn -= dt;
       gestureIn -= dt;
       for (const [id, avatar] of avatars) {
-        if (id !== visible) continue;
+        const reaction = reactions.get(id)!;
+        const step = steps.get(id);
+        reaction.hold -= dt;
+        reaction.age += dt;
+        if (reaction.hold <= 0 && id !== localSpeaker) {
+          const tense = reaction.emotion === 'sad' || reaction.emotion === 'crying' || reaction.emotion === 'angry';
+          emote(id, tense ? 'worried' : 'calm', tense ? 15000 : Infinity);
+        }
+        if (!avatar.armature.visible) continue;
         const jaw = avatar.mtAvatar.jawOpen;
         if (jaw && (id === localMouth || id === remoteMouth)) {
           const time = avatar.animClock;
           const pulse = Math.max(0, Math.sin(time * 0.024) + 0.35 * Math.sin(time * 0.046));
           Object.assign(jaw, { realtime: pulse * 0.24, needsUpdate: true });
         }
-        if (gazeIn <= 0 && stepStrength === 0) {
+        const crying = reaction.emotion === 'crying';
+        if (gazeIn <= 0 && !step && !crying) {
           if (watchPatient && patient) {
             const head = patient.getObjectByName('Head') ?? patient;
             head.getWorldPosition(point).project(owner.camera);
@@ -246,31 +342,44 @@ export function createRelatives(
           } else {
             avatar.makeEyeContact(1400);
           }
-          gazeIn = 1100;
         }
-        if (gestureIn <= 0) {
-          if (!stepStrength && !watchPatient && !avatar.isSpeaking && id !== remoteMouth && id !== localMouth) {
+        if (gestureIn <= 0 && reaction.emotion === 'calm') {
+          if (!step && !watchPatient && !avatar.isSpeaking && id !== remoteMouth && id !== localMouth) {
             avatar.playGesture('side', 0.8, false, 320);
           }
-          gestureIn = 5900;
         }
         avatar.animate(dt);
-        if (stepStrength) {
+        const { curl, dip } = expressions[reaction.emotion];
+        const blend = Math.min(1, dt / 360);
+        reaction.curl = MathUtils.lerp(reaction.curl, curl, blend);
+        reaction.dip = MathUtils.lerp(reaction.dip, dip, blend);
+        avatar.armature.getObjectByName('Spine1')?.rotateX(reaction.curl);
+        avatar.armature.getObjectByName('Head')?.rotateX(reaction.dip);
+        reaction.tears?.update(crying ? reaction.age : undefined);
+        if (crying && !step) reaction.wipe?.(reaction.age);
+        if (step) {
           for (const side of ['Left', 'Right']) {
-            const swing = Math.sin(stepAngle + (side === 'Left' ? 0 : Math.PI)) * stepStrength;
+            const swing = Math.sin(step.angle + (side === 'Left' ? 0 : Math.PI)) * step.strength;
             avatar.armature.getObjectByName(side + 'UpLeg')?.rotateX(-swing * 0.27);
             avatar.armature.getObjectByName(side + 'Leg')?.rotateX(-Math.max(0, -swing) * 0.30);
             avatar.armature.getObjectByName(side + 'Arm')?.rotateX(swing * 0.12);
           }
         }
       }
+      if (gazeIn <= 0) gazeIn = 1100;
+      if (gestureIn <= 0) gestureIn = 5900;
     },
     refreshGaze() { gazeIn = 0; },
     dispose() {
+      for (const reaction of reactions.values()) {
+        reaction.tears?.dispose();
+        reaction.undoTint?.();
+      }
       for (const avatar of avatars.values()) {
         try { avatar.dispose(); } catch (error) { report(error); }
       }
       avatars.clear();
+      reactions.clear();
     },
   };
 }

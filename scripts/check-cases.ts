@@ -36,7 +36,7 @@ const deficits = [
   'none', 'left_facial_droop', 'right_facial_droop', 'left_arm_drift',
   'right_arm_drift', 'gaze_palsy', 'limp', 'tremor',
 ] as const;
-const requiredExams = ['smile', 'raise_arms', 'follow_finger', 'squeeze_hands', 'walk'] as const;
+const requiredExams = ['smile', 'raise_arms', 'follow_finger', 'squeeze_hands'] as const;
 
 function check(condition: unknown, path: string, expectation: string): asserts condition {
   if (!condition) throw new Error(`${path}: ${expectation}`);
@@ -166,13 +166,17 @@ function validateCase(value: unknown, id: string): asserts value is CaseFile {
   array(caseFile.exam, 'exam').forEach((entry, index) => {
     const path = `exam[${index}]`;
     const exam = object(entry, path);
-    oneOf(exam.test, `${path}.test`, [...requiredExams, 'show_teeth']);
+    oneOf(exam.test, `${path}.test`, [...requiredExams, 'show_teeth', 'walk']);
     check(!examTests.has(exam.test), `${path}.test`, `duplicate exam test ${exam.test}`);
     examTests.add(exam.test);
     nonemptyString(exam.finding, `${path}.finding`);
     oneOf(exam.deficit, `${path}.deficit`, deficits);
   });
   for (const test of requiredExams) check(examTests.has(test), 'exam', `missing finding for ${test}`);
+  if (id === 'tia-teacher-anxious') check(examTests.has('walk'), 'exam', 'missing finding for walk');
+  if (id === 'stroke-truck-driver' || id === 'stroke-son-hallway') {
+    check(!examTests.has('walk'), 'exam', 'gait testing awaits a mobility safety assessment');
+  }
   array(caseFile.symptoms, 'symptoms').forEach((symptom, index) => oneOf(symptom, `symptoms[${index}]`, deficits));
 
   const badNews = object(caseFile.badNews, 'badNews');
@@ -210,6 +214,15 @@ function validateCase(value: unknown, id: string): asserts value is CaseFile {
     const needsVoiceAndAvatar = relative.present === true || isHallwaySpeaker;
     if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, voices);
     if (needsVoiceAndAvatar || relative.avatar !== undefined) checkAvatar(relative.avatar, `${path}.avatar`);
+    if (relative.look !== undefined) {
+      const look = object(relative.look, `${path}.look`);
+      for (const key of ['outfit', 'hair']) {
+        const color = look[key];
+        if (color !== undefined) {
+          check(typeof color === 'string' && /^#[\da-f]{6}$/i.test(color), `${path}.look.${key}`, 'expected a #RRGGBB hex colour');
+        }
+      }
+    }
     if (isHallwaySpeaker || relative.openingLine !== undefined) nonemptyString(relative.openingLine, `${path}.openingLine`);
     if (relative.concerns !== undefined) {
       array(relative.concerns, `${path}.concerns`).forEach((concern, concernIndex) =>
@@ -228,8 +241,7 @@ function validateCase(value: unknown, id: string): asserts value is CaseFile {
   }
 
   const outcome = object(caseFile.outcome, 'outcome');
-  if (outcome.leavesIfTrustBelow !== undefined) numberInRange(outcome.leavesIfTrustBelow, 'outcome.leavesIfTrustBelow', 0, 100);
-  if (outcome.leavesRegardless !== undefined) boolean(outcome.leavesRegardless, 'outcome.leavesRegardless');
+  if (outcome.withdrawsIfTrustBelow !== undefined) numberInRange(outcome.withdrawsIfTrustBelow, 'outcome.withdrawsIfTrustBelow', 0, 100);
   if (outcome.note !== undefined) nonemptyString(outcome.note, 'outcome.note');
   const trust = object(caseFile.trust, 'trust');
   numberInRange(trust.start, 'trust.start', 45, 50);

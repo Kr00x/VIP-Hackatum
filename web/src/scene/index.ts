@@ -2,9 +2,10 @@ import { HeadAudio } from '@headaudio';
 import { TalkingHead } from '@talkinghead';
 import { MathUtils, Vector3 } from 'three';
 import type {
-  CaseFile, Location, NonverbalState, PatientToolCall, Phase, Setting, StudentAction,
+  CaseFile, Location, NonverbalState, PatientToolCall, Phase, RelativeEmotion, Setting, StudentAction,
 } from '../../../shared/types';
 import { createEncounter } from './encounter';
+import { createNameTags } from './nameTags';
 import { createPatient } from './patient';
 import { createRelatives } from './relatives';
 import { createRoom } from './room';
@@ -15,7 +16,7 @@ export interface SceneController {
   performAction(action: StudentAction): Promise<void>;
   setPhase(phase: Phase, location: Location, relativesPresent: string[]): void;
   patientEnter(): Promise<void>;
-  relativeSay(relativeId: string, text: string): Promise<void>;
+  relativeSay(relativeId: string, text: string, emotion?: RelativeEmotion): Promise<void>;
   setActiveSpeaker(id: string): void;
   attachRemoteAudio(stream: MediaStream): void;
   applyTool(call: PatientToolCall): void;
@@ -39,12 +40,14 @@ export function createScene(): SceneController {
   let surface: HTMLElement | undefined;
   let message: HTMLElement | undefined;
   let fade: HTMLElement | undefined;
+  let tags: ReturnType<typeof createNameTags> | undefined;
   let filter = '';
   let head: any;
   let patient: ReturnType<typeof createPatient> | undefined;
   let room: ReturnType<typeof createRoom> | undefined;
   let encounter: ReturnType<typeof createEncounter> | undefined;
   let relatives: ReturnType<typeof createRelatives> | undefined;
+  let newsReaction: { remaining: number; ids: string[] } | undefined;
   let caseScope: AbortController | undefined;
   let fallbackFrame = 0;
   let activeSpeaker = 'patient';
@@ -65,7 +68,6 @@ export function createScene(): SceneController {
   const offset = new Vector3();
   const offsetTarget = new Vector3();
   const cameraTarget = new Vector3();
-  let cameraHeight = 0;
   let gazeIn = 0;
   let lastFrame = 0;
   let gazeX: number | null = null;
@@ -84,14 +86,9 @@ export function createScene(): SceneController {
     offsetTarget.set(viewer.x * 0.115, -viewer.y * 0.095, viewer.z * 0.065).clampLength(0, 0.15);
     offset.lerp(offsetTarget, Math.min(1, dt / 135));
     const place = encounter?.place ?? 'room';
-    cameraHeight = MathUtils.lerp(cameraHeight,
-      place === 'room' && patient?.standing && !patient.moving ? 0.25 : 0, Math.min(1, dt / 330));
-
     const camera = head.camera;
     camera.position.copy(frame.position).add(offset);
-    camera.position.y += cameraHeight;
     cameraTarget.copy(frame.target);
-    cameraTarget.y += cameraHeight;
     camera.lookAt(cameraTarget);
     head.controls.target.copy(cameraTarget);
     camera.updateMatrixWorld();
@@ -101,14 +98,15 @@ export function createScene(): SceneController {
     const aspect = Math.max(0.01, surface.clientWidth / Math.max(1, surface.clientHeight));
     camera.aspect = aspect;
     const wide = place !== 'room' || encounter?.wideView;
-    const width = wide ? 0.43 : encounter?.visible ? 0.31 : 0.22;
-    const fov = Math.max(wide ? 43 : 29, Math.min(wide ? 66 : 58, MathUtils.radToDeg(2 * Math.atan(width / aspect))));
+    const minimum = wide ? 44 : setting === 'bed' ? 39 : 38;
+    const width = wide ? 0.70 : setting === 'bed' ? 0.60 : 0.51;
+    const fov = Math.max(minimum, Math.min(68, MathUtils.radToDeg(2 * Math.atan(width / aspect))));
     camera.fov = MathUtils.lerp(camera.fov, fov, Math.min(1, dt / 150));
     camera.updateProjectionMatrix();
   }
 
   function updateGaze(dt: number) {
-    if (!patient || patient.departed || patient.moving || !surface || !encounter?.patientVisible) return;
+    if (!patient || patient.moving || !surface || !encounter?.patientVisible) return;
     const rect = surface.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
     const point = patient.gazeOverride() ?? (faceVisible ? viewer : undefined);
@@ -144,7 +142,16 @@ export function createScene(): SceneController {
     relatives?.setRemoteMouth(!synced && speaking && activeSpeaker !== 'patient' ? activeSpeaker : undefined);
     patient?.update(dt, synced && activeSpeaker === 'patient');
     updateGaze(dt);
-    relatives?.update(dt, encounter?.visible, speaking && activeSpeaker === 'patient' && !!encounter?.patientVisible, head.armature);
+    if (newsReaction) {
+      newsReaction.remaining -= dt;
+      if (newsReaction.remaining <= 0) {
+        const present = new Set(encounter?.relativesPresent);
+        relatives?.reactToNews(newsReaction.ids.filter(id => present.has(id)));
+        newsReaction = undefined;
+      }
+    }
+    relatives?.update(dt, speaking && activeSpeaker === 'patient' && !!encounter?.patientVisible, head.armature);
+    tags?.update(head.camera, relatives?.speaker ?? (speaking ? activeSpeaker : undefined), Number(fade?.style.opacity) > 0);
     room?.monitor?.update(dt);
   }
 
@@ -209,7 +216,7 @@ export function createScene(): SceneController {
         processor.onstarted = () => {
           if (activeSpeaker !== 'patient') {
             speakerAvatar()?.speakWithHands();
-          } else if (patient && !patient.moving && !patient.departed && !patient.gazeOverride()) {
+          } else if (patient && !patient.moving && !patient.gazeOverride()) {
             owner.speakWithHands();
             gazeIn = 0;
           }
@@ -242,6 +249,8 @@ export function createScene(): SceneController {
     encounter = undefined;
     relatives?.dispose();
     relatives = undefined;
+    tags?.clear();
+    newsReaction = undefined;
     room?.dispose();
     room = undefined;
     fade.style.opacity = '0';
@@ -249,6 +258,7 @@ export function createScene(): SceneController {
     speaking = false;
 
     const { url, body } = c.patient.avatar;
+    let patientUrl = url;
     let loaded = false;
     const fallback = body === 'F' ? '/avatars/julia.glb' : '/avatars/david.glb';
     for (const avatar of new Set([url, fallback, '/avatars/mpfb.glb'])) {
@@ -258,6 +268,7 @@ export function createScene(): SceneController {
           if (revision !== version) throw new Error('Patient load superseded');
         });
         loaded = true;
+        patientUrl = avatar;
         break;
       } catch (error) {
         if (revision !== version) return;
@@ -273,17 +284,17 @@ export function createScene(): SceneController {
     room = createRoom(setting);
     room.monitor?.setHeartRate(bpm);
     head.scene.add(room.group);
+    tags?.setRoom(room.group);
     head.scene.background = room.background;
     if (!loaded) head.scene.add(head.lightAmbient, head.lightDirect);
 
     if (loaded) {
       try { patient = createPatient(head, c, setting); }
       catch (error) { report('Patient pose setup failed', error); }
+      tags?.add('patient', c.patient.name, 'Patient', head.armature);
     }
     else if (head.armature) head.armature.visible = false;
-    const family = createRelatives(c, head, surface, signal, id => {
-      if (!signal.aborted) encounter?.setLocalSpeaker(id);
-    });
+    const family = createRelatives(c, head, surface, signal, tags, patientUrl);
     relatives = family;
     const scene = createEncounter(c, setting, room, head.audioCtx, patient, loaded ? head.armature : undefined,
       family, fade, () => frozen, signal);
@@ -295,7 +306,6 @@ export function createScene(): SceneController {
     faceVisible = false;
     viewer.set(0, 0, 0);
     offset.set(0, 0, 0);
-    cameraHeight = 0;
     updateCamera(1000);
     head.renderer.render(head.scene, head.camera);
     if (!loaded && !owner.isRunning) {
@@ -346,6 +356,7 @@ export function createScene(): SceneController {
         position: 'absolute', inset: '0', background: '#000', opacity: '0', zIndex: '2', pointerEvents: 'none',
       });
       surface.append(fade);
+      tags = createNameTags(surface);
       node.append(surface);
 
       try {
@@ -385,7 +396,7 @@ export function createScene(): SceneController {
 
     performAction: action => encounter?.perform(action) ?? Promise.resolve(),
     patientEnter: () => encounter?.patientEnter() ?? Promise.resolve(),
-    relativeSay: (id, text) => relatives?.say(id, text) ?? Promise.resolve(),
+    relativeSay: (id, text, emotion) => relatives?.say(id, text, emotion) ?? Promise.resolve(),
     setPhase(phase, location, relativesPresent) {
       try { encounter?.setPhase(phase, location, relativesPresent); }
       catch (error) { report('Encounter phase update failed', error); }
@@ -400,16 +411,15 @@ export function createScene(): SceneController {
         speaking = false;
         gazeIn = 0;
         relatives?.refreshGaze();
-        encounter?.setActive(id);
       } catch (error) {
         report('Active speaker change failed', error);
       }
     },
 
     attachRemoteAudio(stream) {
-      resetAudio();
-      const revision = audioRevision;
       try {
+        resetAudio();
+        const revision = audioRevision;
         const player = new Audio();
         audio = player;
         player.autoplay = true;
@@ -448,10 +458,13 @@ export function createScene(): SceneController {
           return;
         }
         if (call.name === 'set_mood' && activeSpeaker !== 'patient') {
-          speakerAvatar()?.setMood(call.args.mood);
+          relatives?.setMood(activeSpeaker, call.args.mood);
           return;
         }
-        if (!patient || patient.departed) return;
+        if (call.name === 'bad_news_received' && encounter?.relativesPresent.length) {
+          newsReaction = { remaining: 1500, ids: encounter.relativesPresent };
+        }
+        if (!patient) return;
         switch (call.name) {
           case 'set_mood': patient.setMood(call.args.mood); break;
           case 'show_cue':
@@ -462,7 +475,10 @@ export function createScene(): SceneController {
             patient.performExam(call.args.test);
             gazeIn = 0;
             break;
-          case 'body_action': patient.bodyAction(call.args.action); break;
+          case 'body_action':
+            patient.bodyAction(call.args.action);
+            gazeIn = 0;
+            break;
         }
       } catch (error) {
         report('Patient action failed', error);
@@ -470,7 +486,6 @@ export function createScene(): SceneController {
     },
 
     setViewer(state) {
-      try { encounter?.approach(state.zone, state.posture); } catch (error) { report('Viewer move failed', error); }
       faceVisible = state.mode !== 'none' && state.faceVisible;
       if (faceVisible) {
         viewer.set(clamp(state.head.x, -1, 1), clamp(state.head.y, -1, 1), clamp(state.head.z, 0, 1));
@@ -500,16 +515,20 @@ export function createScene(): SceneController {
     freeze(on) {
       if (frozen === on) return;
       frozen = on;
-      if (container) container.style.filter = on ? [filter === 'none' ? '' : filter, 'blur(5px)'].filter(Boolean).join(' ') : filter;
-      if (on) {
-        pauseHead();
-        audio?.pause();
-      } else {
-        head?.start();
-        if (head && head.audioCtx.state !== 'running') {
-          void head.audioCtx.resume().catch((error: unknown) => report('Audio context could not resume', error));
+      try {
+        if (container) container.style.filter = on ? [filter === 'none' ? '' : filter, 'blur(5px)'].filter(Boolean).join(' ') : filter;
+        if (on) {
+          pauseHead();
+          audio?.pause();
+        } else {
+          head?.start();
+          if (head && head.audioCtx.state !== 'running') {
+            void head.audioCtx.resume().catch((error: unknown) => report('Audio context could not resume', error));
+          }
+          if (audio) void audio.play().catch(error => report('Remote audio playback failed', error));
         }
-        if (audio) void audio.play().catch(error => report('Remote audio playback failed', error));
+      } catch (error) {
+        report('Scene freeze failed', error);
       }
     },
 
@@ -523,10 +542,9 @@ export function createScene(): SceneController {
       encounter = undefined;
       relatives?.dispose();
       relatives = undefined;
-      resetAudio();
       const owner = head;
-      head = undefined;
       try {
+        resetAudio();
         patient?.clear();
         room?.dispose();
         if (lipSync) {
@@ -542,12 +560,15 @@ export function createScene(): SceneController {
       } catch (error) {
         report('Scene disposal failed', error);
       }
+      head = undefined;
       if (container) container.style.filter = filter;
       surface?.remove();
       container = undefined;
       surface = undefined;
       message = undefined;
       fade = undefined;
+      tags = undefined;
+      newsReaction = undefined;
       patient = undefined;
       room = undefined;
       lipSync = undefined;

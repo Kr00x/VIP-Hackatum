@@ -138,8 +138,7 @@
     { "test": "smile", "finding": "The left corner of the mouth rises less than the right.", "deficit": "left_facial_droop" },
     { "test": "raise_arms", "finding": "The left arm pronates and drifts down while the right stays up.", "deficit": "left_arm_drift" },
     { "test": "follow_finger", "finding": "Both eyes track the finger fully in all directions.", "deficit": "none" },
-    { "test": "squeeze_hands", "finding": "Grip is firm and symmetric on brief testing.", "deficit": "none" },
-    { "test": "walk", "finding": "Steady, symmetric gait on a supervised walk.", "deficit": "none" }
+    { "test": "squeeze_hands", "finding": "Grip is firm and symmetric on brief testing.", "deficit": "none" }
   ],
   "symptoms": ["left_facial_droop", "left_arm_drift"],
   "badNews": {
@@ -187,6 +186,7 @@
         "notes": "Frank remains cordial toward Tom and wants to keep his medical details private from him.",
         "voice": "echo",
         "avatar": { "url": "/avatars/david.glb", "body": "M" },
+        "look": { "outfit": "#2f5f9e", "hair": "#1f1710" },
         "personality": "Defensive at first. Feels guilty about losing touch with his father and wants answers because he's worried.",
         "speechStyle": "Brief, urgent questions. His tone softens when someone acknowledges his worry and gives him a practical next step.",
         "concerns": ["Is Dad going to be okay?", "Can I let him know I'm here?"],
@@ -194,8 +194,8 @@
         "openingLine": "Excuse me – are you my dad's doctor? Frank Miller. Nobody's telling me anything. Was it a stroke? Is he going to be okay?"
       }
     ],
-    "notes": ["Frank has authorised staff to discuss his care with Linda."]
+    "notes": ["Frank has authorised staff to discuss his care with Linda.", "Gait not tested yet: mobility safety assessment pending."]
   },
-  "outcome": { "leavesIfTrustBelow": 20 },
+  "outcome": { "withdrawsIfTrustBelow": 20, "note": "Frank turns away, answers briefly and asks for a break." },
   "trust": { "start": 45 }
 }

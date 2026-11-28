@@ -7,7 +7,7 @@ export const tuning = {
   noEyeContactDelayMs: 6_000,
   screenStaringDelayMs: 4_000,
   reactionCooldownMs: 20_000,
-  hintCooldownMs: 4_000,
+  hintCooldownMs: 8_000,
   quizDelayMs: 3_000,
   trustDeltas: {
     atDoor: -8,

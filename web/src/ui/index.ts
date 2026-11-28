@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
-import type { AppMode, CaseFile, CaseSummary, Health, Report, Setting } from '../../../shared/types';
-import { encounterOf } from '../../../shared/encounter';
+import type { AppMode, CaseFile, CaseSummary, Health, Phase, Report, Setting, StudentAction } from '../../../shared/types';
+import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { bus } from '../bus';
 import { button, element, renderReport, textList } from './report';
 import './ui.css';
@@ -40,9 +40,14 @@ function choices<T extends string>(label: string, name: string, options: [T, str
   }
   return {
     group,
-    select(value: T) { inputs.get(value)!.checked = true; },
     value() { return [...inputs].find(([, input]) => input.checked)?.[0] ?? initial; },
   };
+}
+
+function shortcutAllowed(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return false;
+  return !(event.target instanceof Element &&
+    event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 }
 
 function recordPanel(c: CaseFile, signal: AbortSignal) {
@@ -73,9 +78,8 @@ function recordPanel(c: CaseFile, signal: AbortSignal) {
   }
 
   document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'r') return;
-    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
-    if (toggle.closest('[hidden], [inert]')) return;
+    if (!shortcutAllowed(event) || event.key.toLowerCase() !== 'r') return;
+    if (toggle.closest('[hidden], [inert]') || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     setOpen(Boolean(panel.hidden));
   }, { signal });
@@ -129,14 +133,13 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     caseGroup.append(element('legend', '', 'Choose a neurology case'), caseCards, caseStatus);
     const settings = element('div', 'vip-settings');
     const mode = choices<AppMode>('Mode', 'vip-mode', [['training', 'Training'], ['test', 'Test']], 'training');
-    const setting = choices<Setting>('Setting', 'vip-setting', [['desk', 'Desk'], ['bed', 'Bedside']], 'desk');
     const voice = choices('Conversation', 'vip-voice', [['voice', 'Voice'], ['text', 'Text']], health.openai ? 'voice' : 'text');
-    const tracking = choices('Body language', 'vip-tracking', [['camera', 'Camera'], ['keyboard', 'Keyboard']], 'camera');
+    const tracking = choices('Body language', 'vip-tracking', [['camera', 'Camera'], ['keyboard', 'No camera (keys)']], 'camera');
     if (!health.openai) {
       voice.group.querySelector<HTMLInputElement>('input[value="voice"]')!.disabled = true;
       voice.group.append(element('small', 'vip-muted', 'Voice is unavailable. Text is ready.'));
     }
-    settings.append(mode.group, setting.group, voice.group, tracking.group);
+    settings.append(mode.group, voice.group, tracking.group);
     const next = element('button', 'vip-primary', 'Review scenario');
     next.type = 'submit';
     next.disabled = true;
@@ -160,7 +163,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           retry.hidden = false;
           return;
         }
-        setting.select(selected.setting);
         for (const summary of cases) {
           const card = element('label', 'vip-case-card');
           const input = element('input');
@@ -170,7 +172,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           input.checked = summary === selected;
           input.addEventListener('change', () => {
             selected = summary;
-            setting.select(summary.setting);
           });
           const description = element('span');
           description.append(element('strong', '', summary.title),
@@ -194,7 +195,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!selected || fields.disabled) return;
-      const options = { mode: mode.value(), setting: setting.value(), voice: voice.value() === 'voice', visionSource: tracking.value() };
+      const options = { mode: mode.value(), voice: voice.value() === 'voice', visionSource: tracking.value() };
       fields.disabled = true;
       status.textContent = '';
       next.textContent = 'Loading scenario…';
@@ -215,14 +216,14 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const begin = button('Begin encounter', () => {
           begin.disabled = true;
           record.close();
-          if (!run(() => deps.onStart({ caseFile, ...options }), 'Could not start the encounter.')) begin.disabled = false;
+          if (!run(() => deps.onStart({ caseFile, setting: caseFile.setting, ...options }), 'Could not start the encounter.')) begin.disabled = false;
         }, 'vip-primary');
         actions.append(begin, record.toggle, back);
         const encounter = encounterOf(caseFile);
         const objectives = element('ul', 'vip-list');
         for (const objective of caseFile.objectives ?? []) objectives.append(element('li', '', objective.text));
         const present = caseFile.record.relatives.filter(relative => relative.present).map(relative => `${relative.name} (${relative.relation})`);
-        scenario.append(title, element('p', 'vip-muted', settingLabels[options.setting]),
+        scenario.append(title, element('p', 'vip-muted', settingLabels[caseFile.setting]),
           element('p', '', caseFile.scenarioCard), element('h3', '', 'Your task'),
           element('p', '', caseFile.studentTask), element('p', 'vip-muted', encounter.context),
           ...(objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
@@ -244,79 +245,46 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
   function showEncounter(c: CaseFile, mode: AppMode, setting: Setting) {
     const hud = element('div', 'vip-hud');
-    const identity = element('header', 'vip-panel vip-identity');
-    identity.append(element('h1', '', c.patient.name), element('p', 'vip-muted', `${settingLabels[setting]} · ${mode === 'training' ? 'Training' : 'Test'}`));
+    const top = element('header', 'vip-hud-top');
     const left = element('div', 'vip-hud-left');
     const right = element('div', 'vip-hud-right');
     const bottom = element('div', 'vip-hud-bottom');
-    const actions = element('div', 'vip-actions');
-    const phaseLabel = element('p', 'vip-muted', 'Hallway');
-    const timer = element('strong', 'vip-timer', '00:00 / 10:00');
-    const actionBar = element('div', 'vip-action-bar');
-    let currentPhase: string = 'hallway';
-    let presentRelatives: string[] = [];
-    let askedOut = new Set<string>();
-    let seated = false;
-    const limitSeconds = (encounterOf(c).timeLimitMin ?? 10) * 60;
-    const startedAt = Date.now();
-    const phaseNames: Record<string, string> = {
-      outside_door: 'Corridor – outside the patient\'s room', waiting_patient: 'Clinic – the patient is waiting',
-      hallway: 'Hallway', conversation: 'With the patient', aside: 'Side room', closing: 'Wrapping up', ended: 'Encounter ended',
-    };
-    const availableActions = () => {
-      if (currentPhase === 'outside_door') return [['Knock', 'K', 'knock'], ['Enter', 'E', 'enter']];
-      if (currentPhase === 'waiting_patient') return [['Call the patient in', 'E', 'call_in']];
-      if (currentPhase === 'hallway') return [['Go somewhere private', 'P', 'move_somewhere_private'], ["Go to the patient's room", 'E', 'enter']];
-      if (currentPhase === 'aside') return [['Back to the patient', 'B', 'return_to_room']];
-      if (currentPhase === 'conversation' || currentPhase === 'closing') {
-        const items: [string, string, string][] = [[seated ? 'Stand up' : 'Sit down', 'S', seated ? 'stand_up' : 'sit_down'], ['Disinfect hands', 'H', 'hand_hygiene']];
-        if (presentRelatives.length) items.push(['Ask relative to step out', 'O', 'ask_relative_out']);
-        if (askedOut.size) items.push(['Invite relative back', 'I', 'invite_relative_back']);
-        if (presentRelatives.length) items.push(['Take relative aside', 'A', 'take_relative_aside']);
-        return items;
-      }
-      return [];
-    };
-    const drawActions = () => {
-      const title = phaseNames[currentPhase] ?? currentPhase;
-      phaseLabel.textContent = currentPhase === 'aside' && presentRelatives[0]
-        ? `Side room with ${c.record.relatives.find(r => r.id === presentRelatives[0])?.name ?? presentRelatives[0]}` : title;
-      actionBar.replaceChildren(...availableActions().map(([label, key, action]) => button(`${label} [${key}]`, () => {
-        if (action === 'sit_down') seated = true;
-        if (action === 'stand_up') seated = false;
-        if (action === 'ask_relative_out') presentRelatives.forEach(id => askedOut.add(id));
-        if (action === 'invite_relative_back') askedOut.clear();
-        bus.emit('student:action', { action: action as any });
-        drawActions();
-      })));
-    };
-    const keyMap: Record<string, string> = { k: 'knock', e: currentPhase === 'waiting_patient' ? 'call_in' : 'enter', p: 'move_somewhere_private', s: seated ? 'stand_up' : 'sit_down', h: 'hand_hygiene', o: 'ask_relative_out', i: 'invite_relative_back', a: 'take_relative_aside', b: 'return_to_room' };
-    identity.append(phaseLabel, timer);
-    left.append(identity);
-    hud.append(left, right, bottom);
+    const orientation = element('div', 'vip-panel vip-orientation');
+    const situation = element('p');
+    situation.setAttribute('role', 'status');
+    const example = element('p', 'vip-muted vip-example');
+    orientation.append(situation, example);
+    const timer = element('strong', 'vip-panel vip-timer');
+    left.append(timer);
+    top.append(left, orientation, right);
+    hud.append(top, bottom);
     const signal = show(hud);
+    left.append(status);
     const record = recordPanel(c, signal);
     const end = button('End encounter', () => {
       end.disabled = true;
       record.close();
       if (!run(() => deps.onEnd(), 'Could not end the encounter.')) end.disabled = false;
     });
-    actions.append(record.toggle, end);
-    right.append(actions, record.panel);
+    const topActions = element('div', 'vip-actions');
+    topActions.append(record.toggle, end);
+    right.append(topActions, record.panel);
 
+    const actionBar = element('div', 'vip-action-bar');
+    const caption = element('p', 'vip-panel vip-caption');
+    caption.hidden = true;
     const transcript = element('details', 'vip-panel vip-transcript');
-    const summary = element('summary', '', 'Transcript');
     const turns = element('ol', 'vip-turns');
     const empty = element('p', 'vip-muted', 'Conversation will appear here.');
-    transcript.append(summary, empty, turns);
+    transcript.append(element('summary', '', 'Transcript'), empty, turns);
     transcript.addEventListener('toggle', () => {
       if (transcript.open) turns.scrollTop = turns.scrollHeight;
     });
     const form = element('form', 'vip-panel vip-text-form');
     const input = element('input');
     input.type = 'text';
-    input.placeholder = 'Type a message to the patient';
-    input.setAttribute('aria-label', 'Message to the patient');
+    input.placeholder = 'Type a message';
+    input.setAttribute('aria-label', 'Message');
     const send = element('button', 'vip-primary', 'Send');
     send.type = 'submit';
     form.append(input, send);
@@ -325,117 +293,230 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const text = input.value.trim();
       if (text && run(() => deps.onStudentText(text), 'Could not send the message.')) input.value = '';
     });
-    bottom.append(transcript, form);
-    bottom.insertBefore(actionBar, transcript);
-    const phaseToActions = (action: string) => {
+    bottom.append(caption, actionBar, form);
+    hud.append(transcript);
+
+    const initial = startOf(c);
+    let phase: Phase = initial.phase;
+    let present = initial.relativesPresent;
+    let waiting: string[] = [];
+    let voice = false;
+    let knocked = false;
+    let disinfected = false;
+    let keyboard = false;
+    let seated = setting === 'desk';
+    const patient = c.patient.name;
+    const firstName = (name: string) => name.trim().split(/\s+/)[0];
+    const patientFirstName = firstName(patient);
+    type Control = { key: string; action: StudentAction; label?: string; primary?: boolean };
+    let controls: Control[] = [];
+
+    function drawSituation() {
+      const relative = relativeById(c, present[0]);
+      const outside = relativeById(c, waiting[0]);
+      let line = '';
+      let sample = '';
+      const prompt = voice ? 'Say' : 'Type';
+      switch (phase) {
+        case 'outside_door':
+          line = knocked ? 'Wait for an answer, then open the door.' : "You are outside " + patient + "'s room. Knock before you go in.";
+          break;
+        case 'waiting_patient':
+          line = patient + ' is waiting outside. Call them in by ' + (voice ? 'speaking.' : 'typing.');
+          sample = prompt + ': "Come in, please."';
+          break;
+        case 'hallway':
+          line = relative ? relative.name + ', ' + patient + "'s " + relative.relation + ', has stopped you in the corridor.' : 'You are in the corridor.';
+          break;
+        case 'conversation':
+          line = 'You are with ' + patient + '.';
+          for (const id of present) {
+            const person = relativeById(c, id);
+            if (person) line += ' ' + person.name + ' (' + person.relation + ') is here too.';
+          }
+          for (const id of waiting) {
+            const person = relativeById(c, id);
+            if (person) line += ' ' + person.name + ' is waiting outside.';
+          }
+          if (relative) sample = prompt + ': "' + relative.name + ', could you give us a moment?"';
+          else if (outside) sample = prompt + ': "' + outside.name + ', please come back in."';
+          break;
+        case 'aside':
+          line = relative ? 'Side room: you are alone with ' + relative.name + ' (' + relative.relation + ').' : 'You are in the side room.';
+          break;
+        case 'closing':
+          line = 'Wrapping up. End the encounter when you are done.';
+          break;
+        case 'ended':
+          line = 'Encounter ended.';
+          break;
+      }
+      if (situation.textContent !== line) situation.textContent = line;
+      example.hidden = mode !== 'training' || !sample;
+      example.textContent = example.hidden ? '' : sample;
+    }
+
+    function drawActions() {
+      controls = [];
+      if (phase === 'outside_door') {
+        controls.push(
+          { key: 'K', action: 'knock', label: 'Knock', primary: !knocked },
+          { key: 'E', action: 'enter', label: 'Open door', primary: knocked },
+        );
+      } else if (phase === 'hallway') {
+        controls.push(
+          { key: 'P', action: 'move_somewhere_private', label: 'Go to a quiet room' },
+          { key: 'E', action: 'enter', label: "Go to the patient's room" },
+        );
+      } else if (phase === 'waiting_patient') {
+        controls.push({ key: 'E', action: 'call_in' });
+      } else if (phase === 'aside') {
+        controls.push({ key: 'B', action: 'return_to_room', label: 'Back to ' + patientFirstName });
+      } else if (phase === 'conversation' || phase === 'closing') {
+        if (!disinfected) controls.push({ key: 'H', action: 'hand_hygiene', label: 'Disinfect hands' });
+        const relative = relativeById(c, present[0] ?? waiting[0]);
+        if (relative) controls.push({ key: 'A', action: 'take_relative_aside', label: 'Speak with ' + relative.name + ' in private' });
+        if (present.length) controls.push({ key: 'O', action: 'ask_relative_out' });
+        if (waiting.length) controls.push({ key: 'I', action: 'invite_relative_back' });
+        if (keyboard) controls.push({ key: 'S', action: seated ? 'stand_up' : 'sit_down', label: seated ? 'Stand up' : 'Sit down' });
+      }
+
+      const focusedKey = actionBar.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement).dataset.key : undefined;
+      const buttons = controls.flatMap(control => {
+        if (!control.label) return [];
+        const node = button(control.label + ' [' + control.key + ']', () => emitAction(control.action), control.primary ? 'vip-primary' : '');
+        node.dataset.key = control.key;
+        node.setAttribute('aria-keyshortcuts', control.key);
+        return [node];
+      });
+      actionBar.replaceChildren(...buttons);
+      actionBar.hidden = buttons.length === 0;
+      if (focusedKey) {
+        const next = buttons.find(node => node.dataset.key === focusedKey);
+        (next ?? buttons[0] ?? input).focus({ preventScroll: true });
+      }
+    }
+
+    function emitAction(action: StudentAction) {
+      if (action === 'knock') knocked = true;
+      if (action === 'hand_hygiene') disinfected = true;
       if (action === 'sit_down') seated = true;
       if (action === 'stand_up') seated = false;
-      bus.emit('student:action', { action: action as any });
+      bus.emit('student:action', { action });
+      drawSituation();
       drawActions();
-    };
+    }
+
+    drawSituation();
     drawActions();
-    const timerId = window.setInterval(() => {
+    const startedAt = Date.now();
+    const limitSeconds = (encounterOf(c).timeLimitMin ?? 10) * 60;
+    const clock = (seconds: number) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+    function updateTimer() {
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      timer.textContent = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')} / ${String(Math.floor(limitSeconds / 60)).padStart(2, '0')}:${String(limitSeconds % 60).padStart(2, '0')}`;
+      timer.textContent = clock(elapsed) + ' / ' + clock(limitSeconds);
       timer.classList.toggle('vip-timer-warn', limitSeconds - elapsed <= 120);
-    }, 1000);
-    const subscriptions = [bus.on('encounter:phase', ({ phase, relativesPresent: relatives }) => {
-      currentPhase = phase; presentRelatives = relatives;
-      askedOut = new Set([...askedOut].filter(id => !relatives.includes(id)));
-      drawActions();
-    })];
+    }
+    updateTimer();
+    const timerId = window.setInterval(updateTimer, 1000);
+    const subscriptions = [
+      bus.on('session:start', session => {
+        voice = session.voice;
+        drawSituation();
+      }),
+      bus.on('error', ({ message }) => {
+        if (!message.endsWith('Switched to text mode.')) return;
+        voice = false;
+        drawSituation();
+      }),
+      bus.on('encounter:phase', ({ phase: next, relativesPresent, waitingOutside }) => {
+        if (next === 'outside_door' && phase !== next) knocked = false;
+        phase = next;
+        present = relativesPresent;
+        waiting = waitingOutside ?? [];
+        drawSituation();
+        drawActions();
+      }),
+      bus.on('nonverbal:state', ({ source, posture }) => {
+        const next = source === 'keyboard';
+        if (keyboard === next) return;
+        keyboard = next;
+        if (keyboard && posture !== 'unknown') seated = posture === 'seated' || posture === 'low';
+        drawActions();
+      }),
+    ];
     document.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
-      const action = keyMap[event.key.toLowerCase()];
-      if (!action || !availableActions().some(([, key]) => key.toLowerCase() === event.key.toLowerCase())) return;
-      event.preventDefault(); phaseToActions(action);
+      if (document.querySelector('dialog[open]')) {
+        event.stopPropagation();
+        return;
+      }
+      if (!shortcutAllowed(event)) return;
+      const control = controls.find(item => item.key.toLowerCase() === event.key.toLowerCase());
+      if (!control) return;
+      event.preventDefault();
+      emitAction(control.action);
     }, { signal });
 
+    let captionTimer = 0;
+    const relativeColors = ['#ffd18f', '#b9c6ff', '#ffaed3', '#d2ea9d'];
     subscriptions.push(bus.on('transcript', turn => {
+      if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
+      const relative = turn.who ? relativeById(c, turn.who) : undefined;
+      const speaker = turn.speaker === 'student' ? 'You'
+        : turn.speaker === 'relative' ? relative?.name ?? 'Relative' : patient;
+      const row = element('li');
+      row.append(element('strong', '', speaker), element('p', '', turn.text));
       empty.hidden = true;
-      const turnRow = element('li');
-      if (turn.text.startsWith('[Event]') || turn.text.startsWith('[Director]')) return;
-      const speaker = turn.speaker === 'student' ? 'You' : turn.speaker === 'patient' ? c.patient.name : turn.speaker === 'relative' ? (c.record.relatives.find(r => r.id === turn.who)?.name ?? turn.who ?? 'Relative') : 'System';
-      turnRow.append(element('strong', '', speaker), element('p', '', turn.text));
-      turns.append(turnRow);
+      turns.append(row);
       turns.scrollTop = turns.scrollHeight;
+      if (turn.speaker === 'student') return;
+
+      const name = element('strong', '', firstName(speaker) + ': ');
+      const index = relative ? c.record.relatives.indexOf(relative) : 0;
+      name.style.color = turn.speaker === 'relative'
+        ? relativeColors[index % relativeColors.length] : 'var(--vip-accent)';
+      caption.replaceChildren(name, turn.text);
+      caption.hidden = false;
+      caption.scrollTop = 0;
+      window.clearTimeout(captionTimer);
+      captionTimer = window.setTimeout(() => { caption.hidden = true; }, 8000);
     }));
 
     let hintTimer = 0;
-    let thoughtTimer = 0;
     if (mode === 'training') {
       const training = element('section', 'vip-panel vip-training');
       const trustHeader = element('div', 'vip-trust-header');
-      const value = element('strong', '', `${Math.round(c.trust.start)} / 100`);
+      const value = element('strong', '', String(Math.round(c.trust.start)) + ' / 100');
       const meter = element('meter');
       meter.min = 0;
       meter.max = 100;
       meter.value = c.trust.start;
       meter.setAttribute('aria-label', 'Patient trust');
-      trustHeader.append(element('h2', '', 'Patient trust'), value);
-      const facts = element('details', 'vip-facts');
-      facts.open = true;
-      const factsSummary = element('summary', '', 'Uncovered facts');
-      const factList = element('ul', 'vip-list');
-      const noFacts = element('p', 'vip-muted', 'No facts uncovered yet.');
-      facts.append(factsSummary, noFacts, factList);
-      training.append(trustHeader, meter, facts);
-      const checklist = element('details', 'vip-objectives');
-      const checklistTitle = element('summary', '', 'Objectives checklist');
-      const objectiveRows = new Map<string, { node: HTMLLIElement; states: Map<string, boolean | null> }>();
-      const objectiveList = element('ul', 'vip-list');
-      for (const objective of c.objectives ?? []) {
-        const row = element('li', '', `– ${objective.text}`);
-        objectiveRows.set(objective.id, { node: row, states: new Map(objective.rubricIds.map(id => [id, null])) });
-        objectiveList.append(row);
-      }
-      checklist.append(checklistTitle, objectiveList);
-      training.append(checklist);
-
+      trustHeader.append(element('span', '', 'Patient trust'), value);
+      training.append(trustHeader, meter);
       const hint = element('p', 'vip-panel vip-hint');
       hint.hidden = true;
       hint.setAttribute('role', 'status');
-      const thought = element('p', 'vip-panel vip-thought');
-      thought.hidden = true;
-      thought.setAttribute('role', 'status');
-      left.append(training, hint, thought);
-      const uncovered = new Set<string>();
+      left.insertBefore(training, status);
+      left.insertBefore(hint, status);
+      let lastHintAt = -Infinity;
       subscriptions.push(
         bus.on('trust:change', change => {
           meter.value = change.value;
-          value.textContent = `${Math.round(change.value)} / 100`;
+          value.textContent = String(Math.round(change.value)) + ' / 100';
         }),
         bus.on('hint', message => {
+          const now = performance.now();
+          const urgent = message.kind === 'warn' &&
+            /confidential|consent|privacy|private|unauthori[sz]ed|hallway|corridor|who may stay or hear/i.test(message.text);
+          if (!urgent && now - lastHintAt < 8000) return;
+          lastHintAt = now;
           window.clearTimeout(hintTimer);
           hint.textContent = message.text;
           hint.dataset.kind = message.kind;
           hint.hidden = false;
-          hintTimer = window.setTimeout(() => { hint.hidden = true; }, 5000);
-        }),
-        bus.on('patient:tool', call => {
-          if (call.name === 'think') {
-            window.clearTimeout(thoughtTimer);
-            thought.textContent = `Patient thought — ${call.args.text}`;
-            thought.hidden = false;
-            thoughtTimer = window.setTimeout(() => { thought.hidden = true; }, 6000);
-          } else if (call.name === 'reveal_fact') {
-            const { factId } = call.args;
-            const fact = c.facts.find(item => item.id === factId);
-            if (!fact || uncovered.has(factId)) return;
-            uncovered.add(factId);
-            noFacts.hidden = true;
-            factList.append(element('li', '', fact.text));
-          }
-        }),
-        bus.on('rubric:update', result => {
-          for (const objective of c.objectives ?? []) {
-            if (!objective.rubricIds.includes(result.id)) continue;
-            const row = objectiveRows.get(objective.id)!;
-            row.states.set(result.id, result.met);
-            const values = [...row.states.values()];
-            row.node.textContent = `${values.every(value => value === true) ? '✓' : values.some(value => value === false) ? '✗' : '–'} ${objective.text}`;
-          }
+          hintTimer = window.setTimeout(() => { hint.hidden = true; }, 8000);
         }),
       );
     }
@@ -484,7 +565,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     signal.addEventListener('abort', () => {
       subscriptions.forEach(unsubscribe => unsubscribe());
       window.clearTimeout(hintTimer);
-      window.clearTimeout(thoughtTimer);
+      window.clearTimeout(captionTimer);
       window.clearTimeout(quizTimer);
       window.clearInterval(timerId);
       quiz?.close();

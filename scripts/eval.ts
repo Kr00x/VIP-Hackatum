@@ -275,7 +275,7 @@ async function runInterview(c: CaseFile, index: number, caseCount: number, turnC
     relativePresent: false,
     phase: 'conversation', location: 'room', persona: 'patient', relativesPresent: [], consent: {},
     badNewsDelivered: false,
-    shouldLeave: c.outcome.leavesIfTrustBelow !== undefined && trust < c.outcome.leavesIfTrustBelow,
+    withdrawn: c.outcome.withdrawsIfTrustBelow !== undefined && trust < c.outcome.withdrawsIfTrustBelow,
   };
   const run: Run = { number: index + 1, caseId: c.id, style: style.name, trust, openingLine: c.openingLine, turns: [] };
   const messages: ChatRequest['messages'] = [{ role: 'patient', text: c.openingLine }];

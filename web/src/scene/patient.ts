@@ -1,12 +1,12 @@
 import { Euler, Object3D, Quaternion, Vector3 } from 'three';
 import type { BodyAction, CaseFile, CueType, Deficit, ExamTest, Mood, Setting } from '../../../shared/types';
-import { bedBackAngle, bedReclineZ, bedTop, chairTop, doorPosition, visitorChair } from './room';
+import { bedBackAngle, bedReclineZ, bedTop, chairTop } from './room';
+import { createTears, setMorph } from './emotion';
 
 type Posture = 'bed' | 'upright' | 'chair' | 'standing';
 type Side = 'Left' | 'Right';
 const sides: Side[] = ['Left', 'Right'];
 const origin = new Vector3();
-const standingAtBedside = new Vector3(0.78, 0, 0.10);
 const ease = (x: number) => {
   const t = Math.max(0, Math.min(1, x));
   return t * t * (3 - 2 * t);
@@ -16,6 +16,7 @@ const envelope = (age: number, duration: number) => Math.min(ease(age / 450), ea
 export function createPatient(head: any, c: CaseFile, setting: Setting) {
   const armature: Object3D = head.armature;
   const hips = armature.getObjectByName('Hips');
+  const tears = createTears(armature);
   const bones = new Map<string, Object3D>();
   armature.traverse(bone => bones.set(bone.name, bone));
   const baseline = setting === 'bed' ? 'bed' : 'chair';
@@ -37,8 +38,9 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   let cue: { type: CueType; start: number; duration: number } | undefined;
   let exam: { test: ExamTest; start: number; deficit: Deficit } | undefined;
   let speaking = false;
-  let walk: { route: Vector3[]; finish: 'leave' | 'chair' | 'exam'; start: number; limp: boolean } | undefined;
-  let leftRoom = false;
+  let walk: { route: Vector3[]; start: number; limp: boolean } | undefined;
+  let turnedAway = false;
+  let turn = 0;
   let entryStride: number | undefined;
   const applied = new Set<string>();
 
@@ -67,12 +69,6 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     const key = next === 'standing' ? 'straight' : 'vip-' + next;
     void head.playPose(key, null, Infinity).catch((error: unknown) => {
       console.warn('[scene] Patient pose failed', error);
-      if (posture !== next || leftRoom) return;
-      posture = 'standing';
-      if (setting === 'bed' && !walk) armature.position.copy(standingAtBedside);
-      void head.playPose('straight', null, Infinity).catch((fallbackError: unknown) => {
-        console.warn('[scene] Standing pose failed', fallbackError);
-      });
     });
   }
 
@@ -86,12 +82,13 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   }
 
   function showCue(type: CueType) {
-    cue = { type, start: elapsed, duration: type === 'tears_up' ? 2800 : 2000 };
+    cue = { type, start: elapsed, duration: type === 'tears_up' ? 5500 : 2000 };
     head.setMood(type === 'hesitates' || type === 'sighs' || type === 'tears_up' ? 'sad' : mood);
     if (type === 'rubs_arm' || type === 'fidgets') head.stopGesture(250);
   }
 
   function gazeOverride(): { x: number; y: number } | undefined {
+    if (turnedAway) return { x: -1, y: 1 };
     if (exam?.test === 'follow_finger') {
       const age = elapsed - exam.start;
       const x = Math.sin(age / 480) * 0.85;
@@ -106,43 +103,33 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     }
   }
 
-  function move(finish: 'leave' | 'chair' | 'exam', limp: boolean) {
-    const route = [armature.position.clone()];
-    if (armature.position.x < 0.60) route.push(standingAtBedside);
-    if (finish === 'leave') {
-      route.push(new Vector3(0.83, 0, -1.59), new Vector3(-0.92, 0, -1.72), doorPosition);
-    } else if (finish === 'chair') {
-      route.push(visitorChair);
-    } else {
-      route.push(new Vector3(1.37, 0, -0.57), new Vector3(0.73, 0, -0.47), origin);
-    }
-    walk = { route, finish, start: elapsed, limp };
-    head.stopGesture(250);
-    pose('standing');
-  }
-
   function performExam(test: ExamTest) {
+    if (test === 'walk') {
+      // Ward gait findings are reported in dialogue. The bedside avatar remains on the bed.
+      if (!findings.has(test) || setting === 'bed' || walk || entryStride !== undefined) return;
+      walk = {
+        route: [armature.position.clone(), new Vector3(-1.02, 0, -0.15), new Vector3(-1.22, 0, -0.68), origin],
+        start: elapsed, limp: findings.get(test) === 'limp' || symptoms.has('limp'),
+      };
+      head.stopGesture(250);
+      pose('standing');
+    }
     const deficit = findings.get(test) ?? 'none';
     exam = { test, start: elapsed, deficit };
-    if (test === 'walk') move('exam', deficit === 'limp' || symptoms.has('limp'));
   }
 
   function bodyAction(action: BodyAction) {
-    if (action === 'wave_off') {
-      gesture('handup', 1.4, true);
+    if (action === 'turn_away' || action === 'face_doctor') {
+      turnedAway = action === 'turn_away';
+      if (turnedAway) {
+        exam = undefined;
+        head.stopGesture(250);
+      }
       return;
     }
-    exam = undefined;
-    walk = undefined;
-    if (action === 'leave_room' || action === 'limp_to_chair') {
-      move(action === 'leave_room' ? 'leave' : 'chair', action === 'limp_to_chair' || symptoms.has('limp'));
-    } else if (action === 'stand_up') {
-      if (posture === 'bed' || posture === 'upright') armature.position.copy(standingAtBedside);
-      pose('standing');
-    } else if (action === 'sit_up' || action === 'lie_back') {
-      armature.position.copy(origin);
-      armature.rotation.y = 0;
-      pose(setting === 'desk' ? 'chair' : action === 'sit_up' ? 'upright' : 'bed');
+    if (setting === 'bed' && (action === 'sit_up' || action === 'lie_back')) {
+      exam = undefined;
+      pose(action === 'sit_up' ? 'upright' : 'bed');
     }
   }
 
@@ -183,16 +170,11 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       stride(phase, Math.min(1, seconds * 5), walk.limp);
       return;
     }
-    const { finish, route } = walk;
+    const { route } = walk;
     walk = undefined;
     armature.position.copy(route[route.length - 1]);
     armature.rotation.y = 0;
-    if (finish === 'leave') {
-      leftRoom = true;
-      armature.visible = false;
-    } else {
-      pose(finish === 'chair' ? 'chair' : baseline);
-    }
+    pose(baseline);
   }
 
   function rotate(name: string, x: number, y: number, z: number, parentSpace = false) {
@@ -215,15 +197,10 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   }
 
   function blend(key: string, value: number) {
-    const target = head.mtAvatar[key];
-    if (!target) return;
-    target.realtime = value;
-    target.needsUpdate = true;
-    applied.add(key);
+    if (setMorph(head, key, value)) applied.add(key);
   }
 
   function update(dt: number, lipSyncActive: boolean) {
-    if (leftRoom) return;
     elapsed += dt;
     advanceWalking(dt);
     if (entryStride !== undefined) {
@@ -249,12 +226,20 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       head.mtAvatar[key].needsUpdate = true;
     }
     applied.clear();
+    turn += ((turnedAway ? 1 : 0) - turn) * Math.min(1, dt / 340);
+    if (turn > 0.001 && !walk && entryStride === undefined) {
+      rotate('Spine1', 0.08 * turn, -0.36 * turn, 0);
+      rotate('Neck', 0.13 * turn, -0.19 * turn, 0);
+      rotate('Head', 0.18 * turn, -0.12 * turn, 0);
+      for (const side of sides) blend('eyeLookDown' + side, 0.65 * turn);
+    }
 
     const cueAge = cue ? elapsed - cue.start : 0;
     if (cue && cueAge >= cue.duration) {
       cue = undefined;
       head.setMood(mood);
     }
+    tears?.update(cue?.type === 'tears_up' ? cueAge : undefined);
     const age = exam ? elapsed - exam.start : 0;
     const duration = exam?.test === 'raise_arms' ? 4800 : 2900;
     if (age >= duration) exam = undefined;
@@ -317,10 +302,9 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
 
   return {
     update, setMood, showCue, performExam, bodyAction, gazeOverride,
-    get departed() { return leftRoom; },
     get moving() { return !!walk || entryStride !== undefined; },
-    get standing() { return posture === 'standing'; },
     startEntry(at: Vector3) {
+      if (setting !== 'desk') return;
       walk = undefined;
       armature.position.copy(at);
       armature.rotation.y = 0;
@@ -328,11 +312,13 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       pose('standing');
     },
     stepEntry(at: Vector3, yaw: number, progress: number) {
+      if (setting !== 'desk') return;
       armature.position.copy(at);
       turnToward(yaw, 32);
       entryStride = progress;
     },
     finishEntry() {
+      if (setting !== 'desk') return;
       entryStride = undefined;
       armature.position.copy(origin);
       armature.rotation.y = 0;
@@ -342,9 +328,10 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       if (speaking === on) return;
       speaking = on;
       head.isSpeaking = on;
-      if (on && !exam && !walk && !cue && !lipSyncActive) gesture('side', 1.35);
+      if (on && !turnedAway && !exam && !walk && !cue && !lipSyncActive) gesture('side', 1.35);
     },
     clear() {
+      tears?.dispose();
       head.stopGesture(0);
       head.isSpeaking = false;
       for (const key of applied) {

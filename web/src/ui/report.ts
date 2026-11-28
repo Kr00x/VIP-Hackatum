@@ -30,43 +30,82 @@ function section(title: string, ...content: Node[]): HTMLElement {
 }
 
 const rubricOrder = ['preparation', 'initiating', 'gathering', 'examination', 'explaining', 'bad_news', 'relatives', 'closing', 'nonverbal'] as const;
-const rubricLabels: Record<string, string> = { bad_news: 'Breaking bad news (SPIKES)', relatives: 'Relatives & confidentiality' };
+const rubricLabels: Record<(typeof rubricOrder)[number], string> = {
+  preparation: 'Preparation',
+  initiating: 'Opening the encounter',
+  gathering: 'Gathering information',
+  examination: 'Examination',
+  explaining: 'Explanation and planning',
+  bad_news: 'Breaking bad news (SPIKES)',
+  relatives: 'Relatives and confidentiality',
+  closing: 'Closing the encounter',
+  nonverbal: 'Body language',
+};
 
-function standards(report: Report): HTMLElement | undefined {
-  if (!report.rubric) return;
-  const content = element('div', 'vip-standards');
-  if (report.flags?.length) {
-    const flags = element('div', 'vip-report-flags');
-    for (const flag of report.flags) {
-      const label = flag.kind === 'confidentiality' ? 'Confidentiality' : flag.kind === 'entry' ? 'Entry' : flag.kind === 'safety' ? 'Safety' : 'System note – the patient model broke role';
-      const row = element('p', `vip-flag vip-flag-${flag.kind}`, `${label}: ${flag.detail}`);
-      flags.append(row);
-    }
-    content.append(flags);
+function details(title: string, ...content: Node[]): HTMLDetailsElement {
+  const node = element('details', 'vip-panel vip-report-details');
+  const body = element('div', 'vip-report-detail-body');
+  body.append(...content);
+  node.append(element('summary', '', title), body);
+  return node;
+}
+
+function flagsBox(report: Report): HTMLElement {
+  const box = element('section', 'vip-panel vip-report-flags');
+  box.append(element('h2', '', 'Flags'));
+  const labels = {
+    confidentiality: 'Confidentiality',
+    entry: 'Entry',
+    safety: 'Safety',
+    character_break: 'Patient model broke role',
+  };
+  for (const flag of report.flags ?? []) {
+    const row = element('p', 'vip-flag vip-flag-' + flag.kind);
+    row.append(element('strong', '', labels[flag.kind] + '. '), flag.detail);
+    box.append(row);
   }
-  const scores = new Map((report.phaseScores ?? []).map(score => [score.phase, score]));
+  if (!report.flags?.length) box.append(element('p', 'vip-muted', 'No flags recorded.'));
+  return box;
+}
+
+function overallScore(report: Report): HTMLElement {
+  const score = element('strong', 'vip-overall-score', report.score.total + ' / 100');
+  const bars = element('div', 'vip-phase-scores');
+  for (const { phase, score, max } of report.phaseScores ?? []) {
+    const row = element('div', 'vip-phase-row');
+    const label = element('span', '', rubricLabels[phase]);
+    const value = element('span', 'vip-muted', max > 0 ? score + ' / ' + max : 'Not scored');
+    row.append(label, value);
+    if (max > 0) {
+      const bar = element('progress', 'vip-phase-score');
+      bar.max = max;
+      bar.value = score;
+      bar.setAttribute('aria-label', rubricLabels[phase]);
+      row.append(bar);
+    }
+    bars.append(row);
+  }
+  return section('Overall score', score, bars);
+}
+
+function standards(report: Report): HTMLDetailsElement {
+  const groups: HTMLElement[] = [];
   for (const phase of rubricOrder) {
-    const items = report.rubric.filter(item => item.phase === phase);
+    const items = report.rubric?.filter(item => item.phase === phase) ?? [];
     if (!items.length) continue;
     const group = element('section', 'vip-rubric-phase');
-    const score = scores.get(phase);
-    const heading = element('h3', '', rubricLabels[phase] ?? phase[0].toUpperCase() + phase.slice(1));
-    if (score) {
-      const bar = element('progress', 'vip-phase-score');
-      bar.max = score.max || 1; bar.value = score.score; bar.title = `${score.score} / ${score.max} points`;
-      heading.append(' ', bar, element('small', 'vip-muted', ` ${score.score}/${score.max}`));
-    }
-    const list = element('ul', 'vip-report-rows');
-    for (const item of items) {
-      const row = element('li', 'vip-rubric-row');
-      row.title = item.evidence ?? 'No evidence recorded';
-      const verdict = item.met === true ? '✓' : item.met === false ? '✗' : '–';
-      row.append(element('strong', `vip-rubric-verdict ${item.met === false ? 'is-missed' : ''}`, verdict), element('span', '', item.label), element('small', 'vip-standard-tag', item.standard), element('small', 'vip-muted', `Weight ${item.weight}`));
-      list.append(row);
-    }
-    group.append(heading, list); content.append(group);
+    const list = reportRows(items, '', item => {
+      const verdict = item.met === true ? 'Met' : item.met === false ? 'Missed' : 'Not scored';
+      return [
+        element('strong', '', item.label),
+        element('span', 'vip-rubric-verdict', verdict + ' · ' + item.standard + ' · Weight ' + item.weight),
+        ...(item.evidence ? [element('p', 'vip-muted', item.evidence)] : []),
+      ];
+    });
+    group.append(element('h3', '', rubricLabels[phase]), list);
+    groups.push(group);
   }
-  return section('Standards checklist', content);
+  return details('Standards checklist', ...(groups.length ? groups : [element('p', 'vip-muted', 'No standards checklist was recorded.')]));
 }
 
 function reportRows<T>(items: T[], empty: string, render: (item: T) => Node[]): HTMLElement {
@@ -131,22 +170,26 @@ function trustChart(points: Report['trustCurve']): HTMLElement {
 
 export function renderReport(report: Report, restart: () => void): HTMLElement {
   const page = element('main', 'vip-page');
-  const content = element('div', 'vip-page-content');
-  const header = element('header', 'vip-page-header');
-  header.append(
-    element('h1', '', 'Encounter report'),
-    element('p', 'vip-muted', `Case ${report.caseId} · ${report.generatedBy === 'llm' ? 'AI assessment' : 'Rule-based assessment'}`),
+  const content = element('div', 'vip-page-content vip-report');
+  const header = element('header', 'vip-report-header');
+  header.append(element('h1', '', 'Encounter report'), button('Restart', restart, 'vip-primary'));
+
+  const feedback = element('div', 'vip-report-grid');
+  feedback.append(
+    section('What went well', textList(report.strengths.slice(0, 3), 'No strengths listed.')),
+    section('Work on next', textList(report.improvements.slice(0, 3), 'No improvements listed.')),
   );
-  const scores = element('div', 'vip-scores');
-  const labels = { total: 'Overall', history: 'History', nonverbal: 'Nonverbal', cues: 'Cues', empathy: 'Empathy' } as const;
-  for (const key of ['total', 'history', 'nonverbal', 'cues', 'empathy'] as const) {
-    const value = report.score[key];
-    const item = element('div', 'vip-score');
-    const ring = element('strong', 'vip-score-ring', String(value));
-    ring.style.setProperty('--score', `${Math.min(100, Math.max(0, value))}%`);
-    ring.setAttribute('aria-label', `${value} out of 100`);
-    item.append(ring, element('span', '', labels[key]));
-    scores.append(item);
+
+  const result = element('div', 'vip-report-grid');
+  result.append(section('Diagnosis', element('p', 'vip-diagnosis', report.diagnosis)));
+  const quiz = report.quiz;
+  if (quiz) {
+    result.append(section('Freeze-frame result',
+      element('p', '', quiz.question),
+      element('p', '', (quiz.isCorrect ? 'Correct' : 'Incorrect') + ' · Your answer — ' + quiz.chosen),
+      ...(!quiz.isCorrect ? [element('p', '', 'Correct answer — ' + quiz.correct)] : []),
+      element('p', 'vip-muted', quiz.explanation),
+    ));
   }
 
   const facts = (uncovered: boolean) => reportRows(
@@ -154,41 +197,27 @@ export function renderReport(report: Report, restart: () => void): HTMLElement {
     uncovered ? 'No facts uncovered.' : 'No facts missed.',
     fact => [
       element('strong', '', fact.text),
-      element('span', 'vip-muted', `${fact.id}${fact.critical ? ' · Critical' : ''}`),
+      ...(fact.critical ? [element('span', 'vip-muted', 'Critical')] : []),
       ...(fact.evidence ? [element('p', '', fact.evidence)] : []),
     ],
   );
   const cues = reportRows(report.cues, 'No cues assessed.', cue => [
-    element('strong', '', `${cue.cue.replaceAll('_', ' ')} · ${cue.noticed ? 'Noticed' : 'Missed'}`),
-    element('span', 'vip-muted', cue.id),
+    element('strong', '', cue.cue.replaceAll('_', ' ') + ' · ' + (cue.noticed ? 'Noticed' : 'Missed')),
     ...(cue.evidence ? [element('p', '', cue.evidence)] : []),
   ]);
-  const nonverbal = reportRows(report.nonverbal, 'No nonverbal behaviour assessed.', item => [
-    element('strong', '', item.label),
-    element('span', `vip-verdict vip-verdict-${item.verdict}`, item.verdict),
-    element('p', '', item.detail),
-  ]);
-  const grid = element('div', 'vip-report-grid');
-  grid.append(
-    section('Facts uncovered', facts(true)), section('Facts missed', facts(false)),
-    section('Patient cues', cues), section('Nonverbal behaviour', nonverbal),
-    section('Patient trust', trustChart(report.trustCurve)),
-    section('Strengths', textList(report.strengths, 'No strengths listed.')),
-    section('Areas to improve', textList(report.improvements, 'No improvements listed.')),
+  const review = element('div', 'vip-report-review');
+  review.append(
+    standards(report),
+    details('Facts uncovered and missed', element('h3', '', 'Uncovered'), facts(true), element('h3', '', 'Missed'), facts(false)),
+    details('Patient cues', cues),
+    details('Patient trust', trustChart(report.trustCurve)),
   );
-  const standardsSection = standards(report);
-  if (standardsSection) grid.prepend(standardsSection);
-  const quiz = report.quiz;
-  if (quiz) {
-    grid.append(section('Freeze-frame question',
-      element('p', '', quiz.question),
-      element('p', '', `Your answer (${quiz.isCorrect ? 'correct' : 'incorrect'}) — ${quiz.chosen}`),
-      element('p', '', `Correct answer — ${quiz.correct}`),
-      element('p', 'vip-muted', quiz.explanation),
-    ));
+  if (report.thoughts?.length) {
+    const thoughts = [...report.thoughts].sort((a, b) => a.t - b.t).map(thought => thought.text);
+    review.append(details('What the patient was thinking', textList(thoughts, '')));
   }
-  content.append(header, scores, section('Diagnosis', element('p', 'vip-diagnosis', report.diagnosis)), grid,
-    button('Restart', restart, 'vip-primary'));
+
+  content.append(header, flagsBox(report), overallScore(report), feedback, result, review);
   page.append(content);
   return page;
 }

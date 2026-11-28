@@ -185,6 +185,25 @@ assert.deepEqual(parsed.phaseScores, weighted.phaseScores);
 assert.equal(parseReport('not JSON', goodReport), goodReport);
 assert.equal(parseReport('{"score":{"history":71}}', goodReport).score.history, 71);
 
+const thoughtLog = structuredClone(good);
+for (let i = 0; i < 9; i++) {
+  thoughtLog.tools.push({ t: 41_000 + i, call: { name: 'think', args: { text: `Private impression ${i}` } } });
+}
+const thoughtReport = heuristicReport(ward, thoughtLog);
+assert.equal(thoughtReport.thoughts?.length, 8);
+assert.deepEqual(thoughtReport.thoughts?.[0], { t: 41_000, text: 'Private impression 0' });
+assert.equal(thoughtReport.strengths.length, 3);
+assert(thoughtReport.improvements.length <= 3);
+
+const feedbackBaseline = { ...entryReport, rubric: entryReport.rubric!.filter(row => row.id === 'knock_wait') };
+const judgedFeedback = parseReport(JSON.stringify({
+  rubric: [], strengths: ['You knocked before entering.', 'You kept your questions brief.'],
+  improvements: ['One', 'Two', 'Three', 'Four'],
+}), feedbackBaseline);
+assert.deepEqual(judgedFeedback.strengths, ['You kept your questions brief.', ...entryReport.strengths].slice(0, 3));
+assert.deepEqual(judgedFeedback.improvements, [RUBRIC.find(item => item.id === 'knock_wait')?.hint, 'One', 'Two']);
+assert.equal(parsed.strengths[0], goodReport.strengths[0]);
+
 const longLog = { ...good, transcript: [
   turn(5000, 'Opening marker'),
   ...Array.from({ length: 500 }, (_, i) => turn(6000 + i, 'Repeated conversation. '.repeat(50))),

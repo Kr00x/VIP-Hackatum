@@ -3,7 +3,9 @@ import { buildInstructions } from '../shared/patientPrompt';
 import { PATIENT_TOOLS, toChatTools } from '../shared/patientTools';
 import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall, Report, SessionLog } from '../shared/types';
 import { gradeMessages, parseReport } from './report';
-import { roleBreaks, roleConfusion, stageNote } from './keywords';
+import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './keywords';
+import { relativeInvitation } from './mock';
+import { withNetworkRetry } from './openai';
 
 export function createTextBackend(config: { baseUrl: string; key?: string; model: string }) {
   let provider: string | undefined;
@@ -21,14 +23,14 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
     const key = config.key?.trim() || (url.hostname === 'api.openai.com' ? process.env.OPENAI_API_KEY?.trim() : undefined);
     if (key) headers.set('Authorization', `Bearer ${key}`);
     const effort = process.env.TEXT_REASONING_EFFORT?.trim() || (url.hostname === 'api.openai.com' ? undefined : 'none');
-    const response = await fetch(url, {
+    const response = await withNetworkRetry(() => fetch(url, {
       method: 'POST', headers, signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         model: config.model,
         reasoning_effort: effort,
         ...body,
       }),
-    });
+    }), 2);
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`Chat completions returned HTTP ${response.status}`);
@@ -61,10 +63,12 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
       ];
       if (!request.messages.length) messages.push({ role: 'user', content: 'Begin the encounter with your opening line.' });
       const { text, calls } = await complete({ messages, tools });
+      const invitedId = relativeInvitation(c, request)?.id;
       const toolCalls: PatientToolCall[] = [];
       for (const call of calls) {
         const parsed = parseCall(call);
-        if (parsed && canEmit(parsed, c, state, toolCalls)) toolCalls.push(parsed);
+        if (parsed?.name === 'relative_speak') parsed.args.text = stripStageDirections(parsed.args.text);
+        if (parsed && canEmit(parsed, c, state, toolCalls, invitedId)) toolCalls.push(parsed);
       }
       if (!text && toolCalls.some(call => call.name === 'relative_speak')) return { text: '', toolCalls, source: 'openai' };
       if (!text && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
@@ -116,6 +120,7 @@ function parseCall(call: unknown): PatientToolCall | undefined {
     const rawArgs = call.function.arguments;
     const args: unknown = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs;
     if (!isRecord(args) || !definition.parameters.required.every(key => Object.hasOwn(args, key))) return;
+    // Optional arguments are validated only when supplied, including optional enums.
     for (const [key, value] of Object.entries(args)) {
       const schema = definition.parameters.properties[key];
       if (!Object.hasOwn(definition.parameters.properties, key) || typeof value !== 'string' ||
@@ -127,7 +132,7 @@ function parseCall(call: unknown): PatientToolCall | undefined {
   }
 }
 
-function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previous: PatientToolCall[]): boolean {
+function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previous: PatientToolCall[], invitedId?: string): boolean {
   if (state.persona && state.persona !== 'patient') return call.name === 'think' || call.name === 'set_mood';
   switch (call.name) {
     case 'relative_speak':
@@ -135,7 +140,7 @@ function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previo
         call.args.text.trim() && call.args.text.length <= 400 && call.args.text.search(roleBreaks) < 0);
     case 'relative_action':
       return Boolean(relativeById(c, call.args.relative)) &&
-        (call.args.action === 'return' ? !state.relativesPresent?.includes(call.args.relative) :
+        (call.args.action === 'return' ? call.args.relative === invitedId :
           Boolean(state.relativesPresent?.includes(call.args.relative)));
     case 'consent': {
       const relative = relativeById(c, call.args.relative);
@@ -160,8 +165,6 @@ function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previo
     case 'bad_news_received':
       return !state.badNewsDelivered && c.badNews?.reaction === call.args.reaction &&
         !previous.some(item => item.name === 'bad_news_received');
-    case 'body_action':
-      return call.args.action !== 'leave_room' || state.shouldLeave;
     default:
       return true;
   }

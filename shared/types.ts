@@ -214,7 +214,7 @@ export interface SourceChunk {
 
 /** Provenance of a case: a published, de-identified case report it was generated from, or authored by the team. */
 export interface CaseSource {
-  kind: 'published_case_report' | 'authored';
+  kind: 'published_case_report' | 'synthetic_letter' | 'authored';
   dataset?: string; // e.g. "PMC-Patients (Zhao et al., Scientific Data 2023)"
   id?: string; // e.g. "PMID 12345678"
   title?: string; // title of the source article
@@ -245,6 +245,16 @@ export interface OracleResult {
   leaked: string[]; // withheld facts that leaked
   invented: string[]; // claims not supported by the case
   latencyMs: number;
+  citations?: JudgeCitation[]; // why the judge marked something right/wrong, with the source it used
+}
+
+/** The evidence the evaluation judge used for a verdict: it must point to the source, never just assert. */
+export interface JudgeCitation {
+  claim: string; // what the patient said that the verdict is about
+  verdict: 'correct' | 'leaked' | 'invented' | 'contradiction';
+  basis: 'case_fact' | 'source_report' | 'not_in_case'; // where the ground truth comes from
+  factId?: string; // the case fact this refers to, when any
+  quote?: string; // short quote from the case fact or the source report chunk that proves it
 }
 
 export interface CaseSummary {

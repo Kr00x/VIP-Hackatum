@@ -6,6 +6,7 @@ import { bus } from '../web/src/bus';
 import { createGame } from '../web/src/game/index';
 import { allowedFactIds } from '../web/src/game/disclosure';
 import { tuning } from '../web/src/game/tuning';
+import { RUBRIC } from '../shared/rubric';
 
 const fixture: CaseFile = {
   id: 'game-fixture', title: 'Game fixture', specialty: 'neurology', setting: 'bed',
@@ -376,4 +377,70 @@ try {
 } finally {
   encounterGame.stop();
   stopListening.forEach((off) => off());
+}
+
+// ---- Training: live to-do list, trust for good practice, mistakes (red box + beep) ----
+{
+  let stubResults: SessionLog['rubric'] = [];
+  const coachGame = createGame({ now: () => now, evaluateRubric: () => stubResults.map(result => ({ ...result })) });
+  const lists: AppEvents['checklist:update'][] = [];
+  const mistakes: AppEvents['mistake'][] = [];
+  const coachHints: AppEvents['hint'][] = [];
+  const off = [
+    bus.on('checklist:update', (list) => lists.push(list)),
+    bus.on('mistake', (mistake) => mistakes.push(mistake)),
+    bus.on('hint', (hint) => coachHints.push(hint)),
+  ];
+  const evaluateNow = async () => { now += 1_500; bus.emit('transcript', { t: now, speaker: 'student', text: 'Okay.' }); await wait(tuning.sampleIntervalMs + 25); };
+  try {
+    // The list is there from the start, and a newly met item turns green.
+    coachGame.start(fixture, 'training', 'bed');
+    assert.ok(lists.length >= 1, 'checklist emitted at the start');
+    assert.equal(lists.at(-1)?.items.find(item => item.id === 'greet_patient')?.status, 'open');
+    stubResults = [{ id: 'greet_patient', met: true }, { id: 'open_question', met: true }, { id: 'introduce_name_role', met: true }];
+    await evaluateNow();
+    assert.equal(lists.at(-1)?.items.find(item => item.id === 'greet_patient')?.status, 'done');
+    // Trust: +2 per newly met item; introduction has its own trust action, so it is not counted twice.
+    assert.equal(coachGame.getState().trust, 54);
+    await evaluateNow();
+    assert.equal(coachGame.getState().trust, 54, 'an item already met does not count again');
+    // Cap: at most +20 from good practice in one encounter.
+    stubResults = RUBRIC.map(({ id }) => ({ id, met: true }));
+    await evaluateNow();
+    assert.equal(coachGame.getState().trust, 70, 'good-practice trust is capped at +20');
+    // A broken rule is a mistake: red box text + tip, instead of an amber hint.
+    stubResults = [...stubResults.filter(({ id }) => id !== 'no_unauthorized_disclosure'), { id: 'no_unauthorized_disclosure', met: false }];
+    await evaluateNow();
+    assert.match(mistakes.at(-1)?.text ?? '', /Protects information from unauthorized relatives/);
+    assert.match(mistakes.at(-1)?.tip ?? '', /consent/);
+    // Behaviour that lowers trust (crossed arms): mistake once, then quiet for the cooldown.
+    const before = mistakes.length;
+    const hintsBefore = coachHints.length;
+    now += 5_000;
+    signal('arms_crossed'); signal('arms_crossed', false);
+    assert.equal(mistakes.length, before + 1);
+    assert.deepEqual(mistakes.at(-1), { text: 'Crossed arms', tip: 'Try uncrossing your arms.' });
+    assert.equal(coachHints.length, hintsBefore, 'no amber hint on top of the red box');
+    now += 5_000; // past the trust cooldown, inside the mistake cooldown
+    signal('arms_crossed'); signal('arms_crossed', false);
+    assert.equal(mistakes.length, before + 1, 'no second red box within 10 s');
+    now += tuning.mistakeCooldownMs;
+    signal('arms_crossed'); signal('arms_crossed', false);
+    assert.equal(mistakes.length, before + 2);
+    coachGame.stop();
+
+    // Test mode: no mistakes shown (trust still reacts).
+    stubResults = [];
+    mistakes.length = 0;
+    coachGame.start(fixture, 'test', 'bed');
+    now += 5_000;
+    signal('arms_crossed'); signal('arms_crossed', false);
+    assert.equal(mistakes.length, 0, 'Test mode shows no mistakes');
+    assert.equal(coachGame.getState().trust, 46);
+    coachGame.stop();
+    console.log('Live to-do list, good-practice trust (capped) and mistake alerts passed');
+  } finally {
+    coachGame.stop();
+    off.forEach((stop) => stop());
+  }
 }

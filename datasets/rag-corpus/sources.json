@@ -1,0 +1,364 @@
+[
+  {
+    "id": "wiki-spikes",
+    "title": "SPIKES",
+    "topics": [
+      "spikes"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/SPIKES",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1380383409,
+    "fetchedAt": "2026-11-28T21:54:32.167Z",
+    "chunks": 10
+  },
+  {
+    "id": "wiki-calgary-cambridge",
+    "title": "Calgary–Cambridge model",
+    "topics": [
+      "cc"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Calgary%E2%80%93Cambridge_model",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1367315165,
+    "fetchedAt": "2026-11-28T21:54:33.042Z",
+    "chunks": 5
+  },
+  {
+    "id": "wiki-medical-history",
+    "title": "Medical history",
+    "topics": [
+      "cc"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Medical_history",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1375157875,
+    "fetchedAt": "2026-11-28T21:54:34.062Z",
+    "chunks": 11
+  },
+  {
+    "id": "wiki-doctor-patient",
+    "title": "Doctor–patient relationship",
+    "topics": [
+      "cc",
+      "gmc-consent"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Doctor%E2%80%93patient_relationship",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1385967172,
+    "fetchedAt": "2026-11-28T21:54:35.389Z",
+    "chunks": 38
+  },
+  {
+    "id": "wiki-confidentiality",
+    "title": "Physician–patient privilege",
+    "topics": [
+      "gmc-conf"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Physician%E2%80%93patient_privilege",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1379933603,
+    "fetchedAt": "2026-11-28T21:55:03.866Z",
+    "chunks": 6
+  },
+  {
+    "id": "wiki-informed-consent",
+    "title": "Informed consent",
+    "topics": [
+      "gmc-consent"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Informed_consent",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1388400714,
+    "fetchedAt": "2026-11-28T21:55:04.266Z",
+    "chunks": 38
+  },
+  {
+    "id": "wiki-shared-decisions",
+    "title": "Shared decision-making in medicine",
+    "topics": [
+      "cc",
+      "gmc-consent"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Shared_decision-making_in_medicine",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1384602904,
+    "fetchedAt": "2026-11-28T21:55:05.716Z",
+    "chunks": 40
+  },
+  {
+    "id": "wiki-teach-back",
+    "title": "Teach-back method",
+    "topics": [
+      "cc"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Teach-back_method",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1339804911,
+    "fetchedAt": "2026-11-28T21:55:06.157Z",
+    "chunks": 3
+  },
+  {
+    "id": "wiki-health-literacy",
+    "title": "Health literacy",
+    "topics": [
+      "cc"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Health_literacy",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1384657642,
+    "fetchedAt": "2026-11-28T21:55:07.231Z",
+    "chunks": 35
+  },
+  {
+    "id": "wiki-stroke",
+    "title": "Stroke",
+    "topics": [
+      "aha-stroke",
+      "fast",
+      "nihss"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Stroke",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1388509267,
+    "fetchedAt": "2026-11-28T21:55:08.500Z",
+    "chunks": 86
+  },
+  {
+    "id": "wiki-tia",
+    "title": "Transient ischemic attack",
+    "topics": [
+      "aha-stroke",
+      "fast"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Transient_ischemic_attack",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1382838458,
+    "fetchedAt": "2026-11-28T21:55:09.221Z",
+    "chunks": 26
+  },
+  {
+    "id": "wiki-fast",
+    "title": "FAST (stroke)",
+    "topics": [
+      "fast",
+      "aha-stroke"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/FAST_(stroke)",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1374296859,
+    "fetchedAt": "2026-11-28T21:55:10.165Z",
+    "chunks": 4
+  },
+  {
+    "id": "wiki-nihss",
+    "title": "National Institutes of Health Stroke Scale",
+    "topics": [
+      "nihss"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/National_Institutes_of_Health_Stroke_Scale",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1342987635,
+    "fetchedAt": "2026-11-28T21:55:11.341Z",
+    "chunks": 24
+  },
+  {
+    "id": "wiki-neuro-exam",
+    "title": "Neurological examination",
+    "topics": [
+      "fast",
+      "nihss"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Neurological_examination",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1372033043,
+    "fetchedAt": "2026-11-28T21:55:12.151Z",
+    "chunks": 8
+  },
+  {
+    "id": "wiki-atrial-fibrillation",
+    "title": "Atrial fibrillation",
+    "topics": [
+      "aha-stroke"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Atrial_fibrillation",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1386980505,
+    "fetchedAt": "2026-11-28T21:56:00.958Z",
+    "chunks": 62
+  },
+  {
+    "id": "wiki-smoking-cessation",
+    "title": "Smoking cessation",
+    "topics": [
+      "aha-stroke"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Smoking_cessation",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1386252032,
+    "fetchedAt": "2026-11-28T21:56:01.607Z",
+    "chunks": 53
+  },
+  {
+    "id": "wiki-active-listening",
+    "title": "Active listening",
+    "topics": [
+      "cc",
+      "spikes"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Active_listening",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1386668549,
+    "fetchedAt": "2026-11-28T21:56:03.251Z",
+    "chunks": 21
+  },
+  {
+    "id": "wiki-empathy",
+    "title": "Empathy",
+    "topics": [
+      "cc",
+      "spikes",
+      "nurse"
+    ],
+    "publisher": "Wikipedia contributors",
+    "url": "https://en.wikipedia.org/wiki/Empathy",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "revisionId": 1388269384,
+    "fetchedAt": "2026-11-28T21:56:03.644Z",
+    "chunks": 72
+  },
+  {
+    "id": "openrn-communication",
+    "title": "Nursing Fundamentals 2e: Communication",
+    "topics": [
+      "cc",
+      "spikes",
+      "gmc-conf"
+    ],
+    "sections": [
+      "Basic Communication Concepts",
+      "Communicating With Patients"
+    ],
+    "kind": "jats-file",
+    "file": "data/raw/openrn/openrnnf2e_NBK610815/ptii.nxml",
+    "publisher": "Open RN, Chippewa Valley Technical College",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK610815/",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "fetchedAt": "2026-11-28T21:56:03.652Z",
+    "chunks": 25
+  },
+  {
+    "id": "openrn-diverse-patients",
+    "title": "Nursing Fundamentals 2e: Diverse Patients",
+    "topics": [
+      "cc",
+      "gmc-conf"
+    ],
+    "sections": [
+      "Patient’s Bill of Rights",
+      "Culturally Sensitive Care",
+      "Cultural Assessment",
+      "Culturally Responsive Care"
+    ],
+    "kind": "jats-file",
+    "file": "data/raw/openrn/openrnnf2e_NBK610815/ptiii.nxml",
+    "publisher": "Open RN, Chippewa Valley Technical College",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK610815/",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "fetchedAt": "2026-11-28T21:56:03.657Z",
+    "chunks": 16
+  },
+  {
+    "id": "openrn-legal-ethical",
+    "title": "Nursing Fundamentals 2e: Legal & Ethical Considerations",
+    "topics": [
+      "gmc-consent",
+      "gmc-conf"
+    ],
+    "sections": [
+      "Legal & Ethical Considerations"
+    ],
+    "kind": "jats-file",
+    "file": "data/raw/openrn/openrnnf2e_NBK610815/pti.nxml",
+    "publisher": "Open RN, Chippewa Valley Technical College",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK610815/",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "fetchedAt": "2026-11-28T21:56:03.662Z",
+    "chunks": 13
+  },
+  {
+    "id": "openrn-assessment-interview",
+    "title": "Nursing Fundamentals 2e: Sources of Assessment Data",
+    "topics": [
+      "cc"
+    ],
+    "sections": [
+      "Sources of Assessment Data"
+    ],
+    "kind": "jats-file",
+    "file": "data/raw/openrn/openrnnf2e_NBK610815/ptiv.nxml",
+    "publisher": "Open RN, Chippewa Valley Technical College",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK610815/",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "fetchedAt": "2026-11-28T21:56:03.670Z",
+    "chunks": 6
+  },
+  {
+    "id": "openrn-grief-loss",
+    "title": "Nursing Fundamentals 2e: Grief and Loss",
+    "topics": [
+      "spikes",
+      "cc"
+    ],
+    "sections": [
+      "Basic Concepts",
+      "Applying the Nursing Process to Grief"
+    ],
+    "kind": "jats-file",
+    "file": "data/raw/openrn/openrnnf2e_NBK610815/ptxvii.nxml",
+    "publisher": "Open RN, Chippewa Valley Technical College",
+    "url": "https://www.ncbi.nlm.nih.gov/books/NBK610815/",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "fetchedAt": "2026-11-28T21:56:03.676Z",
+    "chunks": 58
+  }
+]

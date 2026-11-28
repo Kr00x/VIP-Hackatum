@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { generateCase, inputMode, voiceFor } from '../server/caseGen';
 import { validateCase } from '../shared/caseValidate';
+import { CASE_FORM_TEMPLATE, isCaseForm } from '../shared/caseForm';
 import type { CaseFile } from '../shared/types';
 import type { AskMessage } from '../server/text';
 
@@ -106,4 +107,33 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   assert.equal(c.trust.start, 45);
 }
 
-console.log('Examiner cases passed: short-input mode (EN/DE), voices by sex, generated provenance, tidied slips.');
+// 6. Case form ("Use template" in the letter tool): a third input mode. Filled fields are binding, empty ones are
+//    completed by the model, and the examiner's task and objectives go onto the scenario card.
+{
+  assert.equal(inputMode(CASE_FORM_TEMPLATE), 'form', 'the empty template is a form');
+  assert.match(CASE_FORM_TEMPLATE, /^Your task:/m);
+  assert.match(CASE_FORM_TEMPLATE, /^Objectives:/m);
+  const filled = CASE_FORM_TEMPLATE
+    .replace('Patient: [name, age, sex]', 'Patient: Jonas Keller, 54, M')
+    .replace('Main complaint:', 'Main complaint: sudden double vision since this morning')
+    .replace('Your task:', 'Your task: Take a focused history and find out what he is hiding about his drinking.')
+    .replace('Objectives:\n-\n-', 'Objectives:\n- Establish the time of onset\n- Explore his alcohol use with empathy');
+  assert.equal(inputMode(filled), 'form');
+  assert.ok(isCaseForm(filled));
+  // A real letter with a few colon headings stays a letter.
+  const letter = 'Dear colleague,\nPatient: Mr Bauer, 70\nBackground: hypertension\nRelatives: wife at home\nKind regards';
+  assert.equal(inputMode(letter), 'letter');
+
+  const { ask, prompts } = fakeAsk(JSON.stringify(answer));
+  const c = await generateCase(ask, filled, examples, taken);
+  validateCase(c, c.id);
+  const system = prompts[0][0].content;
+  assert.match(system, /filled in a case form/);
+  assert.match(system, /Your task.*word for word/);
+  assert.ok(!system.includes('Every medical fact must come from the letter'), 'form mode lifts the letter-only rule');
+  assert.ok(prompts[0][1].content.startsWith('Case form from the examiner:'));
+  assert.match(c.source?.title ?? '', /case form filled in by the examiner/);
+  assert.match(c.source?.note ?? '', /Fields left empty were completed by the model/);
+}
+
+console.log('Examiner cases passed: short-input mode (EN/DE), voices by sex, generated provenance, tidied slips, case form.');

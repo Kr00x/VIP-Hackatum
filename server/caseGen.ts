@@ -1,6 +1,7 @@
 // Letter -> case: turns a pasted doctor's letter into a validated case in the app's case format.
 // The model writes the JSON using an existing case as the template; Kilian's validator (shared/caseValidate.ts)
 // is the gate, with one repair attempt that shows the model the validator's message.
+import { isCaseForm } from '../shared/caseForm';
 import { deficits, validateCase } from '../shared/caseValidate';
 import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
@@ -29,7 +30,11 @@ export function slugId(name: string, taken: Set<string>): string {
 // in short problems examiners type.
 const LETTER_MARKERS = /\b(?:dear|sehr geehrte|liebe kolleg|discharge summary|discharge letter|referral letter|entlassungsbrief|arztbrief|kind regards|mit freundlichen)/i;
 
-export function inputMode(text: string): 'letter' | 'description' {
+export type InputMode = 'letter' | 'description' | 'form';
+
+// A filled-in case form (letter tool "Use template") wins; then short text without letter wording is a description.
+export function inputMode(text: string): InputMode {
+  if (isCaseForm(text)) return 'form';
   return text.trim().length < 600 && !LETTER_MARKERS.test(text) ? 'description' : 'letter';
 }
 
@@ -45,20 +50,40 @@ export function voiceFor(sex: unknown, seed: string, avoid?: string): string {
   return pick === avoid ? voices[(hash + 1) % voices.length] : pick;
 }
 
-function caseMessages(letter: string, example: CaseFile, mode: 'letter' | 'description', extraInstructions?: string): AskMessage[] {
+const USER_LABELS: Record<InputMode, string> = {
+  letter: 'Doctor\'s letter:',
+  description: 'Problem description from the examiner:',
+  form: 'Case form from the examiner:',
+};
+
+const SOURCES: Record<InputMode, { kind: 'generated'; title: string; note: string }> = {
+  letter: { kind: 'generated', title: 'a doctor\'s letter provided by the examiner', note: 'Medical facts follow the letter; name, personality and dialogue are invented.' },
+  description: { kind: 'generated', title: 'a short problem description', note: 'The rest of the history was invented by the model to fit it.' },
+  form: { kind: 'generated', title: 'a case form filled in by the examiner', note: 'Fields left empty were completed by the model.' },
+};
+
+function caseMessages(letter: string, example: CaseFile, mode: InputMode, extraInstructions?: string): AskMessage[] {
   const { source, sourceChunks, ...template } = example;
   return [
     { role: 'system', content: [
       'You turn a doctor\'s letter or a short problem description into a virtual neurology patient for medical students who practise history-taking.',
       'Return ONE JSON object with exactly the same structure, field names and value types as the example case below. Rules:',
-      mode === 'letter'
-        ? '- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support. If the letter is in another language (e.g. German), write the case in English.'
-        : '- The examiner gave only a short problem description. Keep every detail it states, and invent the rest of the history (onset and course, past history, medicines, social and family history, worries) so that it is realistic, typical for this problem and internally consistent. Never contradict the description. If it is in another language, write the case in English.',
+      ...(mode === 'letter'
+        ? ['- Every medical fact must come from the letter. Do not invent diagnoses, results or history the letter does not support. If the letter is in another language (e.g. German), write the case in English.']
+        : mode === 'description'
+          ? ['- The examiner gave only a short problem description. Keep every detail it states, and invent the rest of the history (onset and course, past history, medicines, social and family history, worries) so that it is realistic, typical for this problem and internally consistent. Never contradict the description. If it is in another language, write the case in English.']
+          : [
+            '- The examiner filled in a case form. Every filled-in field is binding: use it as written and never contradict it. A field left empty, or still showing only its [hint in square brackets], is yours to complete with realistic details that fit the rest. If the form is in another language, write the case in English.',
+            '- studentTask: the "Your task" text word for word (translated to English if needed). objectives: one entry per line under "Objectives", with the examiner\'s wording as text (translated if needed) and fitting rubricIds. Write the task or objectives yourself only if the form leaves them empty.',
+            '- "Diagnosis (hidden from the student)" goes into diagnosis; "Only tells you once trust is built" becomes the trust-gated facts and their cues; "Bad news to break" goes into badNews; "Examination findings" into exam.',
+          ]),
       '- facts: 8–12 items. "text" is clinical, "layPhrase" is how this patient would say it. Make 2–3 sensitive facts (alcohol, adherence, fears, family) "disclose": {"type":"trust","min":55–75}; the rest "on_ask".',
       '- cues refer to those sensitive facts. Each cue.cue MUST be exactly one of: looks_away, hesitates, quiet_voice, rubs_arm, fidgets, tears_up, sighs. Do not invent other cue values.',
       '- exam must include smile, raise_arms, follow_finger and squeeze_hands (optionally show_teeth, walk) with findings that fit the letter. Each exam.test is one of: smile, raise_arms, follow_finger, squeeze_hands, show_teeth, walk; each exam.deficit is one of: none, left_facial_droop, right_facial_droop, left_arm_drift, right_arm_drift, gaze_palsy, limp, tremor.',
       '- Allowed value sets (use only these): fact.category one of complaint, history, medication, social, family, concern, exam; symptoms[] and any deficit one of none, left_facial_droop, right_facial_droop, left_arm_drift, right_arm_drift, gaze_palsy, limp, tremor; patient.baselineMood and any mood one of neutral, happy, angry, sad, fear, disgust, love, sleep; badNews.reaction (if present) one of shock, denial, anger, silence; disclose.type one of on_ask, trust (with numeric min), relative_absent.',
-      '- patient.name: a realistic fictional full first and last name (e.g. "Margaret Hughes"), never "unnamed", never a placeholder, and never a real name copied from the letter. Two generated patients must not share a name.',
+      mode === 'form'
+        ? '- patient.name: the name the examiner wrote in the form; if none, a realistic fictional full first and last name (e.g. "Margaret Hughes"), never "unnamed" or a placeholder.'
+        : '- patient.name: a realistic fictional full first and last name (e.g. "Margaret Hughes"), never "unnamed", never a placeholder, and never a real name copied from the letter. Two generated patients must not share a name.',
       '- Give the patient a distinct personality and speech style that fits the letter. specialty is "neurology"; trust.start between 45 and 50.',
       '- Use setting "bed" with encounter.entry "knock_enter" (ward), or "desk" with "patient_enters" if the letter describes a clinic visit.',
       `- objectives[].rubricIds only from: ${RUBRIC.map(item => item.id).join(', ')}.`,
@@ -67,7 +92,7 @@ function caseMessages(letter: string, example: CaseFile, mode: 'letter' | 'descr
       'Example case:',
       JSON.stringify(template),
     ].join('\n') },
-    { role: 'user', content: mode === 'letter' ? `Doctor's letter:\n${letter}` : `Problem description from the examiner:\n${letter}` },
+    { role: 'user', content: `${USER_LABELS[mode]}\n${letter}` },
   ];
 }
 
@@ -137,7 +162,7 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
   // Template: a plain knock-and-enter ward case (the hallway case would turn every letter into a corridor scene).
   const template = examples.find(example => encounterOf(example).entry === 'knock_enter') ?? examples[0];
   // Pipelines (PMC, GraSCCo) pass their own instructions and always work from a full source text.
-  const mode = extraInstructions ? 'letter' : inputMode(text);
+  const mode: InputMode = extraInstructions ? 'letter' : inputMode(text);
   const messages = caseMessages(text, template, mode, extraInstructions);
   let reply = await ask(messages, { json: true, timeoutMs: 90_000 });
   let problem = '';
@@ -151,9 +176,7 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
       delete candidate.sourceChunks;
       matchVoices(candidate, id);
       tidySlips(candidate);
-      candidate.source = mode === 'letter'
-        ? { kind: 'generated', title: 'a doctor\'s letter provided by the examiner', note: 'Medical facts follow the letter; name, personality and dialogue are invented.' }
-        : { kind: 'generated', title: 'a short problem description', note: 'The rest of the history was invented by the model to fit it.' };
+      candidate.source = { ...SOURCES[mode] };
       try {
         validateCase(candidate, id);
         return candidate as unknown as CaseFile;

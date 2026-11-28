@@ -32,8 +32,22 @@ export function createOpenAI(config: { key: string; realtimeModel: string; trans
       form.set('session', JSON.stringify({
         type: 'realtime', model: config.realtimeModel, instructions: buildInstructions(c, state, history),
         output_modalities: ['audio'], tools: toolsFor(persona),
+        // LATENCY: the model thinks before it speaks; 'minimal' is the fastest setting (was: unset = model default).
+        // Safe for disclosure because withheld facts are not in the prompt at all (see shared/patientPrompt.ts).
+        // Tune with OPENAI_REALTIME_REASONING=minimal|low|medium|high in .env.
+        reasoning: { effort: process.env.OPENAI_REALTIME_REASONING?.trim() || 'minimal' },
         audio: {
-          input: { transcription: { model: config.transcribeModel }, turn_detection: { type: 'server_vad' } },
+          input: {
+            transcription: { model: config.transcribeModel },
+            // LATENCY: semantic turn detection decides from the words whether the doctor has finished, so the
+            // patient answers right after a complete question but does not jump into a mid-sentence pause.
+            // Was: server_vad (fixed silence timer, cuts in whenever the doctor pauses). 'medium' is balanced,
+            // 'high' answers fastest, 'low' waits longest: OPENAI_TURN_EAGERNESS in .env.
+            turn_detection: {
+              type: 'semantic_vad', eagerness: process.env.OPENAI_TURN_EAGERNESS?.trim() || 'medium',
+              create_response: true, interrupt_response: true,
+            },
+          },
           output: { voice },
         },
       }));

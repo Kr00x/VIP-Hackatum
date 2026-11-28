@@ -75,6 +75,17 @@
 #ui .vip-case-group > legend { font-size: 1.25rem; }
 #ui .vip-case-group > p:empty { display: none; }
 #ui .vip-case-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+#ui .vip-case-option { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+#ui .vip-case-source {
+  min-height: 1.5em;
+  padding-inline: 15px;
+  font-size: .8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ui .vip-case-source a { color: inherit; text-underline-offset: .15em; }
+#ui .vip-case-source a:focus-visible { outline-offset: -2px; }
 #ui .vip-case-card {
   display: flex;
   align-items: flex-start;

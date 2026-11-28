@@ -28,6 +28,22 @@ export interface UIController {
 
 const settingLabels: Record<Setting, string> = { desk: 'Consultation desk', bed: 'Hospital bedside' };
 
+function caseSourceBadge(source: CaseFile['source']): HTMLElement | string {
+  if (source?.kind === 'authored') return 'Team-authored case';
+  if (source?.kind === 'synthetic_letter') return 'Synthetic letter (GraSCCo)';
+  if (source?.kind !== 'published_case_report') return '';
+
+  const pmid = /^(?:PMID\s+)?(\d+)$/i.exec(source.id?.trim() ?? '')?.[1];
+  const text = `From a published case report${pmid ? ` (PMID ${pmid})` : ''}`;
+  const url = pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : source.url;
+  if (!url || !/^https?:\/\//i.test(url)) return text;
+  const link = element('a', '', text);
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
 function choices<T extends string>(label: string, name: string, options: [T, string][], initial: T) {
   const group = element('fieldset', 'vip-choices');
   group.append(element('legend', '', label));
@@ -159,6 +175,22 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     page.append(content);
     const signal = show(page);
     let selected: CaseSummary | undefined;
+    let selectedCase: Promise<CaseFile> | undefined;
+    let selectedBadge: HTMLElement | undefined;
+
+    function selectCase(summary: CaseSummary, badge: HTMLElement) {
+      selectedBadge?.replaceChildren();
+      selectedBadge = badge;
+      selected = summary;
+      const request = deps.loadCase(summary.id);
+      selectedCase = request;
+      void request.then(caseFile => {
+        if (!signal.aborted && selectedCase === request) badge.replaceChildren(caseSourceBadge(caseFile.source));
+      }, () => {
+        if (selectedCase === request) selectedCase = undefined;
+      });
+      return request;
+    }
 
     async function listCases(preferredId?: string) {
       caseStatus.textContent = 'Loading cases…';
@@ -167,6 +199,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const cases = await deps.listCases();
         if (signal.aborted) return;
         caseCards.replaceChildren();
+        selectedCase = undefined;
         selected = cases.find(summary => summary.id === preferredId) ?? cases[0];
         if (!selected) {
           caseStatus.textContent = 'No cases available.';
@@ -174,20 +207,22 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           return;
         }
         for (const summary of cases) {
+          const option = element('div', 'vip-case-option');
           const card = element('label', 'vip-case-card');
+          const badge = element('small', 'vip-muted vip-case-source');
           const input = element('input');
           input.type = 'radio';
           input.name = 'vip-case';
           input.value = summary.id;
           input.checked = summary === selected;
-          input.addEventListener('change', () => {
-            selected = summary;
-          });
+          input.addEventListener('change', () => selectCase(summary, badge));
           const description = element('span');
           description.append(element('strong', '', summary.title),
             element('span', 'vip-muted', `${summary.patientName}, ${summary.age} · ${settingLabels[summary.setting]}`));
           card.append(input, description);
-          caseCards.append(card);
+          option.append(card, badge);
+          caseCards.append(option);
+          if (input.checked) selectCase(summary, badge);
         }
         caseStatus.textContent = '';
         next.disabled = false;
@@ -204,13 +239,13 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (!selected || fields.disabled) return;
+      if (!selected || !selectedBadge || fields.disabled) return;
       const options = { mode: mode.value(), voice: voice.value() === 'voice', visionSource: tracking.value() };
       fields.disabled = true;
       status.textContent = '';
       next.textContent = 'Loading scenario…';
       try {
-        const caseFile = await deps.loadCase(selected.id);
+        const caseFile = await (selectedCase ?? selectCase(selected, selectedBadge));
         if (signal.aborted) return;
         const scenario = element('section', 'vip-scenario');
         const title = element('h2', '', caseFile.title);

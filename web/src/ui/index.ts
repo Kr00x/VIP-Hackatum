@@ -6,7 +6,8 @@ import { bus } from '../bus';
 import { button, element, renderReport, textList } from './report';
 import { createLetterTool } from './letterTool';
 import { createNotePanel } from './notePanel';
-import { createHintSound } from './hintSound';
+import { createHintSound, createMistakeBeep } from './hintSound';
+import { createChecklistPanel } from './checklistPanel';
 import type { NoteRequest, NoteResponse } from '../../../shared/note';
 import './ui.css';
 
@@ -578,7 +579,47 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       hint.hidden = true;
       hint.setAttribute('role', 'status');
       left.insertBefore(training, status);
+      // Mistakes: red box with what went wrong and a tip, plus a short beep.
+      const beep = createMistakeBeep(hintAudio, signal);
+      const mistake = element('div', 'vip-panel vip-mistake');
+      mistake.hidden = true;
+      mistake.setAttribute('role', 'alert');
+      let mistakeTimer = 0;
+      let lastMistakeAt = -Infinity;
+      left.insertBefore(mistake, status);
       left.insertBefore(hint, status);
+      // Live to-do list toward 100%; at 100% a banner offers to finish the interview.
+      const todo = createChecklistPanel();
+      left.insertBefore(todo.element, status);
+      const complete = element('div', 'vip-panel vip-complete');
+      complete.hidden = true;
+      complete.setAttribute('role', 'status');
+      complete.append(element('strong', '', '100% – everything on the list is done.'),
+        button('Finish interview', () => end.click(), 'vip-primary'));
+      timer.after(complete);
+      subscriptions.push(
+        bus.on('mistake', ({ text, tip }) => {
+          window.clearTimeout(mistakeTimer);
+          // Mistakes found together (e.g. no greeting, no introduction, closed first question) share one box, max 3.
+          const entry = element('div', 'vip-mistake-entry');
+          entry.append(element('strong', '', text), ...(tip ? [element('span', '', tip)] : []));
+          const recent = !mistake.hidden && performance.now() - lastMistakeAt < 1500;
+          lastMistakeAt = performance.now();
+          if (recent) mistake.append(entry); else mistake.replaceChildren(entry);
+          while (mistake.childElementCount > 3) mistake.firstElementChild?.remove();
+          mistake.hidden = false;
+          mistake.classList.remove('vip-hint-pulse');
+          void mistake.offsetWidth;
+          mistake.classList.add('vip-hint-pulse');
+          beep();
+          mistakeTimer = window.setTimeout(() => { mistake.hidden = true; }, 6000);
+        }),
+        bus.on('checklist:update', (checklist) => {
+          todo.update(checklist);
+          if (checklist.complete && complete.hidden) complete.hidden = false;
+        }),
+        () => window.clearTimeout(mistakeTimer),
+      );
       // Live clinical note: training only, collapsed until the student opens it.
       const note = createNotePanel({ caseFile: c, getNote: deps.getNote });
       left.insertBefore(note.element, status);

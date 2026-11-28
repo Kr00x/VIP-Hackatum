@@ -1,6 +1,6 @@
 # End-to-end browser check for the clinical note panel, the report comparison and the letter tool.
 # Run from the repo root: python3 scripts/e2e-note-letter.py   (needs Playwright + Chrome; starts its own servers)
-import asyncio, json, os, signal, subprocess, sys, threading, time, urllib.request
+import asyncio, json, os, re, signal, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from playwright.async_api import async_playwright
@@ -53,13 +53,31 @@ async def note_flow(page):
     await page.get_by_text('Review scenario').click()
     await page.get_by_role('button', name='Begin encounter').click()
     await page.wait_for_timeout(15000)  # Round 5: the encounter starts in the room, already in conversation
+    todo = page.locator('details.vip-todo')
+    assert await todo.count() == 1, 'training mode shows the to-do list'
+    assert re.search(r'To do\s*\d+%', await todo.locator('summary').inner_text()), await todo.locator('summary').inner_text()
     panel = page.locator('details.vip-note')
     assert await panel.count() == 1, 'training mode shows the clinical note panel'
     assert not await panel.evaluate('d => d.open'), 'panel starts collapsed'
     box = page.get_by_placeholder('Type a message')
-    for q in ['What brought you in today?', 'Which arm was weak?', 'Do you take any medicines for your heart?']:
+    # A closed first question misses "open question": red box with the mistake and a tip.
+    # (Body-language mistakes need the webcam loop, which cannot run at this headless frame rate; test-game covers them.)
+    await box.fill('Is your arm weak?'); await page.get_by_role('button', name='Send').click()
+    mistake = page.locator('.vip-mistake')
+    await mistake.wait_for(state='visible', timeout=8000)
+    text = await mistake.inner_text()
+    assert 'Missed: Starts with an open clinical question' in text and 'tell their story' in text, text
+    await page.screenshot(path='/tmp/e2e-mistake.png')
+    await page.wait_for_timeout(5000)
+    for q in ['When did this start?', 'What brought you in today?', 'Which arm was weak?', 'Do you take any medicines for your heart?']:
         await box.fill(q); await page.get_by_role('button', name='Send').click(); await page.wait_for_timeout(5000)
     await page.wait_for_timeout(3000)
+    await todo.locator('summary').click()
+    assert await todo.locator('li[data-status="done"]').count() >= 1, 'something on the list turned green'
+    assert await todo.locator('li[data-status="open"]').count() >= 1, 'open items are listed'
+    await page.screenshot(path='/tmp/e2e-todo.png')
+    assert await todo.locator('li[data-status="missed"]').count() >= 1, 'the missed open question is red on the list'
+    await todo.locator('summary').click()
     count = await page.locator('details.vip-note .vip-note-count').inner_text()  # e.g. "3/7 covered"
     assert int(count.split('/')[0]) > 0, f'note should cover some sections, got {count!r}'
     await page.locator('details.vip-note summary').click()
@@ -107,6 +125,18 @@ async def intro_flow(page):
     assert await page.locator('section.vip-scenario > h3', has_text='Objectives').count() == 0, 'Test mode hides objectives'
     assert await page.locator('section.vip-scenario > h3', has_text='Your task').count() == 1, 'Test mode still shows the task'
     await page.screenshot(path='/tmp/e2e-intro-test-mode.png')
+    await page.get_by_role('button', name='Begin encounter').click()
+    await page.wait_for_timeout(12000)
+    await page.get_by_placeholder('Type a message').fill('Is your arm weak?')
+    await page.get_by_role('button', name='Send').click()
+    await page.wait_for_timeout(3000)
+    assert await page.locator('details.vip-todo').count() == 0, 'Test mode shows no to-do list'
+    assert await page.locator('.vip-mistake').count() == 0, 'Test mode shows no red box'
+    await page.goto('http://localhost:5173/')
+    await page.locator('label.vip-case-card', has_text='Day One on the Stroke Unit').click()
+    await page.locator('input[name=vip-mode][value=test]').check()
+    await page.get_by_text('Review scenario').click()
+    await page.locator('section.vip-scenario > h2').wait_for()
     await page.get_by_role('button', name='Back to setup').click()
     await page.locator('input[name=vip-mode][value=training]').check()
     print('intro flow ok')

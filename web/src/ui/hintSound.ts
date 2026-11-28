@@ -85,3 +85,28 @@ export function createHintSound(audio: AudioContext | undefined, signal: AbortSi
     schedule();
   };
 }
+
+// Training mistakes: one short, low, quiet beep right away (unlike the hint chime, it does not wait for speech to end).
+export function createMistakeBeep(audio: AudioContext | undefined, signal: AbortSignal): () => void {
+  if (!audio) return () => {};
+  const context = audio;
+  let lastPlayedAt = -Infinity;
+  return () => {
+    if (signal.aborted || context.state !== 'running' || performance.now() - lastPlayedAt < 1500) return;
+    lastPlayedAt = performance.now();
+    const start = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.setValueAtTime(520, start);
+    oscillator.frequency.linearRampToValueAtTime(380, start + 0.16);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.12, start + 0.01);
+    gain.gain.linearRampToValueAtTime(0, start + 0.18);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    oscillator.start(start);
+    oscillator.stop(start + 0.2);
+  };
+}

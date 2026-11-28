@@ -58,4 +58,14 @@ function fakeAsk(replies: string[]) {
 await assert.rejects(generateCase(fakeAsk([valid]).ask, '   ', examples, taken), (e: unknown) => e instanceof CaseGenError && e.status === 400);
 await assert.rejects(generateCase(fakeAsk([valid]).ask, 'x'.repeat(8001), examples, taken), (e: unknown) => e instanceof CaseGenError && e.status === 413);
 
+// The route passes cases sorted by file name, so the hallway case comes first. The template must still be a
+// normal ward case, or every generated patient would start as a corridor encounter.
+{
+  const { ask, prompts } = fakeAsk([valid]);
+  await generateCase(ask, letter, [load('stroke-son-hallway'), ...examples], taken);
+  const system = prompts[0][0].content;
+  assert.ok(system.includes('"entry":"knock_enter"'), 'template is a knock-and-enter ward case');
+  assert.ok(!system.includes('"entry":"hallway"'), 'the hallway case is not used as the template');
+}
+
 console.log('Case generation passed: slug ids, valid case with example avatar, one repair, 422/400/413.');

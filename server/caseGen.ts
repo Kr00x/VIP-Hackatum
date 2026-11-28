@@ -2,6 +2,7 @@
 // The model writes the JSON using an existing case as the template; Kilian's validator (shared/caseValidate.ts)
 // is the gate, with one repair attempt that shows the model the validator's message.
 import { validateCase } from '../shared/caseValidate';
+import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
 import type { CaseFile } from '../shared/types';
 import type { AskMessage, TextAsk } from './text';
@@ -68,7 +69,9 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
   const text = letter.trim();
   if (!text) throw new CaseGenError(400, 'Paste a doctor\'s letter first.');
   if (text.length > MAX_LETTER_CHARS) throw new CaseGenError(413, `The letter is longer than ${MAX_LETTER_CHARS} characters.`);
-  const messages = caseMessages(text, examples[0]);
+  // Template: a plain knock-and-enter ward case (the hallway case would turn every letter into a corridor scene).
+  const template = examples.find(example => encounterOf(example).entry === 'knock_enter') ?? examples[0];
+  const messages = caseMessages(text, template);
   let reply = await ask(messages, { json: true, timeoutMs: 90_000 });
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {

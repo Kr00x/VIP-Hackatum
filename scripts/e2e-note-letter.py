@@ -84,7 +84,14 @@ async def note_flow(page):
     items = await page.locator('details.vip-note li').all_inner_texts()
     assert items, 'open panel lists note lines'
     await page.screenshot(path='/tmp/e2e-note-panel.png')
-    await page.get_by_role('button', name='End encounter').click()
+    # 100%: the mock patient cannot get there, so send a complete list through the app's own event bus (dev server).
+    banner = page.locator('.vip-complete')
+    assert not await banner.is_visible(), 'no banner before 100%'
+    await page.evaluate("""async () => { const { bus } = await import('/src/bus.ts');
+      bus.emit('checklist:update', { percent: 100, complete: true, items: [] }); }""")
+    await banner.wait_for(state='visible', timeout=5000)
+    assert '100%' in await banner.inner_text()
+    await banner.get_by_role('button', name='Finish interview').click()  # ends the encounter like End encounter
     section = page.locator('summary', has_text='Clinical note vs case file')
     await section.wait_for(timeout=30000)
     await section.click(); await section.scroll_into_view_if_needed()

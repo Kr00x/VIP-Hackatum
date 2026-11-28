@@ -13,7 +13,7 @@ const fixedKeywords = 'stroke tia mini-stroke bleed clot brain scan driving lice
 const decisiveKeywords = new Set('stroke tia mini-stroke bleed tumour tumor licence license'.split(' '));
 
 const identity = /\b(?:your (?:full |first |last )?name|date of birth|birthday|when were you born|am i speaking (?:with|to))\b/i;
-const opening = /\b(?:what brings you|tell me (?:about|what|how|why|more)|tell me(?=[.!?]*$)|how can i help|what happened|how (?:may|could) i help|what(?:'s| is) brought you|what can i do for you|what(?:'s| is) been (?:happening|going on))\b/i;
+const opening = /\b(?:what brings you|tell me (?:about|what|how|why|more)|tell me(?=[.!?]*$)|how can i help|what happened|how (?:may|could) i help|what(?:'s| is) brought you|what brought you|what can i do for you|what(?:'s| is) been (?:happening|going on))\b/i;
 const question = /[?]|\b(?:could|can|would|do|did|are|have|has|is|were|will|may|should) (?:you|it|there|i|we|your)\b|^(?:what|when|where|why|how|who|which)\b/i;
 const permission = /\b(?:is it (?:okay|ok|all right|alright) if i|may i|can i|could i|do you mind if i|would you mind if i|would it be (?:okay|ok|all right) (?:if i|to))\s+(?:(?:just|now|please)\s+)?(?:examine|check|test|assess|look at|feel|touch|do (?:a|an|the|some)|go ahead (?:and|with))\b/i;
 const nextSteps = /\b(?:next steps?|follow[- ]up|plan is to|i (?:will|'ll) (?:arrange|order|refer)|i'll (?:arrange|order|refer)|(?:we(?:'ll| will| need to| should| are going to)|let's) (?:arrange|do|order|run|repeat|check|start|refer|schedule|review|see|treat|monitor|investigate|organise|organize)|(?:will|need to|going to|want to) .{0,35}\b(?:tests?|scan|follow[- ]up))\b/i;

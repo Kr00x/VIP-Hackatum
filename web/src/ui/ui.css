@@ -327,6 +327,22 @@ body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 }
 
 /* Live clinical note (training) */
+/* Training: live to-do list, mistake box, 100% banner */
+#ui .vip-todo { width: min(100%, 300px); padding: 8px 10px; font-size: .85rem; max-height: min(40dvh, 360px); overflow: auto; }
+#ui .vip-todo-count { margin-inline-start: 8px; white-space: nowrap; color: var(--vip-accent); font-variant-numeric: tabular-nums; }
+#ui .vip-todo ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+#ui .vip-todo li { display: grid; grid-template-columns: 1.1em 1fr; gap: 4px; line-height: 1.3; }
+#ui .vip-todo li:is([data-status="done"], [data-status="kept"]) { color: var(--vip-accent); }
+#ui .vip-todo li[data-status="missed"] { color: #ff8a8a; }
+#ui .vip-todo li[data-status="report"] { color: var(--vip-muted); opacity: .75; }
+#ui .vip-todo-new { animation: vip-note-in 2.4s ease-out; }
+#ui .vip-todo-footer { margin: 6px 0 0; font-size: .75rem; }
+#ui .vip-todo-footer:empty { display: none; }
+#ui .vip-mistake { width: min(100%, 260px); padding: 8px 10px; font-size: .875rem; display: grid; gap: 2px; background: #4a141b; border-color: #ff6b6b; color: #ffe1e1; }
+#ui .vip-mistake { gap: 6px; }
+#ui .vip-mistake-entry { display: grid; gap: 2px; }
+#ui .vip-mistake strong { color: #ffb0b0; }
+#ui .vip-complete { width: min(100%, 300px); padding: 10px; display: grid; gap: 8px; border-color: var(--vip-accent); color: var(--vip-accent); }
 #ui .vip-note { width: min(100%, 300px); padding: 8px 10px; font-size: .85rem; max-height: min(46dvh, 420px); overflow: auto; }
 #ui .vip-note-count { margin-inline-start: 8px; white-space: nowrap; color: var(--vip-accent); font-variant-numeric: tabular-nums; }
 #ui .vip-note-body { display: grid; gap: 6px; margin-top: 6px; }
@@ -337,7 +353,7 @@ body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 @keyframes vip-note-in { from { color: var(--vip-accent); } to { color: inherit; } }
 @media (prefers-reduced-motion: reduce) {
   #ui .vip-orientation { transition: none; }
-  #ui :is(.vip-note-new, .vip-hint-pulse) { animation: none; }
+  #ui :is(.vip-note-new, .vip-hint-pulse, .vip-todo-new) { animation: none; }
 }
 
 /* Letter -> new patient (start screen) */

@@ -157,6 +157,21 @@ export interface RubricResult {
   t?: number;
 }
 
+/** Live to-do list (Training): applicable rubric items and how the student is doing on them right now. */
+export interface LiveChecklistItem {
+  id: string;
+  label: string;
+  hint: string;
+  weight: number;
+  kind: 'do' | 'keep' | 'report'; // something to do / a rule to keep / judged by the AI in the report
+  status: 'done' | 'open' | 'kept' | 'missed' | 'report';
+}
+export interface LiveChecklist {
+  items: LiveChecklistItem[];
+  percent: number; // weighted like the report score, 100 only when complete
+  complete: boolean;
+}
+
 export interface BadNews {
   severe: boolean; // only severe news triggers the freeze-frame question (max once per session)
   news: string; // what the doctor has to tell
@@ -446,4 +461,6 @@ export interface AppEvents {
   'persona:switch': { persona: string }; // game → main: reconnect the voice model as this persona
   'relative:speaking': { relative: string; speaking: boolean }; // scene → game / ui
   'rubric:update': RubricResult; // game → ui (live checklist in training mode)
+  'checklist:update': LiveChecklist; // game → ui (Training: live to-do list toward 100%)
+  'mistake': { text: string; tip?: string }; // game → ui (Training: red box + beep)
 }

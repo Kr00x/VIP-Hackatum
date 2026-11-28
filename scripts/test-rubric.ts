@@ -163,6 +163,15 @@ for (const item of RUBRIC.filter(item => item.phase === 'bad_news' || item.id ==
 }
 assert.equal(live.find(row => row.id === 'open_question')?.met, true);
 assert.equal(live.find(row => row.id === 'eye_contact')?.met, null);
+// "What brought you in today?" is an open question (it was scored as a missed one, now shown live as a red mistake).
+for (const opener of ['What brought you in today?', 'What brought you to hospital?']) {
+  const asked = structuredClone(partial);
+  const first = asked.transcript.find(turn => turn.speaker === 'student' && /\?/.test(turn.text));
+  if (!first) throw new Error('fixture has no student question');
+  first.text = opener;
+  asked.transcript = asked.transcript.filter(turn => turn.t <= first.t);
+  assert.equal(evaluateRubric(ward, asked).find(row => row.id === 'open_question')?.met, true, opener);
+}
 const intervals = structuredClone(good);
 intervals.signals = [
   { t: 1000, signal: 'eye_contact', on: true },

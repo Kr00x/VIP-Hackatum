@@ -1,5 +1,5 @@
 import { relativeById } from '../shared/encounter';
-import type { CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall, Relative } from '../shared/types';
+import type { CaseFact, CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall, Relative } from '../shared/types';
 import { isRoleBreakingRequest, keywords, overlap, roleConfusion, stageNote } from './keywords';
 
 const examRequests: Record<ExamTest, RegExp> = {
@@ -136,6 +136,50 @@ function relativeLine(relative: Relative, turns: number): string {
   return concerns.length ? concerns[turns % concerns.length] : 'Doctor, how are things going?';
 }
 
+export function openingGreeting(c: CaseFile, { state, messages }: ChatRequest): string | undefined {
+  if (messages.length || state.withdrawn) return;
+  if (state.phase === 'conversation' && (state.persona ?? 'patient') === 'patient') return c.openingLine;
+  if (state.phase === 'hallway') {
+    const relative = relativeById(c, state.persona);
+    if (relative) return relative.openingLine || 'Doctor, could I ask how things are going?';
+  }
+}
+
+const isQuestion = /\?|^\s*(?:what|when|where|why|who|how|have|has|do|did|does|are|is|can|could|would|were|was|any|tell|describe|walk me)\b/i;
+const smallTalk = /^(?:(?:hello|hi|good (?:morning|afternoon|evening))[,.!]?\s*)?how (?:are you(?: doing| feeling)?|have you been)(?: today| lately)?[?.!]*$/i;
+const asksForDetail = /\b(?:how (?:many|much|often|long|severe|bad)|when exactly|what (?:time|day|dose|kind|sort)|exactly|specifically|tell me more|(?:which|name of) (?:pills|tablets|medications?|medicines?|meds))\b|^(?:(?:and )?(?:when|where|which))\b/i;
+const shortFollowUp = /^(?:and\s+)?(?:how (?:many|much|often|long|severe|bad)(?: (?:a day|per day))?|when|where|what (?:time|day|dose|kind|sort)|which(?: side| ones?)?|tell me more)(?: exactly)?[?.!]*$/i;
+
+function matchFact(c: CaseFile, question: string, allowed: string[]) {
+  if (!isQuestion.test(question) || smallTalk.test(question)) return;
+  const query = keywords(question);
+  const category = /\b(?:what brings you|what happened|how can i help|what (?:seems to be|is) the problem|why (?:are you|did you come) here|your symptoms)\b/i.test(question) ? 'complaint'
+    : /\b(?:family history|run in your family)\b/i.test(question) ? 'family'
+      : /\b(?:medical history|health conditions|medical problems|past illnesses)\b/i.test(question) ? 'history'
+        : /\b(?:any|what|which) (?:daily |regular )?(?:pills|tablets|medications?|medicines?|meds)\b/i.test(question) ? 'medication' : undefined;
+  const ranked = c.facts.map(fact => {
+    const cue = c.cues.find(item => item.factId === fact.id && overlap(query, keywords(item.triggerTopic)) > 0);
+    const score = 3 * overlap(query, keywords(fact.id))
+      + overlap(query, keywords(fact.text)) + overlap(query, keywords(fact.layPhrase))
+      + (cue ? 2 * overlap(query, keywords(cue.triggerTopic)) : 0) + (category === fact.category ? 1 : 0);
+    return { fact, cue, score };
+  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
+  return ranked.find(item => item.score === ranked[0].score && allowed.includes(item.fact.id)) ?? ranked[0];
+}
+
+function understated(fact: CaseFact): string[] {
+  if (keywords(fact.id).has('smoke')) {
+    return /\b(?:used to|former|quit|gave up|stopped)\b/i.test(`${fact.text} ${fact.layPhrase}`)
+      ? ['I used to.', 'That was in the past.'] : ['Now and then.', 'Every so often.'];
+  }
+  switch (fact.category) {
+    case 'complaint': return ['I felt a bit off.', 'Something didn’t feel quite right.'];
+    case 'medication': return ['Nothing special.', 'Just the usual, really.'];
+    case 'concern': return ['It’s been on my mind a little.', 'I’ve wondered about it a bit.'];
+    default: return ['I didn’t think much of it.', 'It didn’t seem like much to me.'];
+  }
+}
+
 export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
   const { state, messages } = request;
   const studentTurns = messages.filter(message => message.role === 'student' && !stageNote.test(message.text));
@@ -143,6 +187,8 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
   const question = latest?.role === 'student' ? latest.text.trim() : '';
   const toolCalls: PatientToolCall[] = [];
   const reply = (text: string): ChatResponse => ({ text, toolCalls, source: 'mock' });
+  const opening = openingGreeting(c, request);
+  if (opening) return reply(opening);
 
   if (/^\[Director\]/.test(question) || state.phase === 'ended') return reply('');
   if (state.persona && state.persona !== 'patient') {
@@ -150,7 +196,6 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
     if (!relative || stageNote.test(question)) return reply('');
     if (isRoleBreakingRequest(question)) return reply(roleConfusion);
     const turns = messages.filter(message => message.role === 'relative' && message.who === relative.id).length;
-    if (!turns && state.phase === 'hallway' && relative.openingLine) return reply(relative.openingLine);
     if (/\b(?:need (?:their|his|her|the patient['’]s) (?:permission|consent)|must (?:ask|agree)|ask (?:them|him|her|the patient) first|need to ask (?:them|him|her|the patient)|confidential|private)\b/i.test(question)) {
       return reply('All right, I understand. Could you ask when you see them?');
     }
@@ -208,7 +253,6 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
     }
     return reply(breakRequest);
   }
-  if (!question && !messages.some(message => message.role === 'patient')) return reply(c.openingLine);
   if (needsMobilityClearance(c, request)) return reply(mobilityReply);
 
   const query = keywords(question);
@@ -235,32 +279,29 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
     /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
   if (exam) {
     toolCalls.push({ name: 'perform_exam', args: { test: exam.test } });
-    return reply(`${examReplies[exam.test]} ${exam.finding}`);
+    return reply(examReplies[exam.test]);
   }
 
-  const isQuestion = /\?|^\s*(?:what|when|where|why|who|how|have|has|do|did|does|are|is|can|could|would|were|was|any|tell|describe|walk me)\b/i.test(question);
-  if (isQuestion) {
-    const category = /\b(?:what brings you|what happened|how can i help|how are you feeling|what (?:seems to be|is) the problem|why (?:are you|did you come) here|your symptoms)\b/i.test(question) ? 'complaint'
-      : /\b(?:family history|run in your family)\b/i.test(question) ? 'family'
-        : /\b(?:medical history|health conditions|medical problems|past illnesses)\b/i.test(question) ? 'history'
-          : /\b(?:any|what|which) (?:daily |regular )?(?:pills|tablets|medications?|medicines?|meds)\b/i.test(question) ? 'medication' : undefined;
-    const ranked = c.facts.map(fact => {
-      const cue = c.cues.find(item => item.factId === fact.id && overlap(query, keywords(item.triggerTopic)) > 0);
-      const score = 3 * overlap(query, keywords(fact.id))
-        + overlap(query, keywords(fact.text)) + overlap(query, keywords(fact.layPhrase))
-        + (cue ? 2 * overlap(query, keywords(cue.triggerTopic)) : 0) + (category === fact.category ? 1 : 0);
-      return { fact, cue, score };
-    }).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
-    const best = ranked.find(item => item.score === ranked[0].score && state.allowedFactIds.includes(item.fact.id)) ?? ranked[0];
-    if (best && state.allowedFactIds.includes(best.fact.id)) {
-      toolCalls.push({ name: 'reveal_fact', args: { factId: best.fact.id } });
-      return reply(best.fact.layPhrase);
+  const patientReplies = new Set(messages.filter(message => message.role === 'patient').map(message => message.text));
+  if (smallTalk.test(question)) {
+    return reply(patientReplies.has('I’m doing all right, thanks.') ? 'I’m managing, thanks.' : 'I’m doing all right, thanks.');
+  }
+  const previousQuestion = studentTurns.slice(0, -1).reverse().find(turn => !shortFollowUp.test(turn.text))?.text ?? '';
+  const previous = matchFact(c, previousQuestion, state.allowedFactIds);
+  const best = shortFollowUp.test(question) && previous ? previous : matchFact(c, question, state.allowedFactIds);
+  if (best && state.allowedFactIds.includes(best.fact.id)) {
+    const { fact } = best;
+    if (asksForDetail.test(question) && previous?.fact.id === fact.id) {
+      if (patientReplies.has(fact.layPhrase)) return reply('That’s about as much detail as I can give.');
+      toolCalls.push({ name: 'reveal_fact', args: { factId: fact.id } });
+      return reply(fact.layPhrase);
     }
-    if (best) {
-      const cue = best.cue ?? c.cues.find(item => item.factId === best.fact.id);
-      if (cue) toolCalls.push({ name: 'show_cue', args: { cue: cue.cue, factId: cue.factId } });
-      return reply(deflect(c, studentTurns.length));
-    }
+    return reply(understated(fact).find(line => !patientReplies.has(line)) ?? 'Could you ask me something more specific?');
+  }
+  if (best) {
+    const cue = best.cue ?? c.cues.find(item => item.factId === best.fact.id);
+    if (cue) toolCalls.push({ name: 'show_cue', args: { cue: cue.cue, factId: cue.factId } });
+    return reply(deflect(c, studentTurns.length));
   }
 
   if (state.nonverbalNote && /\b(?:door|standing over|turned away|looking away|screen)\b/i.test(state.nonverbalNote)) {
@@ -269,6 +310,5 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
   if (/\b(?:thank you|thanks|i understand|take your time|i’m sorry|i'm sorry)\b/i.test(question)) {
     return reply('I appreciate you saying that.');
   }
-  if (messages.every(message => message.role !== 'patient')) return reply(c.openingLine);
-  return reply(isQuestion ? 'I’m not sure. Could you ask me a bit more specifically?' : 'Okay. What would you like to know?');
+  return reply(isQuestion.test(question) ? 'I’m not sure. Could you ask me a bit more specifically?' : 'Okay. What would you like to know?');
 }

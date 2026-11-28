@@ -71,7 +71,7 @@
 #ui legend { padding: 0; margin-bottom: 8px; font-weight: 650; }
 #ui .vip-setup-fields, #ui .vip-case-group { display: grid; gap: 16px; justify-items: start; }
 #ui .vip-setup-fields { gap: 26px; }
-#ui .vip-case-group, #ui .vip-case-cards, #ui .vip-settings { width: 100%; }
+#ui .vip-case-group, #ui .vip-case-cards { width: 100%; }
 #ui .vip-case-group > legend { font-size: 1.25rem; }
 #ui .vip-case-group > p:empty { display: none; }
 #ui .vip-case-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 12px; }
@@ -101,12 +101,9 @@
 #ui .vip-case-card > span { display: grid; gap: 4px; }
 #ui .vip-case-card input { margin-top: .35em; }
 #ui :is(.vip-case-card, .vip-option):has(:checked) { border-color: var(--vip-accent); background: #133331; }
-#ui .vip-option:has(:disabled) { opacity: .55; cursor: default; border-color: var(--vip-border); }
 #ui input[type="radio"] { inline-size: 1em; block-size: 1em; margin-inline: 0; accent-color: var(--vip-accent); flex: none; }
-#ui .vip-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 16px; }
 #ui .vip-choices { display: flex; flex-wrap: wrap; gap: 6px; align-content: start; }
 #ui .vip-option { display: inline-flex; align-items: center; gap: 6px; padding-inline: 10px; }
-#ui .vip-choices small { width: 100%; }
 #ui .vip-scenario {
   display: grid;
   gap: 12px;
@@ -133,20 +130,19 @@
 }
 
 #ui .vip-hud-left { display: grid; gap: 8px; justify-items: start; }
-#ui .vip-hud-right { position: relative; display: grid; gap: 8px; justify-items: end; }
+#ui .vip-hud-right { grid-column: -2 / -1; position: relative; display: grid; gap: 8px; justify-items: end; }
 #ui .vip-hud-right button { font-size: .875rem; padding-inline: 12px; }
+body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 #ui .vip-hud-bottom {
   position: absolute;
   z-index: 6;
   bottom: var(--vip-edge);
-  left: 50%;
-  translate: -50% 0;
-  width: min(620px, 50vw);
+  inset-inline: var(--vip-edge);
   display: grid;
   gap: 8px;
 }
 
-#ui .vip-action-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#ui .vip-action-bar { display: flex; flex-wrap: wrap; justify-content: center; justify-self: center; max-width: 620px; gap: 6px; }
 #ui .vip-action-bar button { min-height: 36px; padding: 5px 10px; font-size: .875rem; }
 #ui .vip-hud :is(.vip-panel, button, summary, input) { pointer-events: auto; }
 #ui .vip-panel {
@@ -158,12 +154,17 @@
 }
 
 #ui .vip-orientation {
+  display: none;
+  opacity: 0;
+  transition: opacity .35s ease, display .35s allow-discrete;
   text-align: center;
   font-size: clamp(1.05rem, 1.55vw, 1.4rem);
   font-weight: 650;
   line-height: 1.3;
   text-wrap: balance;
 }
+#ui .vip-orientation.vip-orientation-visible { display: block; opacity: 1; }
+#ui .vip-hud .vip-orientation { pointer-events: none; }
 #ui .vip-example { margin-top: 5px; font-size: .875rem; font-weight: 400; }
 #ui .vip-timer { padding: 5px 10px; color: var(--vip-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 #ui .vip-timer-warn { color: #ffd166; }
@@ -191,9 +192,14 @@
 #ui summary { font-weight: 650; cursor: pointer; }
 #ui .vip-hint[data-kind="warn"] { color: var(--vip-warn); }
 #ui .vip-hint[data-kind="good"] { color: var(--vip-accent); }
+#ui .vip-hint-pulse { animation: vip-hint-pulse .55s ease-out; }
+@keyframes vip-hint-pulse {
+  35% { border-color: var(--vip-accent); background-color: #1a3843; }
+}
 #ui .vip-caption {
   justify-self: center;
   width: fit-content;
+  max-width: min(100%, 620px);
   max-height: min(18dvh, 136px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -203,11 +209,7 @@
   text-align: center;
 }
 #ui .vip-transcript {
-  position: absolute;
-  z-index: 6;
-  left: var(--vip-edge);
-  bottom: var(--vip-edge);
-  width: min(20vw, 280px);
+  width: min(100%, 280px);
   padding-block: 0;
 }
 #ui .vip-transcript summary { min-height: 44px; padding-block: 10px; }
@@ -226,11 +228,11 @@
 
 #ui .vip-turns:not(:empty) { padding-bottom: 12px; }
 #ui .vip-turns strong { color: var(--vip-accent); }
-#ui .vip-text-form { display: flex; gap: 8px; padding: 8px; }
+#ui .vip-text-form { display: flex; width: min(100%, 420px); gap: 5px; padding: 4px; font-size: .875rem; }
 #ui .vip-text-form input {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--vip-border);
   border-radius: 7px;
   background: var(--vip-bg);
@@ -240,6 +242,7 @@
 }
 
 #ui .vip-text-form input::placeholder { color: var(--vip-muted); }
+#ui .vip-text-form button { min-height: 32px; padding: 3px 10px; }
 #ui .vip-error {
   position: absolute;
   bottom: calc(var(--vip-edge) + 74px);
@@ -318,23 +321,24 @@
 
 @media (max-width: 700px) {
   #ui .vip-hud-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  #ui .vip-orientation { grid-column: 1 / -1; grid-row: 1; }
-  #ui .vip-hud-bottom { width: calc(100% - 2 * var(--vip-edge)); }
-  #ui .vip-transcript { top: 45%; bottom: auto; width: min(42vw, 260px); }
+  #ui .vip-hud-top .vip-orientation { grid-column: 1 / -1; grid-row: 1; }
   #ui .vip-record { max-height: 32dvh; }
   #ui .vip-report-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Live clinical note (training) */
 #ui .vip-note { width: min(100%, 300px); padding: 8px 10px; font-size: .85rem; max-height: min(46dvh, 420px); overflow: auto; }
-#ui .vip-note summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
-#ui .vip-note-count { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--vip-control); color: var(--vip-accent); text-align: center; font-variant-numeric: tabular-nums; }
+#ui .vip-note-count { margin-inline-start: 8px; white-space: nowrap; color: var(--vip-accent); font-variant-numeric: tabular-nums; }
 #ui .vip-note-body { display: grid; gap: 6px; margin-top: 6px; }
 #ui .vip-note-section h4 { margin: 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--vip-muted); }
+#ui .vip-note-covered { color: var(--vip-accent); }
 #ui .vip-note-section ul { margin: 2px 0 0; padding-left: 16px; }
 #ui .vip-note-new { animation: vip-note-in 2.4s ease-out; }
 @keyframes vip-note-in { from { color: var(--vip-accent); } to { color: inherit; } }
-@media (prefers-reduced-motion: reduce) { #ui .vip-note-new { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #ui .vip-orientation { transition: none; }
+  #ui :is(.vip-note-new, .vip-hint-pulse) { animation: none; }
+}
 
 /* Letter -> new patient (start screen) */
 #ui .vip-letter { margin-top: 18px; width: min(100%, 760px); }

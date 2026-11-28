@@ -47,7 +47,9 @@ export function applies(item: RubricItem, c: CaseFile, log: SessionLog): boolean
     case 'relative': return entry === 'hallway' || (log.phases ?? []).some(row => row?.relativesPresent?.length);
     case 'bad_news': return Boolean(c.badNews && (endState(log).ended ||
       (log.tools ?? []).some(event => event?.call?.name === 'bad_news_received')));
-    default: return item.applies === entry;
+    // Door items only count when the session actually had a door phase (cases now start in the room).
+    default: return item.applies === entry &&
+      (log.phases ?? []).some(row => row?.phase === 'outside_door' || row?.phase === 'waiting_patient');
   }
 }
 

@@ -81,7 +81,7 @@
     "baselineMood": "fear"
   },
   "diagnosis": "Acute ischemic stroke with thrombocytopenia and later confirmed thrombotic thrombocytopenic purpura due to severe ADAMTS13 deficiency",
-  "openingLine": "I’m just nervous about all this. My face and speech got better, but I keep wondering why my platelets dropped so low — and whether this runs in my family.",
+  "openingLine": "Hello, doctor. I’m a bit nervous about all this, to be honest.",
   "facts": [
     {
       "id": "stroke_onset",

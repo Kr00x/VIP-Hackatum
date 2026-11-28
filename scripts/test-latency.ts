@@ -7,7 +7,7 @@ import type { CaseFile, PatientState } from '../shared/types';
 
 const c = JSON.parse(readFileSync('cases/stroke-truck-driver.json', 'utf8')) as CaseFile;
 const state = { trust: 45, allowedFactIds: [], relativePresent: false, withdrawn: false, badNewsDelivered: false,
-  phase: 'conversation', location: 'bedside', persona: 'patient', relativesPresent: [], consent: {} } as unknown as PatientState;
+  phase: 'conversation', location: 'room', persona: 'patient', relativesPresent: [], consent: {} } satisfies PatientState;
 
 async function sessionSent(env: Record<string, string | undefined>) {
   const saved = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -32,19 +32,23 @@ async function sessionSent(env: Record<string, string | undefined>) {
   return JSON.parse(String(body?.get('session')));
 }
 
-// Defaults: fastest reasoning, and turn detection that answers promptly without cutting into mid-sentence pauses.
+// Defaults favor quick turns and brief responses.
 const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI_TURN_EAGERNESS: undefined });
 assert.deepEqual(session.reasoning, { effort: 'minimal' }, 'reasoning effort should default to minimal');
 assert.equal(session.audio.input.turn_detection.type, 'semantic_vad');
-assert.equal(session.audio.input.turn_detection.eagerness, 'medium');
+assert.equal(session.audio.input.turn_detection.eagerness, 'high');
+assert.equal(session.max_output_tokens, 300);
+assert.equal(session.instructions, buildInstructions(c, state));
+assert.equal(session.instructions, buildInstructions(c, { ...state, trust: state.trust + 1 }, []),
+  'a trust change without any disclosure change should leave the instructions stable');
 
 // Both can be tuned from .env without code changes.
-const tuned = await sessionSent({ OPENAI_REALTIME_REASONING: 'low', OPENAI_TURN_EAGERNESS: 'high' });
+const tuned = await sessionSent({ OPENAI_REALTIME_REASONING: 'low', OPENAI_TURN_EAGERNESS: 'low' });
 assert.deepEqual(tuned.reasoning, { effort: 'low' });
-assert.equal(tuned.audio.input.turn_detection.eagerness, 'high');
+assert.equal(tuned.audio.input.turn_detection.eagerness, 'low');
 
 // The patient speaks first and logs bookkeeping tools in the same reply: a tool-only reply costs a second
 // model round trip before the patient says anything (see response.done in web/src/voice/index.ts).
-assert.match(buildInstructions(c, state), /Speak your reply first/);
+assert.match(session.instructions, /Speak first and log tools in the same reply/);
 
-console.log('Latency settings passed: minimal reasoning, semantic turn detection (medium), speak-first tool use.');
+console.log('Latency settings passed: minimal reasoning, high semantic VAD eagerness, 300 output tokens, stable instructions.');

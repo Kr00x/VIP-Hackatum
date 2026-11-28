@@ -17,7 +17,9 @@ export function startOf(c: CaseFile): { phase: Phase; location: Location; person
   }
   const present = c.record.relatives.filter((r) => r.present).map((r) => r.id);
   return {
-    phase: e.entry === 'patient_enters' ? 'waiting_patient' : 'outside_door',
+    // The conversation is the point: ward and clinic cases start already in the room with the patient
+    // (no knocking / calling in). Only the hallway case keeps its corridor opening.
+    phase: 'conversation',
     location: 'room',
     persona: 'patient',
     relativesPresent: present,

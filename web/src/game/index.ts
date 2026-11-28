@@ -11,6 +11,9 @@ import { selectHint } from './hints';
 import { clampTrust, updateTrust, verbalActions, type TrustAction } from './trust';
 import { tuning } from './tuning';
 
+/** The freeze-frame multiple-choice pop-up after severe bad news. Off: it broke the flow of the conversation. */
+const ENABLE_QUIZ = false;
+
 export interface GameController {
   start(c: CaseFile, mode: AppMode, setting: Setting): void;
   getState(): PatientState;
@@ -513,7 +516,8 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       }
       if (call.name === 'bad_news_received' && !state.badNewsDelivered) {
         state.badNewsDelivered = true;
-        if (badNews?.severe) {
+        // Freeze-frame quiz disabled (user test: the pop-up interrupts the conversation). Set ENABLE_QUIZ to bring it back.
+        if (ENABLE_QUIZ && badNews?.severe) {
           quizTimer = setTimeout(() => {
             quizOpen = true;
             bus.emit('quiz:open', { question: badNews.question, options: [...badNews.options] });

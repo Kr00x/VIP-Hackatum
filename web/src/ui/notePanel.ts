@@ -1,6 +1,6 @@
 // Live clinical note (training mode): a collapsible panel that fills in while the student talks.
 // Refreshes in the background after each patient or relative line; never blocks the conversation.
-import { NOTE_LABELS, NOTE_SECTIONS, noteItemCount, type ClinicalNote, type NoteRequest, type NoteResponse } from '../../../shared/note';
+import { NOTE_LABELS, NOTE_SECTIONS, emptyNote, type ClinicalNote, type NoteRequest, type NoteResponse } from '../../../shared/note';
 import type { CaseFile, TranscriptTurn } from '../../../shared/types';
 import { bus } from '../bus';
 import { element } from './report';
@@ -10,10 +10,9 @@ const DEBOUNCE_MS = 1200;
 export function createNotePanel(o: { caseFile: CaseFile; getNote: (r: NoteRequest) => Promise<NoteResponse> }) {
   const panel = element('details', 'vip-panel vip-note');
   const summary = element('summary');
-  const count = element('span', 'vip-note-count', '0');
-  summary.append(element('span', '', 'Clinical note'), count);
+  const count = element('span', 'vip-note-count');
+  summary.append('Clinical note', count);
   const body = element('div', 'vip-note-body');
-  body.append(element('p', 'vip-muted', 'Fills in as the patient tells you things.'));
   panel.append(summary, body);
 
   const transcript: TranscriptTurn[] = [];
@@ -25,23 +24,31 @@ export function createNotePanel(o: { caseFile: CaseFile; getNote: (r: NoteReques
   let disposed = false;
 
   function render(note: ClinicalNote) {
-    const total = noteItemCount(note);
-    count.textContent = String(total);
-    if (!total) return;
+    const covered = NOTE_SECTIONS.filter(section => note[section]?.length).length;
+    count.textContent = `${covered}/${NOTE_SECTIONS.length} covered`;
     const next = new Set<string>();
-    body.replaceChildren(...NOTE_SECTIONS.filter(section => note[section].length).map(section => {
+    body.replaceChildren(...NOTE_SECTIONS.map(section => {
       const block = element('section', 'vip-note-section');
+      const lines = note[section] ?? [];
+      const marker = element('span', lines.length ? 'vip-note-covered' : '', lines.length ? '✓' : '○');
+      marker.setAttribute('aria-hidden', 'true');
+      const heading = element('h4');
+      heading.setAttribute('aria-label', `${NOTE_LABELS[section]} (${lines.length ? 'covered' : 'empty'})`);
+      heading.append(marker, ' ' + NOTE_LABELS[section]);
+      block.append(heading);
+      if (!lines.length) return block;
       const list = element('ul');
-      for (const line of note[section]) {
+      for (const line of lines) {
         const key = section + '|' + line;
         next.add(key);
         list.append(element('li', shown.has(key) ? '' : 'vip-note-new', line));
       }
-      block.append(element('h4', '', NOTE_LABELS[section]), list);
+      block.append(list);
       return block;
     }));
     shown = next;
   }
+  render(emptyNote());
 
   async function refresh() {
     if (disposed) return;

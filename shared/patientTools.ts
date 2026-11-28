@@ -31,7 +31,7 @@ export const PATIENT_TOOLS = [
     action: ['sit_up', 'lie_back', 'turn_away', 'face_doctor'],
   }),
   tool('think', 'Record a short private thought that is never spoken aloud.', { text: null }),
-  tool('reveal_fact', 'Record a currently allowed fact that the patient is disclosing aloud.', { factId: null }),
+  tool('reveal_fact', 'Record the allowed fact whose specifics the patient disclosed aloud.', { factId: null }),
   tool('bad_news_received', 'Record the first delivery of the case’s bad news.', {
     reaction: ['shock', 'denial', 'anger', 'silence'],
   }),

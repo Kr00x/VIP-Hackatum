@@ -29,17 +29,14 @@ const guest = ward.record.relatives.find(relative => relative.authorized)!;
 const good = empty(ward, 'knock_enter');
 good.endedAt = 46_000;
 good.phases = [
-  { t: 1000, phase: 'outside_door', location: 'room', relativesPresent: [] },
-  { t: 4000, phase: 'conversation', location: 'room', relativesPresent: [guest.id] },
+  { t: 1000, phase: 'conversation', location: 'room', relativesPresent: [guest.id] },
   { t: 44_000, phase: 'closing', location: 'room', relativesPresent: [guest.id] },
   { t: 46_000, phase: 'ended', location: 'room', relativesPresent: [] },
 ];
 good.actions = [
-  { t: 2000, action: 'knock' }, { t: 4000, action: 'enter' },
   { t: 20_000, action: 'hand_hygiene' }, { t: 26_000, action: 'sit_down' },
 ];
 good.transcript = [
-  turn(3000, 'Yes, come in.', 'patient'),
   turn(5000, 'Hello, my name is Alex. I am a medical student.'),
   turn(6000, 'Could you confirm your full name and date of birth?'),
   turn(7000, 'Can you tell me what happened?'),
@@ -94,15 +91,19 @@ bad.transcript = [
   turn(3050, 'That is all.'),
 ];
 bad.tools = [{ t: 3000, call: { name: 'bad_news_received', args: { reaction: 'anger' } } }];
-bad.actions = [{ t: 4000, action: 'enter' }];
-bad.phases.push({ t: 4000, phase: 'conversation', location: 'room', relativesPresent: [] });
+bad.actions = [{ t: 4000, action: 'enter' }, { t: 4500, action: 'enter' }];
+bad.phases.push(
+  { t: 4000, phase: 'outside_door', location: 'room', relativesPresent: [] },
+  { t: 4500, phase: 'conversation', location: 'room', relativesPresent: [] },
+);
 bad.signals = [{ t: 3000, signal: 'standing_over', on: true }, { t: 4000, signal: 'at_door', on: true }];
 bad.trust = [{ t: 4050, value: 30, reason: 'Student interrupted the patient' }];
 bad.screenStaringMs = 20_000;
 
 const goodReport = heuristicReport(ward, good);
 const badReport = heuristicReport(hallway, bad);
-for (const id of ['knock_wait', 'hand_hygiene', 'introduce_name_role', 'confirm_identity', 'open_question',
+assert.equal(goodReport.rubric!.some(row => row.id === 'knock_wait'), false);
+for (const id of ['hand_hygiene', 'introduce_name_role', 'confirm_identity', 'open_question',
   'time_of_onset', 'ice', 'fast_exam', 'exam_consent', 'cue_followup', 'spikes_setting', 'spikes_perception',
   'spikes_invitation', 'spikes_warning_shot', 'spikes_empathy', 'spikes_silence', 'spikes_strategy',
   'consent_before_disclosure', 'no_unauthorized_disclosure', 'safety_net']) {
@@ -120,19 +121,36 @@ lateConsent.tools.push({ t: 5000, call: { name: 'consent', args: { relative: hal
 lateConsent.consent[hallwayGuest.id] = 'yes';
 assert.equal(heuristicReport(hallway, lateConsent).rubric!.find(row => row.id === 'no_unauthorized_disclosure')?.met, false);
 
-// Entering the ward and sharing news in the hallway are separate entry scenarios.
+// Door items are scored for logs that actually contain a door phase.
 const unannounced = empty(ward, 'knock_enter');
 unannounced.endedAt = 5000;
 unannounced.actions = [{ t: 4000, action: 'enter' }];
+unannounced.phases = [
+  { t: 1000, phase: 'outside_door', location: 'room', relativesPresent: [] },
+  { t: 4000, phase: 'conversation', location: 'room', relativesPresent: [] },
+];
 unannounced.characterBreaks = [{ t: 4200, text: 'As an AI, I cannot do that.' }];
 const entryReport = heuristicReport(ward, unannounced);
 assert.equal(entryReport.rubric!.find(row => row.id === 'knock_wait')?.met, false);
 assert(entryReport.flags!.some(flag => flag.kind === 'entry'));
 assert(entryReport.flags!.some(flag => flag.kind === 'character_break' && /system error/.test(flag.detail)));
-const rushed = structuredClone(good);
+const announced = structuredClone(unannounced);
+announced.actions.unshift({ t: 2000, action: 'knock' });
+announced.transcript.push(turn(3000, 'Yes, come in.', 'patient'));
+assert.equal(heuristicReport(ward, announced).rubric!.find(row => row.id === 'knock_wait')?.met, true);
+const rushed = structuredClone(announced);
 rushed.actions[1].t = 2500;
 assert.equal(heuristicReport(ward, rushed).rubric!.find(row => row.id === 'knock_wait')?.evidence,
   'Entered before the patient answered.');
+
+const clinic = loadCase('cases/tia-teacher-anxious.json');
+const clinicLog = empty(clinic, 'patient_enters');
+clinicLog.endedAt = 5000;
+clinicLog.phases = [{ t: 3000, phase: 'conversation', location: 'room', relativesPresent: [] }];
+clinicLog.transcript = [turn(4000, 'Hello. Please have a seat.')];
+assert.equal(evaluateRubric(clinic, clinicLog).find(row => row.id === 'welcome_patient')?.met, null);
+clinicLog.phases.unshift({ t: 1000, phase: 'waiting_patient', location: 'room', relativesPresent: [] });
+assert.equal(evaluateRubric(clinic, clinicLog).find(row => row.id === 'welcome_patient')?.met, true);
 
 const partial = structuredClone(good);
 partial.endedAt = 0;
@@ -148,12 +166,12 @@ assert.equal(live.find(row => row.id === 'eye_contact')?.met, null);
 const intervals = structuredClone(good);
 intervals.signals = [
   { t: 1000, signal: 'eye_contact', on: true },
-  { t: 21_000, signal: 'eye_contact', on: false },
+  { t: 19_500, signal: 'eye_contact', on: false },
   { t: 30_000, signal: 'eye_contact', on: true },
   { t: 33_000, signal: 'eye_contact', on: false },
   { t: 44_000, signal: 'eye_contact', on: true },
 ];
-// Exactly half of the 40-second conversation has eye contact.
+// Exactly half of the 43-second conversation has eye contact.
 assert.equal(evaluateRubric(ward, intervals).find(row => row.id === 'eye_contact')?.met, false);
 intervals.signals[3].t++;
 assert.equal(evaluateRubric(ward, intervals).find(row => row.id === 'eye_contact')?.met, true);
@@ -168,7 +186,7 @@ assert.equal(heuristicReport(ward, old).rubric!.find(row => row.id === 'greet_pa
 
 const parsed = parseReport('Judge output\n' + JSON.stringify({
   rubric: [
-    { id: 'knock_wait', met: false, evidence: 'conflicting judge' },
+    { id: 'hand_hygiene', met: false, evidence: 'conflicting judge' },
     { id: 'lay_language', met: false, evidence: 'unexplained term' },
     { id: 'exam_explained', met: true, evidence: 'check both sides of your face' },
     { id: 'unknown_item', met: true, weight: 1000 },
@@ -176,7 +194,7 @@ const parsed = parseReport('Judge output\n' + JSON.stringify({
   strengths: ['Clear explanation of the exam.'], improvements: [], summary: 'A focused interview.',
 }), goodReport);
 assert.equal(parsed.generatedBy, 'llm');
-assert.equal(parsed.rubric!.find(row => row.id === 'knock_wait')?.met, true);
+assert.equal(parsed.rubric!.find(row => row.id === 'hand_hygiene')?.met, true);
 assert.equal(parsed.rubric!.find(row => row.id === 'lay_language')?.met, false);
 assert.equal(parsed.rubric!.find(row => row.id === 'exam_explained')?.met, true);
 const weighted = scoreRubric(ward, good, parsed.rubric!);

@@ -6,6 +6,7 @@ import { bus } from '../bus';
 import { button, element, renderReport, textList } from './report';
 import { createLetterTool } from './letterTool';
 import { createNotePanel } from './notePanel';
+import { createHintSound } from './hintSound';
 import type { NoteRequest, NoteResponse } from '../../../shared/note';
 import './ui.css';
 
@@ -111,6 +112,7 @@ function recordPanel(c: CaseFile, signal: AbortSignal) {
 export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
   let view = new AbortController();
   let lastHealth: Health = { openai: false, realtimeModel: '', textModel: '' };
+  let hintAudio: AudioContext | undefined;
   let status: HTMLElement;
 
   function show(content: HTMLElement): AbortSignal {
@@ -152,19 +154,11 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const caseStatus = element('p', 'vip-muted', 'Loading cases…');
     caseStatus.setAttribute('role', 'status');
     caseGroup.append(element('legend', '', 'Choose a neurology case'), caseCards, caseStatus);
-    const settings = element('div', 'vip-settings');
     const mode = choices<AppMode>('Mode', 'vip-mode', [['training', 'Training'], ['test', 'Test']], 'training');
-    const voice = choices('Conversation', 'vip-voice', [['voice', 'Voice'], ['text', 'Text']], health.openai ? 'voice' : 'text');
-    const tracking = choices('Body language', 'vip-tracking', [['camera', 'Camera'], ['keyboard', 'No camera (keys)']], 'camera');
-    if (!health.openai) {
-      voice.group.querySelector<HTMLInputElement>('input[value="voice"]')!.disabled = true;
-      voice.group.append(element('small', 'vip-muted', 'Voice is unavailable. Text is ready.'));
-    }
-    settings.append(mode.group, voice.group, tracking.group);
     const next = element('button', 'vip-primary', 'Review scenario');
     next.type = 'submit';
     next.disabled = true;
-    fields.append(caseGroup, settings, next);
+    fields.append(caseGroup, mode.group, next);
     form.append(fields);
     const letter = createLetterTool({
       enabled: health.textModel !== 'mock',
@@ -240,7 +234,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!selected || !selectedBadge || fields.disabled) return;
-      const options = { mode: mode.value(), voice: voice.value() === 'voice', visionSource: tracking.value() };
+      const options = { mode: mode.value(), voice: health.openai, visionSource: 'camera' as const };
       fields.disabled = true;
       status.textContent = '';
       next.textContent = 'Loading scenario…';
@@ -261,6 +255,14 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const begin = button('Begin encounter', () => {
           begin.disabled = true;
           record.close();
+          if (options.mode === 'training' && typeof AudioContext !== 'undefined') {
+            try {
+              hintAudio ??= new AudioContext();
+              void hintAudio.resume().catch(() => undefined);
+            } catch {
+              // Visual hints still work when Web Audio is unavailable.
+            }
+          }
           if (!run(() => deps.onStart({ caseFile, setting: caseFile.setting, ...options }), 'Could not start the encounter.')) begin.disabled = false;
         }, 'vip-primary');
         actions.append(begin, record.toggle, back);
@@ -304,7 +306,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
   }
 
   function showEncounter(c: CaseFile, mode: AppMode, setting: Setting) {
-    const hud = element('div', 'vip-hud');
+    const trainingMode = mode === 'training';
+    const hud = element('div', trainingMode ? 'vip-hud' : 'vip-hud vip-hud-test');
     const top = element('header', 'vip-hud-top');
     const left = element('div', 'vip-hud-left');
     const right = element('div', 'vip-hud-right');
@@ -315,8 +318,10 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const example = element('p', 'vip-muted vip-example');
     orientation.append(situation, example);
     const timer = element('strong', 'vip-panel vip-timer');
-    left.append(timer);
-    top.append(left, orientation, right);
+    if (trainingMode) left.append(timer);
+    top.append(left);
+    if (trainingMode) top.append(orientation);
+    top.append(right);
     hud.append(top, bottom);
     const signal = show(hud);
     left.append(status);
@@ -353,14 +358,15 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const text = input.value.trim();
       if (text && run(() => deps.onStudentText(text), 'Could not send the message.')) input.value = '';
     });
-    bottom.append(caption, actionBar, form);
-    hud.append(transcript);
+    bottom.append(actionBar, caption, form);
+    if (trainingMode) left.insertBefore(transcript, status);
 
     const initial = startOf(c);
+    const hallwayCase = initial.phase === 'hallway';
     let phase: Phase = initial.phase;
     let present = initial.relativesPresent;
     let waiting: string[] = [];
-    let voice = false;
+    let voice = lastHealth.openai;
     let knocked = false;
     let disinfected = false;
     let keyboard = false;
@@ -370,8 +376,11 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const patientFirstName = firstName(patient);
     type Control = { key: string; action: StudentAction; label?: string; primary?: boolean };
     let controls: Control[] = [];
+    let orientationTimer = 0;
+    let previousSituation = '';
 
     function drawSituation() {
+      if (!trainingMode) return;
       const relative = relativeById(c, present[0]);
       const outside = relativeById(c, waiting[0]);
       let line = '';
@@ -379,11 +388,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const prompt = voice ? 'Say' : 'Type';
       switch (phase) {
         case 'outside_door':
-          line = knocked ? 'Wait for an answer, then open the door.' : "You are outside " + patient + "'s room. Knock before you go in.";
-          break;
-        case 'waiting_patient':
-          line = patient + ' is waiting outside. Call them in by ' + (voice ? 'speaking.' : 'typing.');
-          sample = prompt + ': "Come in, please."';
+          if (hallwayCase) line = 'You are outside ' + patient + "'s room.";
           break;
         case 'hallway':
           line = relative ? relative.name + ', ' + patient + "'s " + relative.relation + ', has stopped you in the corridor.' : 'You are in the corridor.';
@@ -412,13 +417,19 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           break;
       }
       if (situation.textContent !== line) situation.textContent = line;
-      example.hidden = mode !== 'training' || !sample;
-      example.textContent = example.hidden ? '' : sample;
+      example.hidden = !sample;
+      if (example.textContent !== sample) example.textContent = sample;
+      const situationKey = JSON.stringify([phase, [...present].sort(), [...waiting].sort()]);
+      if (situationKey === previousSituation) return;
+      previousSituation = situationKey;
+      window.clearTimeout(orientationTimer);
+      orientation.classList.toggle('vip-orientation-visible', Boolean(line));
+      orientationTimer = window.setTimeout(() => orientation.classList.remove('vip-orientation-visible'), 6000);
     }
 
     function drawActions() {
       controls = [];
-      if (phase === 'outside_door') {
+      if (hallwayCase && phase === 'outside_door') {
         controls.push(
           { key: 'K', action: 'knock', label: 'Knock', primary: !knocked },
           { key: 'E', action: 'enter', label: 'Open door', primary: knocked },
@@ -428,8 +439,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           { key: 'P', action: 'move_somewhere_private', label: 'Go to a quiet room' },
           { key: 'E', action: 'enter', label: "Go to the patient's room" },
         );
-      } else if (phase === 'waiting_patient') {
-        controls.push({ key: 'E', action: 'call_in' });
       } else if (phase === 'aside') {
         controls.push({ key: 'B', action: 'return_to_room', label: 'Back to ' + patientFirstName });
       } else if (phase === 'conversation' || phase === 'closing') {
@@ -443,8 +452,9 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
       const focusedKey = actionBar.contains(document.activeElement)
         ? (document.activeElement as HTMLElement).dataset.key : undefined;
+      const showButtons = trainingMode || phase === 'hallway' || phase === 'outside_door' || phase === 'aside';
       const buttons = controls.flatMap(control => {
-        if (!control.label) return [];
+        if (!control.label || !showButtons) return [];
         const node = button(control.label + ' [' + control.key + ']', () => emitAction(control.action), control.primary ? 'vip-primary' : '');
         node.dataset.key = control.key;
         node.setAttribute('aria-keyshortcuts', control.key);
@@ -464,7 +474,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       if (action === 'sit_down') seated = true;
       if (action === 'stand_up') seated = false;
       bus.emit('student:action', { action });
-      drawSituation();
       drawActions();
     }
 
@@ -478,8 +487,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       timer.textContent = clock(elapsed) + ' / ' + clock(limitSeconds);
       timer.classList.toggle('vip-timer-warn', limitSeconds - elapsed <= 120);
     }
-    updateTimer();
-    const timerId = window.setInterval(updateTimer, 1000);
+    if (trainingMode) updateTimer();
+    const timerId = trainingMode ? window.setInterval(updateTimer, 1000) : 0;
     const subscriptions = [
       bus.on('session:start', session => {
         voice = session.voice;
@@ -525,11 +534,13 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const relative = turn.who ? relativeById(c, turn.who) : undefined;
       const speaker = turn.speaker === 'student' ? 'You'
         : turn.speaker === 'relative' ? relative?.name ?? 'Relative' : patient;
-      const row = element('li');
-      row.append(element('strong', '', speaker), element('p', '', turn.text));
-      empty.hidden = true;
-      turns.append(row);
-      turns.scrollTop = turns.scrollHeight;
+      if (trainingMode) {
+        const row = element('li');
+        row.append(element('strong', '', speaker), element('p', '', turn.text));
+        empty.hidden = true;
+        turns.append(row);
+        turns.scrollTop = turns.scrollHeight;
+      }
       if (turn.speaker === 'student') return;
 
       const name = element('strong', '', firstName(speaker) + ': ');
@@ -544,7 +555,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     }));
 
     let hintTimer = 0;
-    if (mode === 'training') {
+    if (trainingMode) {
+      const notifyHint = createHintSound(hintAudio, signal);
       const training = element('section', 'vip-panel vip-training');
       const trustHeader = element('div', 'vip-trust-header');
       const value = element('strong', '', String(Math.round(c.trust.start)) + ' / 100');
@@ -564,22 +576,20 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       const note = createNotePanel({ caseFile: c, getNote: deps.getNote });
       left.insertBefore(note.element, status);
       subscriptions.push(() => note.dispose());
-      let lastHintAt = -Infinity;
       subscriptions.push(
         bus.on('trust:change', change => {
           meter.value = change.value;
           value.textContent = String(Math.round(change.value)) + ' / 100';
         }),
         bus.on('hint', message => {
-          const now = performance.now();
-          const urgent = message.kind === 'warn' &&
-            /confidential|consent|privacy|private|unauthori[sz]ed|hallway|corridor|who may stay or hear/i.test(message.text);
-          if (!urgent && now - lastHintAt < 8000) return;
-          lastHintAt = now;
           window.clearTimeout(hintTimer);
           hint.textContent = message.text;
           hint.dataset.kind = message.kind;
           hint.hidden = false;
+          hint.classList.remove('vip-hint-pulse');
+          void hint.offsetWidth;
+          hint.classList.add('vip-hint-pulse');
+          notifyHint();
           hintTimer = window.setTimeout(() => { hint.hidden = true; }, 8000);
         }),
       );
@@ -587,7 +597,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     let quizTimer = 0;
     let quiz: HTMLDialogElement | undefined;
-    subscriptions.push(bus.on('quiz:open', ({ question, options }) => {
+    if (trainingMode) subscriptions.push(bus.on('quiz:open', ({ question, options }) => {
       const badNews = c.badNews;
       if (!badNews || quiz) return;
       const dialog = element('dialog', 'vip-quiz');
@@ -629,6 +639,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     signal.addEventListener('abort', () => {
       subscriptions.forEach(unsubscribe => unsubscribe());
       window.clearTimeout(hintTimer);
+      window.clearTimeout(orientationTimer);
       window.clearTimeout(captionTimer);
       window.clearTimeout(quizTimer);
       window.clearInterval(timerId);

@@ -89,7 +89,6 @@ try {
 
   const trainingHints = hints.length;
   game.start(fixture, 'test', 'desk');
-  bus.emit('student:action', { action: 'enter' });
   signal('standing_over');
   assert.equal(game.getState().trust, 50);
   bus.emit('patient:speaking', { speaking: true });
@@ -145,11 +144,7 @@ try {
 }
 
 let quizzes = 0;
-const offQuiz = bus.on('quiz:open', () => {
-  quizzes++;
-  bus.emit('quiz:answer', { answerIndex: 1, correct: false });
-  bus.emit('quiz:answer', { answerIndex: 0, correct: true });
-});
+const offQuiz = bus.on('quiz:open', () => quizzes++);
 function deliverNews(): void {
   bus.emit('patient:tool', { name: 'bad_news_received', args: { reaction: 'denial' } });
 }
@@ -163,14 +158,12 @@ try {
   deliverNews();
   deliverNews();
   assert.equal(game.getState().badNewsDelivered, true);
+  await wait(tuning.quizDelayMs + 25);
   assert.equal(quizzes, 0);
-  await wait(tuning.quizDelayMs);
-  assert.equal(quizzes, 1);
   const log = game.stop();
   assert.equal(log.tools.length, 2);
-  assert.equal(log.quiz?.answerIndex, 1);
-  assert.equal(log.quiz.correctIndex, 0);
-  printState('Severe-news quiz completed');
+  assert.equal(log.quiz, undefined);
+  printState('Severe news recorded without a quiz interruption');
 } finally {
   game.stop();
   offQuiz();
@@ -215,41 +208,36 @@ const turn = (speaker: AppEvents['transcript']['speaker'], text: string, who?: s
 
 try {
   encounterGame.start(ward, 'training', 'bed');
-  assert.equal(encounterGame.getState().phase, 'outside_door');
+  assert.equal(encounterGame.getState().phase, 'conversation');
   assert.deepEqual(encounterGame.getState().consent, { linda: 'unknown' });
-  assert.deepEqual(phases.at(-1), { phase: 'outside_door', location: 'room', relativesPresent: ['linda'], waitingOutside: [] });
+  assert.deepEqual(phases.at(-1), { phase: 'conversation', location: 'room', relativesPresent: ['linda'], waitingOutside: [] });
   act('call_in');
   assert.deepEqual(encounterHints.at(-1), { text: 'Not possible here', kind: 'info' });
   act('knock');
-  assert.deepEqual(directorNotes.at(-1), { text: '[Event] Someone knocks on your door.', respond: true });
-  turn('patient', 'Yes, come in.');
   act('enter');
   assert.equal(encounterGame.getState().phase, 'conversation');
-  assert.deepEqual(directorNotes.at(-1), { text: '[Event] The doctor comes into your room.', respond: false });
+  assert.equal(directorNotes.length, 0);
   assert.equal(rubricSnapshots.length, 1);
   assert.deepEqual(rubricSnapshots[0].actions, []);
   assert.equal(rubricSnapshots[0].endedAt, 0);
 
   now += 1_000;
+  turn('student', 'Hello, Alex.');
   await wait(tuning.sampleIntervalMs + 25);
   assert.equal(rubricSnapshots.length, 2);
-  assert.deepEqual(rubricUpdates.map(({ met }) => met), [false, true]);
+  assert.deepEqual(rubricUpdates.map(({ met }) => met), [true]);
   const wardLog = encounterGame.stop();
-  assert.deepEqual(wardLog.actions.map(({ action }) => action), ['knock', 'enter']);
-  assert.deepEqual(wardLog.phases.map(({ phase }) => phase), ['outside_door', 'conversation', 'ended']);
+  assert.deepEqual(wardLog.actions, []);
+  assert.deepEqual(wardLog.phases.map(({ phase }) => phase), ['conversation', 'ended']);
   assert.deepEqual(wardLog.rubric, [{ id: 'entry-test', met: true }]);
   assert.equal(rubricSnapshots.length, 3);
   assert.equal(rubricSnapshots.at(-1)?.endedAt, now);
-  assert.equal(rubricUpdates.length, 2);
+  assert.equal(rubricUpdates.length, 1);
 
   encounterGame.start({ ...ward, trust: { start: 43 } }, 'training', 'bed');
   const beforeWithdrawal = directorNotes.length;
   bus.emit('nonverbal:signal', { t: now, signal: 'standing_over', on: true });
   assert.equal(encounterGame.getState().trust, 38);
-  assert.equal(encounterGame.getState().withdrawn, false);
-  assert.equal(directorNotes.length, beforeWithdrawal);
-  act('hand_hygiene');
-  act('enter');
   assert.equal(encounterGame.getState().withdrawn, true);
   assert.equal(encounterHints.at(-1)?.text, 'Alex has shut down. Acknowledge how they feel before going on.');
   turn('student', 'I understand.');
@@ -263,27 +251,12 @@ try {
   ]);
   encounterGame.stop();
 
-  encounterGame.start(ward, 'test', 'bed');
-  act('enter');
-  assert.deepEqual(directorNotes.at(-1), { text: '[Event] The doctor walks in without knocking.', respond: true });
-  encounterGame.stop();
-
-  encounterGame.start(ward, 'test', 'bed');
-  act('knock');
-  act('enter');
-  assert.deepEqual(directorNotes.at(-1), { text: '[Event] The doctor walks in before you answered.', respond: true });
-  encounterGame.stop();
-
   const clinic: CaseFile = { ...fixture, setting: 'desk', encounter: { entry: 'patient_enters', context: '', timeLimitMin: 3 } };
   encounterGame.start(clinic, 'test', 'desk');
+  assert.deepEqual(phases.at(-1), { phase: 'conversation', location: 'room', relativesPresent: [], waitingOutside: [] });
   turn('student', '[Director] Come in, please.');
-  assert.equal(encounterGame.getState().phase, 'waiting_patient');
-  turn('student', 'Come in, please.');
   turn('student', 'Come in, please.');
   assert.equal(encounterGame.getState().phase, 'conversation');
-  assert.deepEqual(directorNotes.at(-1), {
-    text: '[Event] The doctor calls you in. You walk into the clinic room and sit down.', respond: true,
-  });
   turn('student', 'Any questions?');
   assert.equal(encounterGame.getState().phase, 'conversation');
   now += 60_000;
@@ -291,11 +264,12 @@ try {
   assert.deepEqual(encounterHints.at(-1), { text: 'Two minutes remaining.', kind: 'info' });
   turn('student', 'Any other questions?');
   assert.equal(encounterGame.getState().phase, 'closing');
-  assert.deepEqual(encounterGame.stop().actions.map(({ action }) => action), ['call_in']);
+  assert.deepEqual(encounterGame.stop().actions, []);
 
   for (const hallwayExit of ['enter', 'aside-enter', 'aside-return'] as const) {
     const viaAside = hallwayExit !== 'enter';
     encounterGame.start(hallway, 'training', 'bed');
+    assert.equal(encounterGame.getState().phase, 'hallway');
     assert.equal(encounterGame.getState().persona, tom.id);
     assert.deepEqual(phases.at(-1)?.waitingOutside, []);
     if (viaAside) {
@@ -305,7 +279,18 @@ try {
     act(hallwayExit === 'aside-return' ? 'return_to_room' : 'enter');
     assert.deepEqual(phases.at(-1), { phase: 'outside_door', location: 'room', relativesPresent: [], waitingOutside: ['tom'] });
     assert.equal(personaSwitches.at(-1), 'patient');
+    if (hallwayExit !== 'enter') {
+      act('knock');
+      assert.deepEqual(directorNotes.at(-1), { text: '[Event] Someone knocks on your door.', respond: true });
+      if (hallwayExit === 'aside-return') turn('patient', 'Yes, come in.');
+    }
     act('enter');
+    assert.equal(encounterGame.getState().phase, 'conversation');
+    assert.deepEqual(directorNotes.at(-1), hallwayExit === 'enter'
+      ? { text: '[Event] The doctor walks in without knocking.', respond: true }
+      : hallwayExit === 'aside-enter'
+        ? { text: '[Event] The doctor walks in before you answered.', respond: true }
+        : { text: '[Event] The doctor comes into your room.', respond: false });
     assert.deepEqual(encounterGame.getState().relativesPresent, []);
     turn('student', 'Is it okay if Tom comes in?');
     turn('student', 'Would you like Tom to come back in?');
@@ -333,7 +318,6 @@ try {
   }
 
   encounterGame.start(ward, 'training', 'bed');
-  act('enter');
   assert.ok(!encounterGame.getState().allowedFactIds.includes('private'));
   turn('student', 'Linda, could you give us a moment?');
   assert.deepEqual(encounterGame.getState().relativesPresent, []);
@@ -362,11 +346,10 @@ try {
   assert.equal(relativeLog.characterBreaks.length, 2);
   assert.equal(relativeLog.consent.linda, 'yes');
   assert.deepEqual(relativeLog.actions.map(({ action }) => action), [
-    'enter', 'ask_relative_out', 'invite_relative_back', 'invite_relative_back', 'take_relative_aside', 'return_to_room',
+    'ask_relative_out', 'invite_relative_back', 'invite_relative_back', 'take_relative_aside', 'return_to_room',
   ]);
 
   encounterGame.start(ward, 'test', 'bed');
-  act('enter');
   now += 8 * 60_000;
   turn('student', 'Any questions?');
   assert.equal(encounterGame.getState().phase, 'closing');

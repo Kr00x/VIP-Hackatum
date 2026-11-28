@@ -6,13 +6,16 @@ export function createPreview(container: HTMLElement) {
   canvas.setAttribute('aria-label', 'Mirrored vision preview');
   Object.assign(canvas.style, {
     display: 'block',
-    width: '180px',
+    width: '160px',
     maxWidth: '100%',
     height: 'auto',
     transform: 'scaleX(-1)',
+    borderRadius: '10px',
+    overflow: 'hidden',
   });
   const ctx = canvas.getContext('2d');
   container.append(canvas);
+  let debug = new URLSearchParams(window.location.search).get('debug') === '1';
 
   function overlay(points: NormalizedLandmark[], links: { start: number; end: number }[], color: string, pose: boolean) {
     if (!ctx) return;
@@ -31,8 +34,7 @@ export function createPreview(container: HTMLElement) {
 
   return {
     toggle() {
-      canvas.hidden = !canvas.hidden;
-      canvas.style.display = canvas.hidden ? 'none' : 'block';
+      debug = !debug;
     },
     draw(video: HTMLVideoElement, face?: NormalizedLandmark[], pose?: NormalizedLandmark[]) {
       if (!ctx || canvas.hidden || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return;
@@ -43,8 +45,10 @@ export function createPreview(container: HTMLElement) {
         canvas.height = height;
       }
       ctx.drawImage(video, 0, 0, width, height);
-      if (pose) overlay(pose, PoseLandmarker.POSE_CONNECTIONS, '#70efff', true);
-      if (face) overlay(face, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, '#ffdd72', false);
+      if (debug) {
+        if (pose) overlay(pose, PoseLandmarker.POSE_CONNECTIONS, '#70efff', true);
+        if (face) overlay(face, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, '#ffdd72', false);
+      }
     },
     dispose() { canvas.remove(); },
   };

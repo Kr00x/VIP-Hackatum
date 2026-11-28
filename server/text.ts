@@ -5,7 +5,7 @@ import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall
 import { gradeMessages, parseReport } from './report';
 import { retrieveChunks } from './rag';
 import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './keywords';
-import { relativeInvitation } from './mock';
+import { openingGreeting, relativeInvitation } from './mock';
 import { withNetworkRetry } from './openai';
 
 export type AskMessage = { role: 'system' | 'user'; content: string };
@@ -59,6 +59,8 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
     },
 
     async chat(c: CaseFile, request: ChatRequest): Promise<ChatResponse> {
+      const opening = openingGreeting(c, request);
+      if (opening) return { text: opening, toolCalls: [], source: 'openai' };
       const { state } = request;
       const tools = toChatTools(state.persona);
       const question = [...request.messages].reverse().find(message => message.role === 'student' && !stageNote.test(message.text))?.text;
@@ -75,7 +77,7 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
           return { role: message.role === 'student' ? 'user' : 'assistant', content: message.text };
         }),
       ];
-      if (!request.messages.length) messages.push({ role: 'user', content: 'Begin the encounter with your opening line.' });
+      if (!request.messages.length) messages.push({ role: 'user', content: 'Begin in character if you can speak here.' });
       const { text, calls } = await complete({ messages, tools });
       const invitedId = relativeInvitation(c, request)?.id;
       const toolCalls: PatientToolCall[] = [];

@@ -5,6 +5,7 @@ import type {
 import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { RUBRIC } from '../../../shared/rubric';
 import { evaluateRubric, isOutOfCharacter } from '../../../shared/rubricDetect';
+import { KEEP_ITEMS, liveChecklist } from '../../../shared/liveChecklist';
 import { bus } from '../bus';
 import { allowedFactIds, recordProbes } from './disclosure';
 import { selectHint } from './hints';
@@ -51,7 +52,8 @@ const speakAlone = /\b(?:speak|talk) (?:to|with) (.+?) alone\b/;
 const directInvitation = /^(?:(?:please|you can|could you|would you)\s+)?(?:come (?:back |on )?in\b|come back[\s,]*$|join us\b)|^would you like to join us\b/;
 const bringInside = /^(?:(?:please|could you|can you|would you)\s+)?bring (.+?) (?:back in|in|back)\s*(?:now|please)?\s*$/;
 const closing = /\b(any (other )?questions|we(['’]| wi)ll (see|follow)|take care|goodbye|bye for now)\b/i;
-const confidentialityItems = new Set(['private_setting', 'consent_before_disclosure', 'no_unauthorized_disclosure', 'no_hallway_details']);
+// Items with their own trust action (introduction, eye level, eye contact): no second trust bonus for them.
+const ownTrustAction = new Set(['introduce_name_role', 'eye_level', 'eye_contact']);
 
 function withPatient(phase: Phase): boolean {
   return phase === 'conversation' || phase === 'closing';
@@ -118,6 +120,8 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   let previousProbes: string[] = [];
   let previousProbePersona = state.persona;
   const rubricHints = new Set<string>();
+  const lastMistakeAt = new Map<string, number>();
+  let goodPracticeBonus = 0;
 
   function getState(): PatientState {
     return {
@@ -364,13 +368,43 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       consent: { ...log.consent }, characterBreaks: [...log.characterBreaks], rubric: [...log.rubric],
     });
     for (const result of log.rubric) {
-      if (previous.get(result.id) !== result.met) bus.emit('rubric:update', result);
+      const before = previous.get(result.id);
+      if (before !== result.met) bus.emit('rubric:update', result);
+      if (result.met === true && before !== true) rewardGoodPractice(result.id, t);
       if (mode !== 'training' || result.met !== false || rubricHints.has(result.id)) continue;
-      const hint = RUBRIC.find(({ id }) => id === result.id)?.hint;
-      if (hint && emitHint({ text: hint, kind: 'warn' }, t, confidentialityItems.has(result.id))) {
-        rubricHints.add(result.id);
-      }
+      const item = RUBRIC.find(({ id }) => id === result.id);
+      if (!item) continue;
+      // Training: a broken rule or a missed step is a mistake (red box + beep), not an amber hint.
+      rubricHints.add(result.id);
+      emitMistake(result.id, `${KEEP_ITEMS.has(item.id) ? 'Rule broken' : 'Missed'}: ${item.label}`, item.hint, t);
     }
+    bus.emit('checklist:update', liveChecklist(c, log, log.rubric));
+  }
+
+  // Getting things right builds trust: +2 per rubric item done (not rules kept, not AI-judged items), capped.
+  function rewardGoodPractice(id: string, t: number): void {
+    const item = RUBRIC.find((entry) => entry.id === id);
+    if (!active || !item || item.detect === 'llm' || KEEP_ITEMS.has(id) || ownTrustAction.has(id)) return;
+    const delta = Math.min(tuning.goodPracticeTrust, tuning.goodPracticeTrustCap - goodPracticeBonus);
+    if (delta <= 0) return;
+    goodPracticeBonus += delta;
+    const next = clampTrust(state.trust + delta);
+    if (next === state.trust) return;
+    const change = { value: next, delta: next - state.trust, reason: `Good practice: ${item.label}` };
+    state.trust = next;
+    state.allowedFactIds = allowedFactIds(c.facts, state.trust, state.relativePresent);
+    log.trust.push({ t, value: next, reason: change.reason });
+    const pose = updateWithdrawal();
+    bus.emit('trust:change', change);
+    bus.emit('patient:state', getState());
+    if (pose) announceWithdrawal(pose, t);
+  }
+
+  function emitMistake(key: string, text: string, tip: string | undefined, t: number): void {
+    if (!active || mode !== 'training') return;
+    if (t - (lastMistakeAt.get(key) ?? -Infinity) < tuning.mistakeCooldownMs) return;
+    lastMistakeAt.set(key, t);
+    bus.emit('mistake', tip ? { text, tip } : { text });
   }
 
   function flushRubric(t: number): void {
@@ -411,7 +445,8 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     if (pose) announceWithdrawal(pose, now);
 
     const hint = selectHint(mode, action);
-    if (active && hint && !pose) emitHint(hint, now);
+    if (tuning.trustDeltas[action] < 0) emitMistake(action, change.reason, hint?.text, now);
+    else if (active && hint && !pose) emitHint(hint, now);
   }
 
   function accountTime(now: number): void {

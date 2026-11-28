@@ -1,0 +1,11 @@
+Model Information:
+* title:	Updated Hospital Room
+* source:	https://sketchfab.com/3d-models/updated-hospital-room-750ab38d2cba46729bd495820d001325
+* author:	The Center for Digital Humanities UArizona (https://sketchfab.com/UofA-CDH)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Updated Hospital Room" (https://sketchfab.com/3d-models/updated-hospital-room-750ab38d2cba46729bd495820d001325) by The Center for Digital Humanities UArizona (https://sketchfab.com/UofA-CDH) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

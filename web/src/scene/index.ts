@@ -5,6 +5,7 @@ import type {
   CaseFile, Location, NonverbalState, PatientToolCall, Phase, RelativeEmotion, Setting, StudentAction,
 } from '../../../shared/types';
 import { createEncounter } from './encounter';
+import { cameraFov, roomFrames } from './layout';
 import { createNameTags } from './nameTags';
 import { createPatient } from './patient';
 import { createRelatives } from './relatives';
@@ -27,10 +28,6 @@ export interface SceneController {
   dispose(): void;
 }
 
-const frames = {
-  bed: { position: new Vector3(1.22, 1.53, 1.92), target: new Vector3(-0.17, 1.14, -0.13) },
-  desk: { position: new Vector3(0.28, 1.27, 2.12), target: new Vector3(0, 0.96, 0) },
-};
 const clamp = (value: number, min: number, max: number) =>
   MathUtils.clamp(Number.isFinite(value) ? value : 0, min, max);
 const report = (what: string, error: unknown) => console.warn('[scene] ' + what, error);
@@ -82,7 +79,7 @@ export function createScene(): SceneController {
 
   function updateCamera(dt: number) {
     if (!head || !surface) return;
-    const frame = encounter?.view ?? frames[setting];
+    const frame = encounter?.view ?? roomFrames[setting];
     offsetTarget.set(viewer.x * 0.115, -viewer.y * 0.095, viewer.z * 0.065).clampLength(0, 0.15);
     offset.lerp(offsetTarget, Math.min(1, dt / 135));
     const place = encounter?.place ?? 'room';
@@ -97,10 +94,7 @@ export function createScene(): SceneController {
     // shoulders and raised hands in the shot.
     const aspect = Math.max(0.01, surface.clientWidth / Math.max(1, surface.clientHeight));
     camera.aspect = aspect;
-    const wide = place !== 'room' || encounter?.wideView;
-    const minimum = wide ? 44 : setting === 'bed' ? 39 : 38;
-    const width = wide ? 0.70 : setting === 'bed' ? 0.60 : 0.51;
-    const fov = Math.max(minimum, Math.min(68, MathUtils.radToDeg(2 * Math.atan(width / aspect))));
+    const fov = cameraFov(aspect, place, setting, encounter?.wideView ?? false);
     camera.fov = MathUtils.lerp(camera.fov, fov, Math.min(1, dt / 150));
     camera.updateProjectionMatrix();
   }
@@ -281,7 +275,12 @@ export function createScene(): SceneController {
     head.setView('upper');
     head.cameraClock = null;
     head.controls.minDistance = 0.3;
-    room = createRoom(setting);
+    const directIntensity = owner.lightDirect.intensity;
+    const ambientVisible = owner.lightAmbient.visible;
+    room = createRoom(setting, visible => {
+      owner.lightAmbient.visible = !visible && ambientVisible;
+      owner.lightDirect.intensity = visible ? 1.65 : directIntensity;
+    });
     room.monitor?.setHeartRate(bpm);
     head.scene.add(room.group);
     tags?.setRoom(room.group);

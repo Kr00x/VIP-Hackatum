@@ -6,15 +6,15 @@ export function createNameTags(stage: HTMLElement) {
   stage.append(overlay);
   const tags = new Map<string, { root: Object3D; head: Object3D; crown: Object3D; label: HTMLElement }>();
   const blockers: Mesh[] = [];
+  let room: Object3D | undefined;
   const point = new Vector3();
   const direction = new Vector3();
   const ray = new Raycaster();
 
   return {
-    setRoom(room: Object3D) {
-      blockers.length = 0;
-      room.traverse(object => { if (object instanceof Mesh) blockers.push(object); });
-      room.updateMatrixWorld(true);
+    setRoom(root: Object3D) {
+      room = root;
+      root.updateMatrixWorld(true);
     },
     add(id: string, name: string, role: string, root: Object3D) {
       const head = root.getObjectByName('Head');
@@ -38,6 +38,8 @@ export function createNameTags(stage: HTMLElement) {
       const height = overlay.clientHeight;
       const margin = 6;
       const boxes: { x: number; y: number; w: number; h: number }[] = [];
+      blockers.length = 0;
+      room?.traverseVisible(object => { if (object instanceof Mesh) blockers.push(object); });
       for (const [id, { root, head, crown, label }] of tags) {
         if (fading || !root.visible || !width || !height) {
           label.hidden = true;
@@ -80,6 +82,7 @@ export function createNameTags(stage: HTMLElement) {
       }
     },
     clear() {
+      room = undefined;
       blockers.length = 0;
       tags.clear();
       overlay.replaceChildren();

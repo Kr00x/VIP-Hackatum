@@ -1,3 +1,4 @@
+import { voiceFor } from '../shared/voices';
 import { relativeById } from '../shared/encounter';
 import { buildInstructions } from '../shared/patientPrompt';
 import { toolsFor } from '../shared/patientTools';
@@ -25,8 +26,9 @@ export function createOpenAI(config: { key: string; realtimeModel: string; trans
     async realtime(c: CaseFile, state: PatientState, sdp: string, history?: TranscriptTurn[]): Promise<string> {
       const persona = state.persona ?? 'patient';
       const relative = relativeById(c, persona);
-      const voice = persona === 'patient' ? c.patient.voice
-        : relative?.voice || (relative?.avatar?.body === 'F' ? 'coral' : 'echo');
+      // The voice always fits the speaker's sex (patient.sex / relative avatar body), even if a case file is wrong.
+      const voice = persona === 'patient' ? voiceFor(c.patient.sex, c.patient.voice)
+        : voiceFor(relative?.avatar?.body, relative?.voice || (relative?.avatar?.body === 'F' ? 'coral' : 'echo'));
       const form = new FormData();
       form.set('sdp', sdp);
       form.set('session', JSON.stringify({

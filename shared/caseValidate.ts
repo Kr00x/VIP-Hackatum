@@ -4,6 +4,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUBRIC } from './rubric';
+import { voiceGender } from './voices';
 import type { CaseFile } from './types';
 
 const avatarDir = realpathSync(fileURLToPath(new URL('../web/public/avatars/', import.meta.url)));
@@ -95,6 +96,9 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
   oneOf(patient.voice, 'patient.voice', voices);
   check(typeof patient.age === 'number' && Number.isFinite(patient.age) && patient.age > 0, 'patient.age', 'expected a positive age');
   oneOf(patient.sex, 'patient.sex', ['M', 'F']);
+  const patientVoiceGender = voiceGender(patient.voice as string | undefined);
+  check(!patientVoiceGender || patientVoiceGender === patient.sex, 'patient.voice',
+    `voice "${String(patient.voice)}" does not fit patient sex ${String(patient.sex)}`);
   oneOf(patient.baselineMood, 'patient.baselineMood', ['neutral', 'happy', 'angry', 'sad', 'fear', 'disgust', 'love', 'sleep']);
   checkAvatar(patient.avatar, 'patient.avatar');
 
@@ -229,6 +233,10 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     const needsVoiceAndAvatar = relative.present === true || isHallwaySpeaker;
     if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, voices);
     if (needsVoiceAndAvatar || relative.avatar !== undefined) checkAvatar(relative.avatar, `${path}.avatar`);
+    const relativeBody = (relative.avatar as { body?: unknown } | undefined)?.body;
+    const relativeVoiceGender = voiceGender(relative.voice as string | undefined);
+    check(!relativeVoiceGender || !relativeBody || relativeVoiceGender === relativeBody, `${path}.voice`,
+      `voice "${String(relative.voice)}" does not fit avatar body ${String(relativeBody)}`);
     if (relative.look !== undefined) {
       const look = object(relative.look, `${path}.look`);
       for (const key of ['outfit', 'hair']) {

@@ -1,12 +1,12 @@
 import { Euler, Object3D, Quaternion, Vector3 } from 'three';
 import type { BodyAction, CaseFile, CueType, Deficit, ExamTest, Mood, Setting } from '../../../shared/types';
+import { bedOrigin, clinicGaitRoute, patientChair } from './layout';
 import { bedBackAngle, bedReclineZ, bedTop, chairTop } from './room';
 import { createTears, setMorph } from './emotion';
 
 type Posture = 'bed' | 'upright' | 'chair' | 'standing';
 type Side = 'Left' | 'Right';
 const sides: Side[] = ['Left', 'Right'];
-const origin = new Vector3();
 const ease = (x: number) => {
   const t = Math.max(0, Math.min(1, x));
   return t * t * (3 - 2 * t);
@@ -15,6 +15,7 @@ const envelope = (age: number, duration: number) => Math.min(ease(age / 450), ea
 
 export function createPatient(head: any, c: CaseFile, setting: Setting) {
   const armature: Object3D = head.armature;
+  armature.position.copy(setting === 'bed' ? bedOrigin : patientChair);
   const hips = armature.getObjectByName('Hips');
   const tears = createTears(armature);
   const bones = new Map<string, Object3D>();
@@ -48,7 +49,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
   // from its standing template so its normal morphs, gestures and gaze still run.
   for (const seated of ['bed', 'upright', 'chair'] as const) {
     const props = { ...head.poseTemplates.straight.props };
-    const recline = seated === 'bed' ? bedBackAngle : 0;
+    const recline = seated === 'bed' ? Math.PI / 2 - bedBackAngle : 0;
     props['Hips.position'] = { x: 0, y: seated === 'chair' ? chairTop + 0.1 : bedTop + 0.10, z: 0 };
     props['Hips.rotation'] = { x: 0, y: 0, z: 0 };
     props['Spine.rotation'] = { x: -recline * 0.82, y: 0, z: 0 };
@@ -57,8 +58,8 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     props['Neck.rotation'] = { x: recline * 0.45, y: 0, z: 0 };
     props['Head.rotation'] = { x: recline * 0.33, y: 0, z: 0 };
     for (const side of sides) {
-      props[side + 'UpLeg.rotation'] = { x: seated === 'chair' ? -1.45 : -1.55, y: 0, z: Math.PI };
-      props[side + 'Leg.rotation'] = { x: seated === 'chair' ? -1.48 : -0.04, y: 0, z: 0 };
+      props[side + 'UpLeg.rotation'] = { x: seated === 'chair' ? -1.60 : -1.64, y: 0, z: Math.PI };
+      props[side + 'Leg.rotation'] = { x: seated === 'chair' ? -1.45 : -0.015, y: 0, z: 0 };
       props[side + 'Foot.rotation'] = { x: seated === 'chair' ? 1.15 : 0.62, y: 0, z: 0 };
     }
     head.poseTemplates['vip-' + seated] = { sitting: true, props };
@@ -108,7 +109,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       // Ward gait findings are reported in dialogue. The bedside avatar remains on the bed.
       if (!findings.has(test) || setting === 'bed' || walk || entryStride !== undefined) return;
       walk = {
-        route: [armature.position.clone(), new Vector3(-1.02, 0, -0.15), new Vector3(-1.22, 0, -0.68), origin],
+        route: [armature.position.clone(), ...clinicGaitRoute.slice(1)],
         start: elapsed, limp: findings.get(test) === 'limp' || symptoms.has('limp'),
       };
       head.stopGesture(250);
@@ -212,8 +213,8 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     const seated = posture !== 'standing';
     seatWeight += ((seated ? 1 : 0) - seatWeight) * Math.min(1, dt / 105);
     if (seated) {
-      seatY = posture === 'chair' ? chairTop + 0.105 : bedTop + 0.09;
-      seatZ = posture === 'bed' ? bedReclineZ + 0.055 : 0;
+      seatY = posture === 'chair' ? chairTop + 0.134 : bedTop + 0.135;
+      seatZ = posture === 'bed' ? bedReclineZ + 0.02 : 0.02;
     }
     if (hips && seatWeight > 0.001) {
       hips.position.x *= 1 - seatWeight;
@@ -290,6 +291,19 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       }
     }
 
+    if (posture !== 'standing') {
+      // Keep relaxed hands above the seat while leaving raised gestures free.
+      const top = setting === 'bed' ? bedTop : chairTop;
+      for (const side of sides) {
+        const wrist = bones.get(side + 'Hand');
+        if (!wrist) continue;
+        const weight = ease((top + 0.19 - wrist.getWorldPosition(point).y) / 0.075);
+        const sign = side === 'Left' ? 1 : -1;
+        aim(side + 'Arm', sign * 0.16, -0.59, 0.68, weight);
+        aim(side + 'ForeArm', -sign * 0.40, 0.13, 0.91, weight);
+      }
+    }
+
     if (speaking && !lipSyncActive) {
       const pulse = Math.max(0, Math.sin(elapsed * 0.023) + 0.35 * Math.sin(elapsed * 0.043));
       blend('jawOpen', pulse * (cue?.type === 'quiet_voice' ? 0.10 : 0.24));
@@ -320,7 +334,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
     finishEntry() {
       if (setting !== 'desk') return;
       entryStride = undefined;
-      armature.position.copy(origin);
+      armature.position.copy(patientChair);
       armature.rotation.y = 0;
       pose(baseline);
     },

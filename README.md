@@ -34,14 +34,17 @@ Open <http://localhost:5173>. Without an OpenAI key, the app uses its scripted p
 ### Check examiner-provided cases before the judging
 
 The start screen's "Create a patient from a letter or a short problem" turns an examiner's letter (English or German) or a
-two-line problem into a new patient. To check it with the real model (no files are written):
+two-line problem into a new patient. "Use template" next to "Generate patient" adds a case form (patient, setting,
+story, diagnosis, ... your task, objectives): filled fields are kept, empty ones are completed by the model, and the
+task and objectives appear on the scenario card. To check it with the real model (no files are written):
 
 ```powershell
 npx tsx scripts/try-examiner-cases.ts
 ```
 
-It runs a full letter, a two-line problem and a German letter, and prints for each whether it became a valid patient, the
-mode, name, voice, number of facts and how long it took.
+It runs a full letter, a two-line problem, a German letter and a case form with German entries, and prints for each
+whether it became a valid patient, the mode, name, voice, number of facts and how long it took (for the form also the
+task, the objectives and whether any template [hints] were left).
 
 ## Configuration
 

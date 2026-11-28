@@ -38,6 +38,26 @@ Befund: leichte Feinmotorikstörung rechts, sonst unauffällig.
 Mit freundlichen Grüßen
 Dr. M. Weber`,
   },
+  {
+    // "Use template" case form, filled in partly and in German: filled fields bind, [hints] and empty fields are completed.
+    label: 'Case form (German entries)',
+    text: `Patient: Jonas Keller, 54, M
+Setting: ward bed
+Main complaint: Seit heute Morgen Doppelbilder und unsicherer Gang
+Story so far: [when it started, what happened since]
+Diagnosis (hidden from the student): Hirnstamminfarkt links
+Background: Bluthochdruck, raucht 20 Zigaretten am Tag
+Social and family: Lkw-Fahrer, verheiratet, zwei Kinder
+Personality: [how they talk, what they worry about]
+Only tells you once trust is built: trinkt jeden Abend 4-5 Bier
+Relatives:
+Examination findings: [face, arms, eyes, grip, walking]
+Bad news to break (optional):
+Your task: Erheben Sie eine fokussierte Anamnese und finden Sie heraus, was er über seinen Alkoholkonsum verschweigt.
+Objectives:
+- Den Beginn der Symptome genau klären
+- Den Alkoholkonsum empathisch ansprechen`,
+  },
 ];
 
 const key = process.env.OPENAI_API_KEY?.trim();
@@ -70,6 +90,13 @@ for (const { label, text } of inputs) {
     console.log(`OK   ${label} (${inputMode(text)} mode) in ${seconds} s`);
     console.log(`     ${c.patient.name}, ${c.patient.age}, ${c.patient.sex}, voice ${c.patient.voice} · ${c.facts.length} facts (${hidden} withheld) · ${c.title}`);
     console.log(`     Card: Generated from ${c.source?.title}. ${c.source?.note ?? ''}`);
+    if (inputMode(text) === 'form') {
+      // Check by eye: the examiner's task and objectives (translated), and no template [hints] left in the case.
+      console.log(`     Task: ${c.studentTask}`);
+      for (const objective of c.objectives ?? []) console.log(`     Objective: ${objective.text}`);
+      const leaked = /\[(?:name, age, sex|when it started|how they talk|face, arms)/.test(JSON.stringify(c));
+      console.log(`     Objectives: ${c.objectives?.length ?? 0} (form had 2) · template hints left in the case: ${leaked ? 'YES' : 'no'}`);
+    }
   } catch (error) {
     failed++;
     const seconds = ((Date.now() - started) / 1000).toFixed(1);

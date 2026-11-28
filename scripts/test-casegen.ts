@@ -74,6 +74,17 @@ await assert.rejects(generateCase(fakeAsk([valid]).ask, 'x'.repeat(8001), exampl
   assert.ok(!system.includes('"entry":"hallway"'), 'the hallway case is not used as the template');
 }
 
+// Laptop run, 28 Nov 20:06: after the PMC cases arrived, claire-donnelly (a ward case with no relatives) sorted first
+// and became the template; the model then wrote relatives without an id, and both letters failed twice. The template
+// must show a relative, so prefer a ward case that has relatives.
+{
+  const { ask, prompts } = fakeAsk([valid]);
+  await generateCase(ask, letter, [load('claire-donnelly'), load('stroke-son-hallway'), ...examples], taken);
+  const system = prompts[0][0].content;
+  assert.ok(system.includes('"entry":"knock_enter"'), 'still a knock-and-enter ward case');
+  assert.ok(system.includes('"relatives":[{"id":"linda"'), 'the template shows relatives with their ids');
+}
+
 {
   const rows = [];
   for await (const row of parseCsv(['\uFEFFid,text,empty', '1,"First line, with comma', '', 'He said ""hello"".",'])) rows.push(row);

@@ -346,3 +346,4 @@ body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 #ui .vip-letter-body { display: grid; gap: 8px; margin-top: 10px; }
 #ui .vip-letter-text { width: 100%; min-height: 9em; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid var(--vip-border); background: var(--vip-control); color: var(--vip-text); font: inherit; }
 #ui .vip-letter button { justify-self: start; }
+#ui .vip-letter-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -99,8 +99,23 @@ statistics. Results go to `docs/judge-results.md` and `docs/oracle-results.md`.
 - Clinical note no longer pads sections with small talk or repeats one statement. `5d8c04a`.
 - Render cost in the ward room: 137 draw calls, 163k triangles, 5.3 ms per frame; 0 missing textures.
 
+## 11. Benchmark results and the judge's RAG (29 Nov)
+**Judge model test** (`docs/judge-results.md`; 72 encounters, 216 gold decisions, 3 runs per judge, majority vote):
+gpt-5.4-mini 83.3 % (95 % CI 78.7–87.5, Cohen κ 0.74, run-to-run Fleiss κ 0.86) vs local qwen3.5:9b 60.6 %
+(54.6–67.1, κ 0.39, run-to-run 0.26). Paired gain 22.7 points (CI 16.2–29.2), exact McNemar p = 5.4 × 10⁻¹¹.
+**Why it matters:** the winner is decided by a paired test on the same decisions, not by one run.
+**Judge with guideline passages** (`docs/judge-results-rag.md`): gpt-5.4-mini + 2 passages per rubric item from the
+guideline corpus 87.0 % (82.9–91.2) vs 83.3 %; paired gain 3.7 points (CI 0.5–6.9), McNemar p = 0.077, a consistent
+trend that is not significant at 5 %. Largest gain on "exam explained" (+7 points). Because it helped and costs only
+a retrieval call, the app's report now uses the same recipe (`server/text.ts`, `REPORT_GUIDELINES=off` disables it).
+**Patient model test** (`docs/oracle-results.md`; 61 QA items × 3 seeds, judge gpt-5.4, 9/10 on known-answer
+controls): right-level disclosure 79.4 % vs 79.5 % (equal); guarded leaks 2.8 % vs 6.5 % and inventions 19.1 % vs
+28.5 % in favour of gpt-5.4-mini, not significant on 61 items; median latency 1.1 s vs 7.1 s; run-to-run κ 0.87 vs
+0.66. OpenAI runs the patient; the local model stays as an offline fallback. The invention rate is an upper bound:
+the judge may count a deliberately played-down first answer as a contradiction.
+**Merged from Essa:** live to-do list in Training, trust rises with good practice, mistake alerts (`1712555`).
+
 ## Still open
 - Live mic test in Chrome (lip-sync with real voice, spoken role tests); the app's browser pane blocks the mic.
-- Judge with vs without RAG; wire the guideline corpus into the app's report only if it helps.
-- Finish the judge and oracle model comparisons (OpenAI vs local qwen3.5:9b) and put the numbers into PITCH.md.
+- Put the benchmark numbers into PITCH.md.
 - Avatars wear shoes in bed; clinician review of cases.

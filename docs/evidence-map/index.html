@@ -223,12 +223,34 @@ const DATA = {
     ["Textures after 4 encounters (leak fixed)", "68 → 73 (was +22 per switch)"],
     ["Missing or broken textures", "0"],
   ],
-  judge: null,   // filled from scripts/eval-judge.ts results
-  oracle: null,  // filled from scripts/eval-oracle.ts results
+  // docs/judge-results.md: 72 scripted encounters, 216 gold decisions, 3 runs per judge, majority vote.
+  judge: {
+    intro: 'Both judges grade the same 72 encounters three times; accuracy is agreement with gold labels set by construction. Whiskers: 95 % bootstrap CI over encounters.',
+    bars: [
+      { label: 'gpt-5.4-mini + guideline RAG · κ 0.80', value: 0.870, ci: [0.829, 0.912] },
+      { label: 'gpt-5.4-mini (OpenAI) · κ 0.74 · run-to-run κ 0.86', value: 0.833, ci: [0.787, 0.875] },
+      { label: 'qwen3.5:9b (local) · κ 0.39 · run-to-run κ 0.26', value: 0.606, ci: [0.546, 0.671] },
+    ],
+    verdict: 'gpt-5.4-mini beats qwen3.5:9b by 22.7 points (paired 95 % CI 16.2 to 29.2), exact McNemar p = 5.4 × 10⁻¹¹. Guideline passages add 3.7 points (paired CI 0.5 to 6.9, p = 0.077: a trend, not yet significant), so the app\'s report uses gpt-5.4-mini with RAG.',
+  },
+  // docs/oracle-results.md: 61 items × 3 seeds per model, judge gpt-5.4 (9/10 on known-answer controls).
+  oracle: {
+    intro: 'Two patient models answer the same 61 history questions three times each (text mode). Whiskers: 95 % Wilson CI. For leaks and inventions, lower is better.',
+    bars: [
+      { label: 'Right level of disclosure · gpt-5.4-mini', value: 0.794, ci: [0.715, 0.855] },
+      { label: 'Right level of disclosure · qwen3.5:9b', value: 0.795, ci: [0.715, 0.857] },
+      { label: 'Guarded fact leaked · gpt-5.4-mini', value: 0.028, ci: [0.011, 0.069] },
+      { label: 'Guarded fact leaked · qwen3.5:9b', value: 0.065, ci: [0.034, 0.118] },
+      { label: 'Invention or contradiction · gpt-5.4-mini', value: 0.191, ci: [0.137, 0.260] },
+      { label: 'Invention or contradiction · qwen3.5:9b', value: 0.285, ci: [0.220, 0.360] },
+    ],
+    verdict: 'Same disclosure quality; OpenAI leaks and invents less, but on 61 items that gap is not significant (McNemar p = 0.63 for item pass, 1.0 for leaks). OpenAI is clearly faster (median 1.1 s vs 7.1 s) and steadier across runs (κ 0.87 vs 0.66), so it runs the patient; the local model stays as an offline fallback.',
+  },
   limits: [
     "The judge bench is synthetic: 72 scripted encounters with gold labels set by construction. It shows whether a judge reads behaviour correctly, not that the rubric matches expert examiners.",
     "The rubric is informed by Calgary-Cambridge, SPIKES, NICE NG128 and AHA/ASA guidance. It is not a validated assessment instrument.",
     "Role tests use typed input into the voice model; spoken input adds transcription errors we did not measure here.",
+    "The QA oracle judge may count a deliberately played-down first answer (\"Not really, now and then\") as a contradiction, so the invention rate is an upper bound.",
     "Cases are reviewed by the team, not yet by clinicians.",
   ],
 };

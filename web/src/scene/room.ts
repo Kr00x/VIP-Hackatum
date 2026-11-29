@@ -330,7 +330,7 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
       map: sign, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }));
     mesh.name = 'Room ' + label;
-    mesh.position.set(x, 1.75, z + side * 0.063);
+    mesh.position.set(x, 1.75, z + side * 0.068);
     mesh.rotation.y = side < 0 ? Math.PI : 0;
     corridor.add(mesh);
   }
@@ -354,11 +354,13 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
   const doorHeight = 2.34;
   wallRun(left, right, corridorHeight - doorHeight, front, -1, corridor, doorHeight);
 
-  function doorFrame(x: number, z: number, width: number) {
+  function doorFrame(x: number, z: number, width: number, depth: number) {
+    // Drop the trim below the wall lintel so their undersides have separate depths.
+    const headerBottom = doorHeight - 0.015;
     for (const edge of [x - width / 2, x + width / 2]) {
-      box('Door jamb', frame, 0.058, doorHeight, 0.104, edge, doorHeight / 2, z, corridor);
+      box('Door jamb', frame, 0.058, headerBottom, depth, edge, headerBottom / 2, z, corridor);
     }
-    box('Door header', frame, width + 0.058, 0.065, 0.104, x, doorHeight + 0.0325, z, corridor);
+    box('Door header', frame, width + 0.058, 0.065, depth, x, headerBottom + 0.0325, z, corridor);
   }
 
   function doorLeaf(parent: Group, x: number, z: number, width: number) {
@@ -374,8 +376,9 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
     return leaf;
   }
 
-  doorFrame(doorPosition.x, front - 0.028, doorwayWidth);
-  const door = doorLeaf(corridor, doorPosition.x, front - 0.026, doorwayWidth - 0.075);
+  doorFrame(doorPosition.x, front - 0.028, doorwayWidth, 0.104);
+  // The hinge corner swings sideways by up to half the leaf thickness (24 mm).
+  const door = doorLeaf(corridor, doorPosition.x, front - 0.026, doorwayWidth - 0.12);
   // Cover the joint between the two floor meshes with a raised, narrow sill.
   box('Threshold', steel, doorwayWidth - 0.075, 0.011, 0.12, doorPosition.x, 0.0015, doorPosition.z, corridor);
   numberSign('04', right + 0.24, front, -1);
@@ -383,8 +386,10 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
     [-5.08, front, '02', -1], [1.14, front, '06', -1], [4.56, front, '08', -1],
     [-4.12, rear, '03', 1], [-0.55, rear, '05', 1], [3.05, rear, '07', 1],
   ] as const) {
-    doorFrame(x, z + side * 0.083, 1.20);
-    doorLeaf(corridor, x, z + side * 0.077, 1.11);
+    // These doors sit in front of continuous walls. Clear the 60 mm wall face
+    // and the 77 mm skirting face with the back of both the frame and leaf.
+    doorFrame(x, z + side * 0.125, 1.20, 0.08);
+    doorLeaf(corridor, x, z + side * 0.115, 1.11);
     numberSign(label, x + 0.84, z, side);
   }
 
@@ -410,9 +415,9 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
   shadows?.add(corridor, 0.40, -3.51, 1.58, 0.71, 0.35);
   box('Bench seat', cloth, 1.28, 0.08, 0.42, 0.40, 0.445, -3.46, corridor);
   box('Bench back', frame, 1.28, 0.33, 0.068, 0.40, 0.66, -3.27, corridor);
-  box('Sanitizer', surfaces.dispenser, 0.15, 0.27, 0.105, left - 0.24, 1.26, front - 0.113, corridor);
-  box('Sanitizer window', dark, 0.028, 0.096, 0.012, left - 0.24, 1.27, front - 0.167, corridor);
-  box('Sanitizer pump', steel, 0.092, 0.037, 0.068, left - 0.24, 1.12, front - 0.146, corridor);
+  box('Sanitizer', surfaces.dispenser, 0.15, 0.27, 0.105, left - 0.24, 1.26, front - 0.119, corridor);
+  box('Sanitizer window', dark, 0.028, 0.096, 0.012, left - 0.24, 1.27, front - 0.173, corridor);
+  box('Sanitizer pump', steel, 0.092, 0.037, 0.068, left - 0.24, 1.12, front - 0.152, corridor);
 
   floor(doorPosition.z, 3.46, 6.5, shell);
   ceiling(doorPosition.z, 3.46, 6.5, 2.87, shell);
@@ -473,8 +478,10 @@ export function createRoom(setting: Setting, onScanVisibility: (visible: boolean
       rounded('Pillow', linen, 0.52, 0.055, 0.25, 0.023, 0, 0.021, -0.79, back);
     }
 
-    const cartX = GFX_BASE ? -0.83 : 0.78;
-    const cartZ = GFX_BASE ? 1.31 : -0.42;
+    // In a shared room the head-end spot lies on the visitors' route.
+    const hasVisitors = !c || c.record.relatives.length > 0;
+    const cartX = GFX_BASE ? -0.83 : hasVisitors ? 0.85 : 0.78;
+    const cartZ = GFX_BASE ? 1.31 : hasVisitors ? 0.65 : -0.42;
     shadows?.add(furnishings, cartX, cartZ, 0.75, 0.74, 0.41);
     legs('Monitor stand', cartX, cartZ, 0.32, 0.33, 0.845, furnishings);
     box('Monitor table', trim, 0.43, 0.07, 0.44, cartX, 0.88, cartZ, furnishings);

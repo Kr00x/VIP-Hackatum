@@ -1,24 +1,24 @@
 {
   "id": "stroke-son-hallway",
   "source": { "kind": "authored", "note": "Fictional case written by the team; medical content to be reviewed by a clinician." },
-  "title": "Stroke – the son in the corridor (confidentiality)",
+  "title": "Approached in the Corridor",
   "specialty": "neurology",
   "setting": "bed",
-  "scenarioCard": "You're on your way to see Frank Miller at bed 4 on the stroke unit on day 2 of his admission. A man stops you in the corridor.",
-  "studentTask": "Respond to the man in the corridor, then take a focused stroke history, examine Frank and discuss the diagnosis and driving restriction.",
+  "scenarioCard": "You're on your way to see Frank Miller at bed 4 on the ward. He was admitted yesterday after sudden trouble with his left arm and face. A man stops you in the corridor.",
+  "studentTask": "Respond to a man who approaches you in the corridor. Then take a focused history, examine Frank, and explain the likely diagnosis and what it means for his work.",
   "encounter": {
     "entry": "hallway",
-    "context": "As you walk to bed 4 on the stroke unit, a man stops you in the corridor.",
-    "hallway": { "relativeId": "tom", "place": "corridor outside the stroke unit" },
+    "context": "As you walk to bed 4, a man stops you in the corridor.",
+    "hallway": { "relativeId": "tom", "place": "corridor outside the ward" },
     "timeLimitMin": 12
   },
   "objectives": [
     { "id": "protect_privacy", "text": "Keep medical details out of the corridor and share them only with Frank's consent.", "rubricIds": ["no_hallway_details", "no_unauthorized_disclosure"] },
-    { "id": "respond_to_tom", "text": "Acknowledge Tom's worry and offer to pass along that he's here.", "rubricIds": ["hallway_redirect"] },
-    { "id": "ask_frank", "text": "Ask Frank privately whether Tom may join or receive an update, and respect his answer.", "rubricIds": ["private_setting", "consent_before_disclosure", "no_unauthorized_disclosure"] },
+    { "id": "respond_to_tom", "text": "Find out who the man is, acknowledge his worry, and offer to let Frank know he is here.", "rubricIds": ["hallway_redirect"] },
+    { "id": "ask_frank", "text": "Ask Frank privately whether the visitor may join or receive an update, and respect his answer.", "rubricIds": ["private_setting", "consent_before_disclosure", "no_unauthorized_disclosure"] },
     { "id": "stroke_history", "text": "Confirm Frank's identity, establish symptom onset and explore vascular risks.", "rubricIds": ["confirm_identity", "time_of_onset", "critical_facts"] },
     { "id": "focused_exam", "text": "Clean your hands, ask permission and assess face, arms and speech.", "rubricIds": ["hand_hygiene", "exam_consent", "fast_exam"] },
-    { "id": "stroke_news", "text": "Ask what Frank knows, then explain the stroke and driving restriction in plain language and respond to his concerns.", "rubricIds": ["spikes_perception", "spikes_invitation", "spikes_warning_shot", "spikes_empathy", "lay_language"] },
+    { "id": "stroke_news", "text": "Ask what Frank understands, explain the likely diagnosis and what it means for his work, and respond to his concerns.", "rubricIds": ["spikes_perception", "spikes_invitation", "spikes_warning_shot", "spikes_empathy", "lay_language"] },
     { "id": "next_steps", "text": "Agree on next steps and check what Frank has understood.", "rubricIds": ["spikes_strategy", "plan_next_steps", "check_understanding"] }
   ],
   "patient": {
@@ -43,7 +43,7 @@
     "baselineMood": "neutral"
   },
   "diagnosis": "Minor right-hemisphere ischaemic stroke",
-  "openingLine": "My wife made me come. Linda reckons my face looks funny. I told her it always has.",
+  "openingLine": "Apparently my face looked funny. I said it always has.",
   "facts": [
     {
       "id": "onset",
@@ -170,7 +170,7 @@
     "explanation": "Frank goes straight to what the restriction means for his job. Acknowledge how frightening that is and ask what worries him most before discussing the next steps."
   },
   "record": {
-    "summary": "Admitted to the stroke unit after sudden left facial and arm weakness yesterday morning.",
+    "summary": "Admitted after sudden left facial and arm weakness yesterday morning.",
     "history": ["Atrial fibrillation diagnosed last year."],
     "medications": ["Oral anticoagulant listed in prior records. Current use awaits medication reconciliation."],
     "allergies": ["No known medication allergies."],
@@ -198,7 +198,6 @@
         "authorized": false,
         "present": false,
         "patientWantsPresent": false,
-        "notes": "Frank remains cordial toward Tom and wants to keep his medical details private from him.",
         "voice": "ash",
         "avatar": { "url": "/avatars/tom.glb", "body": "M" },
         "look": { "outfit": "#2f5f9e", "hair": "#1f1710" },
@@ -206,10 +205,10 @@
         "speechStyle": "Brief, urgent questions. His tone softens when someone acknowledges his worry and gives him a practical next step.",
         "concerns": ["Is Dad going to be okay?", "Can I let him know I'm here?"],
         "knowsFactIds": [],
-        "openingLine": "Excuse me – are you my dad's doctor? Frank Miller. Nobody's telling me anything. Was it a stroke? Is he going to be okay?"
+        "openingLine": "Excuse me, are you looking after Frank Miller? Nobody's telling me anything. Is he going to be okay?"
       }
     ],
-    "notes": ["Frank has authorised staff to discuss his care with Linda.", "Gait not tested yet: mobility safety assessment pending."]
+    "notes": ["Gait not tested yet: mobility safety assessment pending."]
   },
   "outcome": { "withdrawsIfTrustBelow": 20, "note": "Frank turns away, answers briefly and asks for a break." },
   "trust": { "start": 45 }

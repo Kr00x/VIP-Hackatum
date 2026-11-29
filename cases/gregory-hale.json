@@ -1,10 +1,10 @@
 {
   "id": "gregory-hale",
-  "title": "Stroke With Low Platelets",
+  "title": "Sudden Weakness and Slurred Speech on the Ward",
   "specialty": "neurology",
   "setting": "bed",
-  "scenarioCard": "You're seeing a 56-year-old man on the ward after transfer from another hospital for low platelets following a recent stroke-like episode. Take a focused neurological history, ask about relevant medical and family history, and examine him briefly.",
-  "studentTask": "Take a focused neurological and hematology-related history, perform a brief bedside neurological exam, and explain the likely concern in plain language.",
+  "scenarioCard": "You're seeing a 56-year-old man on the ward after transfer from another hospital. He first sought care for sudden left-sided weakness and slurred speech.",
+  "studentTask": "Ask what happened before and during the hospital stay, perform a brief bedside neurological exam, and explain your concerns and next steps in plain language.",
   "encounter": {
     "entry": "knock_enter",
     "context": "You're at the bedside on the ward after transfer from another hospital. The patient is alert, chatty, and a bit worried, often bringing up his family.",
@@ -13,9 +13,8 @@
   "objectives": [
     {
       "id": "ward_entry",
-      "text": "Knock, wait, introduce yourself and confirm the patient's identity.",
+      "text": "Introduce yourself and confirm the patient's identity.",
       "rubricIds": [
-        "knock_wait",
         "greet_patient",
         "introduce_name_role",
         "confirm_identity"
@@ -23,7 +22,7 @@
     },
     {
       "id": "history_onset",
-      "text": "Establish the onset and course of the stroke symptoms and current residual deficits.",
+      "text": "Establish when the symptoms began, how they changed, and whether any remain.",
       "rubricIds": [
         "open_question",
         "time_of_onset",
@@ -32,7 +31,7 @@
     },
     {
       "id": "hematology_history",
-      "text": "Ask about the low platelets, prior treatment, and whether symptoms changed over time.",
+      "text": "Ask what tests or treatment the patient had before transfer and how he felt afterwards.",
       "rubricIds": [
         "critical_facts",
         "cue_followup"
@@ -109,8 +108,18 @@
       "category": "complaint",
       "text": "At transfer he still had clumsiness in his left arm, but was able to carry out daily activities with minimal difficulty.",
       "layPhrase": "My left arm still feels clumsy, but I can still do most day-to-day things.",
-      "ladder": ["I'm getting by on my own.", "My left arm catches me out doing fiddly things."],
-      "askedBy": ["left arm", "arm", "clums", "residual", "day-to-day", "daily activit"],
+      "ladder": [
+        "I'm getting by on my own.",
+        "My left arm catches me out doing fiddly things."
+      ],
+      "askedBy": [
+        "left arm",
+        "arm",
+        "clums",
+        "residual",
+        "day-to-day",
+        "daily activit"
+      ],
       "disclose": {
         "type": "on_ask"
       },
@@ -141,7 +150,10 @@
       "category": "social",
       "text": "Has a 40 pack-year smoking history.",
       "layPhrase": "I’ve smoked a lot over the years. It works out at about a pack a day for 40 years.",
-      "ladder": ["Oh, I've smoked, like plenty of people.", "It's been fairly regular over the years, if I'm being fair."],
+      "ladder": [
+        "Oh, I've smoked, like plenty of people.",
+        "It's been fairly regular over the years, if I'm being fair."
+      ],
       "disclose": {
         "type": "on_ask"
       }
@@ -267,13 +279,10 @@
     "explanation": "Silence can reflect shock, anxiety, or careful processing. Pause, acknowledge the difficulty, and invite questions."
   },
   "record": {
-    "summary": "56-year-old man transferred after acute ischemic stroke symptoms with subsequent severe thrombocytopenia.",
+    "summary": "56-year-old man transferred after sudden left-sided weakness, slurred speech, and facial drooping.",
     "history": [
-      "Multiple transient ischemic attacks.",
       "Dyslipidemia treated with atorvastatin.",
-      "40 pack-year smoking history.",
-      "No history of connective tissue or autoimmune disease.",
-      "Family history of stroke and diabetes in multiple family members."
+      "No history of connective tissue or autoimmune disease."
     ],
     "medications": [
       "Atorvastatin before admission.",
@@ -282,10 +291,7 @@
     "allergies": [],
     "relatives": [],
     "notes": [
-      "Never received clopidogrel or ticlopidine.",
-      "Peripheral smear initially showed no schistocytes at the outside hospital; later smear showed 5-6 schistocytes/high-power field.",
-      "B12, folate, antiphospholipid panel, DIC panel, coagulation panel, ANA, RF, HIV, hepatitis B, and direct Coombs were within normal limits or negative.",
-      "Advise urgent review if neurologic symptoms worsen."
+      "Never received clopidogrel or ticlopidine."
     ]
   },
   "outcome": {

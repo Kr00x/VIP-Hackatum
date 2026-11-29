@@ -1,10 +1,10 @@
 import { Euler, Object3D, Quaternion, Vector3 } from 'three';
 import type { BodyAction, CaseFile, CueType, Deficit, ExamTest, Mood, Setting } from '../../../shared/types';
+import { disableMoodPoses } from './avatarPose';
 import { bedOrigin, clinicGaitRoute, patientChair } from './layout';
 import { bedBackAngle, bedReclineZ, bedTop, chairTop } from './room';
 import { createTears, demeanorOf, demeanors, setMorph } from './emotion';
 import { GFX_BASE } from './gfx';
-import { speakingRelativeHead } from './relatives';
 import { bus } from '../bus';
 
 type Posture = 'bed' | 'upright' | 'chair' | 'standing';
@@ -16,7 +16,7 @@ const ease = (x: number) => {
 };
 const envelope = (age: number, duration: number) => Math.min(ease(age / 450), ease((duration - age) / 450));
 
-export function createPatient(head: any, c: CaseFile, setting: Setting) {
+export function createPatient(head: any, c: CaseFile, setting: Setting, speakingRelativeHead?: () => Object3D | undefined) {
   const armature: Object3D = head.armature;
   armature.position.copy(setting === 'bed' ? bedOrigin : patientChair);
   const hips = armature.getObjectByName('Hips');
@@ -76,6 +76,8 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       }
     }),
   ];
+
+  disableMoodPoses(head);
 
   // TalkingHead's sitting template is a floor pose. Build chair and bed poses
   // from its standing template so its normal morphs, gestures and gaze still run.
@@ -157,7 +159,7 @@ export function createPatient(head: any, c: CaseFile, setting: Setting) {
       case 'tears_up': return { x: 0.40, y: 0.55 };
     }
     if (GFX_BASE || exam) return;
-    const listener = speakingRelativeHead(armature);
+    const listener = speakingRelativeHead?.();
     if (listener) {
       listener.getWorldPosition(listenerPosition).project(head.camera);
       return { x: listenerPosition.x / 0.88, y: (0.14 - listenerPosition.y / 2) / 0.34 };

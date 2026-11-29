@@ -1,10 +1,10 @@
 {
   "id": "claire-donnelly",
-  "title": "Sudden Weakness After Prior Stroke",
+  "title": "Ward Review for Sudden Weakness",
   "specialty": "neurology",
   "setting": "bed",
   "scenarioCard": "You're seeing a 39-year-old woman on the ward after transfer to hospital. She was found unconscious at home, is confused, and wants to go home. Take a focused neurological history, examine her, and explain what the findings may mean.",
-  "studentTask": "Take a focused stroke and risk-factor history, perform a bedside neurological exam, and discuss the likely diagnosis and next steps in plain language.",
+  "studentTask": "Take a focused history of the sudden weakness, perform a bedside neurological exam, and discuss the likely diagnosis and next steps in plain language.",
   "encounter": {
     "entry": "knock_enter",
     "context": "You're at the bedside on the ward after transfer to hospital. The patient is irritable, wants to go home, and is slow to answer at times.",
@@ -13,9 +13,8 @@
   "objectives": [
     {
       "id": "ward_entry",
-      "text": "Knock, wait, introduce yourself and confirm the patient's identity.",
+      "text": "Introduce yourself and confirm the patient's identity.",
       "rubricIds": [
-        "knock_wait",
         "greet_patient",
         "introduce_name_role",
         "confirm_identity"
@@ -32,7 +31,7 @@
     },
     {
       "id": "prior_stroke",
-      "text": "Ask about the earlier stroke and recovery.",
+      "text": "Ask about past medical problems and how they affected daily life.",
       "rubricIds": [
         "critical_facts",
         "cue_followup"
@@ -58,7 +57,7 @@
     },
     {
       "id": "explain_findings",
-      "text": "Explain the likely stroke diagnosis in plain language and check what the patient has understood.",
+      "text": "Explain the likely cause in plain language and check what the patient has understood.",
       "rubricIds": [
         "lay_language",
         "plan_next_steps",
@@ -139,8 +138,17 @@
       "category": "social",
       "text": "History of intravenous methamphetamine use, stopped 13 years ago.",
       "layPhrase": "I injected meth, all right? I quit 13 years ago.",
-      "ladder": ["That's old news.", "Fine, it was meth. I haven't touched it in years."],
-      "askedBy": ["drug", "meth", "substance use", "inject", "drogen"],
+      "ladder": [
+        "That's old news.",
+        "Fine, it was meth. I haven't touched it in years."
+      ],
+      "askedBy": [
+        "drug",
+        "meth",
+        "substance use",
+        "inject",
+        "drogen"
+      ],
       "disclose": {
         "type": "trust",
         "min": 62
@@ -151,7 +159,10 @@
       "category": "social",
       "text": "Has an 18 pack-year smoking history.",
       "layPhrase": "Yeah, I've smoked. Works out at about a pack a day for 18 years.",
-      "ladder": ["I've smoked a bit. So what?", "All right, more than a bit. I never kept track of every cigarette."],
+      "ladder": [
+        "I've smoked a bit. So what?",
+        "All right, more than a bit. I never kept track of every cigarette."
+      ],
       "disclose": {
         "type": "on_ask"
       }
@@ -268,22 +279,16 @@
     "explanation": "Silence can reflect overwhelm or frustration. Pause, acknowledge the difficulty, and offer to explain again in simpler terms."
   },
   "record": {
-    "summary": "39-year-old woman admitted after being found unconscious, with 3-day history of abrupt left-sided weakness and a previous left MCA stroke with full recovery.",
+    "summary": "39-year-old woman admitted with sudden left-sided weakness after being found unconscious at home.",
     "history": [
-      "Prior left middle cerebral artery stroke 1 year earlier with expressive aphasia and right-sided weakness, fully recovered after rehabilitation.",
-      "Miscarriage at 12 weeks 3 years earlier.",
-      "Past intravenous methamphetamine use stopped 13 years ago.",
-      "18 pack-year smoking history.",
-      "No hypertension, diabetes, hyperlipidemia, birth control pill use, DVT, or pulmonary embolism.",
-      "Father with systemic lupus erythematosus; brother with thrombotic thrombocytopenic purpura."
+      "No hypertension, diabetes, hyperlipidemia, birth control pill use, DVT, or pulmonary embolism."
     ],
     "medications": [],
     "allergies": [],
     "relatives": [],
     "notes": [
       "Gait not assessed on examination.",
-      "Blood pressure 126/80 mm Hg, heart rate 91 beats/min and regular, and no cardiac murmur.",
-      "Laboratory and imaging findings are not presented to the patient as already known in the opening history."
+      "Blood pressure 126/80 mm Hg, heart rate 91 beats/min and regular, and no cardiac murmur."
     ]
   },
   "outcome": {

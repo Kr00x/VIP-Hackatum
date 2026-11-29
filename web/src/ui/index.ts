@@ -42,21 +42,14 @@ const pairLabels: Record<string, string> = {
   'claire-donnelly': 'Same diagnosis · different person',
 };
 
-function caseSourceBadge(source: CaseFile['source']): HTMLElement | string {
+function caseSourceBadge(source: CaseFile['source']): string {
   if (source?.kind === 'authored') return 'Written by the team';
   if (source?.kind === 'generated') return 'Generated from examiner input';
   if (source?.kind === 'synthetic_letter') return 'Synthetic letter (GraSCCo)';
   if (source?.kind !== 'published_case_report') return '';
 
   const pmid = /^(?:PMID\s+)?(\d+)$/i.exec(source.id?.trim() ?? '')?.[1];
-  const text = `Published case report${pmid ? ` · PMID\u00a0${pmid}` : ''}`;
-  const url = pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : source.url;
-  if (!url || !/^https?:\/\//i.test(url)) return text;
-  const link = element('a', '', text);
-  link.href = url;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  return link;
+  return `Published case report${pmid ? ` · PMID\u00a0${pmid}` : ''}`;
 }
 
 function choices<T extends string>(label: string, name: string, options: [T, string][], initial: T) {
@@ -86,7 +79,7 @@ function shortcutAllowed(event: KeyboardEvent): boolean {
     event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 }
 
-function recordPanel(c: CaseFile, signal: AbortSignal) {
+function recordPanel(c: CaseFile, signal: AbortSignal, knownPeople?: ReadonlySet<string>) {
   const panel = element('section', 'vip-panel vip-record');
   panel.hidden = true;
   panel.id = 'vip-patient-record';
@@ -103,15 +96,21 @@ function recordPanel(c: CaseFile, signal: AbortSignal) {
   }
 
   panel.append(element('h2', '', 'Patient record'), element('p', '', c.record.summary));
-  const relatives = c.record.relatives.map(relative =>
-    `${relative.name} (${relative.relation}, ${relative.relationship}) — ${relative.authorized ? 'Authorized to receive information' : 'Not authorized to receive information'}${relative.notes ? `. ${relative.notes}` : ''}`,
-  );
+  const contacts = element('div');
+  function refreshContacts() {
+    const introduced = c.record.relatives.filter(relative => knownPeople?.has(relative.id));
+    const rows = introduced.map(relative =>
+      `${relative.name} (${relative.relation}, ${relative.relationship}) — ${relative.authorized ? 'Authorized to receive information' : 'Not authorized to receive information'}${relative.notes ? `. ${relative.notes}` : ''}`,
+    );
+    contacts.replaceChildren(textList(rows, 'No contacts identified.'));
+  }
+  refreshContacts();
   for (const [title, items] of [
     ['History', c.record.history], ['Medications', c.record.medications], ['Allergies', c.record.allergies],
-    ['Relatives', relatives], ['Notes', c.record.notes],
   ] as const) {
     panel.append(element('h3', '', title), textList(items, 'None listed.'));
   }
+  panel.append(element('h3', '', 'Contacts'), contacts, element('h3', '', 'Notes'), textList(c.record.notes, 'None listed.'));
 
   document.addEventListener('keydown', event => {
     if (!shortcutAllowed(event) || event.key.toLowerCase() !== 'r') return;
@@ -120,7 +119,7 @@ function recordPanel(c: CaseFile, signal: AbortSignal) {
     setOpen(Boolean(panel.hidden));
   }, { signal });
   signal.addEventListener('abort', () => setOpen(false), { once: true });
-  return { panel, toggle, close: () => setOpen(false) };
+  return { panel, toggle, close: () => setOpen(false), refreshContacts };
 }
 
 export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
@@ -285,22 +284,20 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const encounter = encounterOf(caseFile);
         const objectives = element('ul', 'vip-list');
         for (const objective of caseFile.objectives ?? []) objectives.append(element('li', '', objective.text));
-        const present = caseFile.record.relatives.filter(relative => relative.present).map(relative => `${relative.name} (${relative.relation})`);
+        // Anonymous until introduced: the student must ask who is there (names appear via identity:known).
+        const present = caseFile.record.relatives.filter(relative => relative.present)
+          .map(relative => relative.avatar?.body === 'F' ? 'a woman' : relative.avatar?.body === 'M' ? 'a man' : 'a visitor');
         const source = caseFile.source;
         // Provenance only where it says something: a published case report (PMID) or a generated case.
         // Team-authored cases carry no statement on screen (their case files keep the note).
         const provenance = element('p', 'vip-muted vip-provenance');
         if (source?.kind === 'published_case_report') {
           provenance.append(document.createTextNode('Medical story based on a published case report: '));
-          const citation = [source.title, source.id ? `(${source.id})` : '', source.dataset, source.license]
+          // The paper title names the diagnosis, so it is left out before the encounter; PMID, dataset and licence stay.
+          // No link either: the source page would reveal the diagnosis before the student has taken the history.
+          const citation = [source.id ? `${/^\d+$/.test(source.id) ? 'PMID ' : ''}${source.id}` : '', source.dataset, source.license]
             .filter(Boolean).join(', ');
-          if (source.url) {
-            const link = element('a', '', citation || 'Source report');
-            link.href = source.url;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            provenance.append(link, document.createTextNode('.'));
-          } else provenance.append(document.createTextNode((citation || 'published case report') + '.'));
+          provenance.append(document.createTextNode((citation || 'published case report') + '.'));
         } else if (source?.kind === 'generated') {
           provenance.textContent = `Generated from ${source.title ?? 'text provided by the examiner'}.`;
         }
@@ -311,7 +308,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           element('p', '', caseFile.studentTask), element('p', 'vip-muted', encounter.context),
           // Objectives only in Training: in Test they would give away what is being graded.
           ...(options.mode === 'training' && objectives.childElementCount ? [element('h3', '', 'Objectives'), objectives] : []),
-          element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'No relatives'}`), actions, record.panel);
+          element('p', 'vip-muted', `Present: ${present.length ? present.join(', ') : 'nobody else'}`), actions, record.panel);
         form.hidden = true;
         letter.hidden = true; // creating a patient belongs to setup, not to the scenario screen
         content.append(scenario);
@@ -350,7 +347,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const mic = voiceControls(deps.onRecoverVoice);
     left.append(mic.controls, mic.recovery);
     left.append(status);
-    const record = recordPanel(c, signal);
+    const knownPeople = new Set<string>();
+    const record = recordPanel(c, signal, knownPeople);
     const end = button('End encounter', () => finish('student'));
     function finish(reason: 'student' | 'time_limit') {
       if (end.disabled) return;
@@ -387,7 +385,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       if (text && run(() => deps.onStudentText(text), 'Could not send the message.')) input.value = '';
     });
     bottom.append(actionBar, caption, form);
-    if (trainingMode) left.insertBefore(transcript, status);
+    left.insertBefore(transcript, status);
 
     const initial = startOf(c);
     const hallwayCase = initial.phase === 'hallway';
@@ -409,7 +407,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     let previousSituation = '';
 
     // Names appear only once the student has learned them (identity:known); until then roles only.
-    const knownPeople = new Set<string>();
     const patientLabel = () => knownPeople.has('patient') ? patient : 'the patient';
     const personLabel = (person: { id: string; name: string; relation: string }) =>
       knownPeople.has(person.id) ? person.name + ' (' + person.relation + ')' : 'A visitor';
@@ -567,20 +564,23 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     let captionTimer = 0;
     const relativeColors = ['#ffd18f', '#b9c6ff', '#ffaed3', '#d2ea9d'];
-    subscriptions.push(bus.on('identity:known', ({ id }) => { knownPeople.add(id); drawSituation(); drawActions(); }));
+    subscriptions.push(bus.on('identity:known', ({ id }) => {
+      knownPeople.add(id);
+      record.refreshContacts();
+      drawSituation();
+      drawActions();
+    }));
     subscriptions.push(bus.on('transcript', turn => {
       if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
       const relative = turn.who ? relativeById(c, turn.who) : undefined;
       const speaker = turn.speaker === 'student' ? 'You'
         : turn.speaker === 'relative' ? relative && knownPeople.has(relative.id) ? firstName(relative.name) : 'Visitor'
         : knownPeople.has('patient') ? patientFirstName : 'Patient';
-      if (trainingMode) {
-        const row = element('li');
-        row.append(element('strong', '', speaker), element('p', '', turn.text));
-        empty.hidden = true;
-        turns.append(row);
-        turns.scrollTop = turns.scrollHeight;
-      }
+      const row = element('li');
+      row.append(element('strong', '', speaker), element('p', '', turn.text));
+      empty.hidden = true;
+      turns.append(row);
+      turns.scrollTop = turns.scrollHeight;
       if (turn.speaker === 'student') return;
 
       const name = element('strong', '', speaker + ': ');

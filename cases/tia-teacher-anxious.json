@@ -1,21 +1,21 @@
 {
   "id": "tia-teacher-anxious",
   "source": { "kind": "authored", "note": "Fictional case written by the team; medical content to be reviewed by a clinician." },
-  "title": "Twenty Minutes in the Classroom",
+  "title": "Weakness in the Classroom",
   "specialty": "neurology",
   "setting": "desk",
-  "scenarioCard": "You're seeing Margaret Hughes, a 58-year-old primary-school teacher, in the rapid-access TIA clinic. She had a brief episode at school five days ago and feels back to normal today. Take a focused history, examine her, and explain the next steps.",
-  "studentTask": "Clarify the timing and nature of the episode, check for residual deficits, and explain the likely diagnosis and the need for urgent evaluation and prevention.",
+  "scenarioCard": "You're seeing Margaret Hughes, a 58-year-old primary-school teacher, in the rapid-access neurology clinic. Her GP referred her after an episode of weakness at school five days ago. Take a focused history, examine her, and explain the next steps.",
+  "studentTask": "Find out what happened at school, check whether any symptoms remain, and explain the need for urgent follow-up.",
   "encounter": {
     "entry": "patient_enters",
-    "context": "Margaret has a rapid-access TIA clinic appointment after a referral from her GP.",
+    "context": "Margaret has a rapid-access neurology clinic appointment after a referral from her GP.",
     "timeLimitMin": 10
   },
   "objectives": [
     { "id": "clinic_welcome", "text": "Welcome Margaret in, introduce yourself and confirm her identity.", "rubricIds": ["welcome_patient", "introduce_name_role", "confirm_identity"] },
     { "id": "episode_history", "text": "Clarify when the symptoms began, what happened and when they resolved.", "rubricIds": ["open_question", "time_of_onset", "critical_facts"] },
     { "id": "residual_deficits", "text": "Ask permission and check for residual neurological deficits.", "rubricIds": ["exam_consent", "exam_explained", "fast_exam"] },
-    { "id": "tia_explanation", "text": "Explain the likely TIA and the need for urgent assessment and stroke prevention.", "rubricIds": ["lay_language", "plan_next_steps"] },
+    { "id": "tia_explanation", "text": "Explain the likely cause and the need for urgent assessment and prevention.", "rubricIds": ["lay_language", "plan_next_steps"] },
     { "id": "recurrence_safety_net", "text": "Advise Margaret to call an ambulance immediately if symptoms return, even if they go away again.", "rubricIds": ["safety_net"] },
     { "id": "confirm_plan", "text": "Check Margaret's understanding of the plan and invite questions.", "rubricIds": ["check_understanding", "questions_invited"] }
   ],
@@ -165,7 +165,7 @@
     "explanation": "The symptoms going away is reassuring about how she feels today. Explain that the episode still signals a risk of stroke and check what she understands about the plan."
   },
   "record": {
-    "summary": "Neurology outpatient assessment after a transient episode at school five days ago. No ongoing symptoms reported.",
+    "summary": "Referred to neurology after an episode of weakness at school five days ago.",
     "history": ["Hypertension."],
     "medications": ["Daily antihypertensive prescribed."],
     "allergies": ["No known medication allergies."],

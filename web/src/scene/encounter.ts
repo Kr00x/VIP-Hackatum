@@ -211,7 +211,7 @@ export function createEncounter(
     const actor = relatives.armature(id);
     if (!actor || !visible.has(id) || !wanted.has(id)) return;
     if (action === 'comfort_patient') {
-      relatives.avatar(id)?.playGesture('side', 1.25, mirrorComfortGesture(place, setting, slotOf(id)), 320);
+      relatives.comfort(id, mirrorComfortGesture(place, setting, slotOf(id)));
       return;
     }
     const from = actor.position.clone();

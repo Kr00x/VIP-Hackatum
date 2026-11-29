@@ -109,10 +109,14 @@ export function createTears(root: Object3D) {
 
 export function createCheekWipe(root: Object3D) {
   const head = root.getObjectByName('Head');
+  const neck = head?.parent;
+  const chest = neck?.parent;
   const upper = root.getObjectByName('RightArm');
   const lower = root.getObjectByName('RightForeArm');
   const hand = root.getObjectByName('RightHand');
-  if (!head || !upper || !lower || !hand) return;
+  if (!head || !neck || !chest || !upper || !lower || !hand) return;
+  const cheekHeight = neck.position.y + head.position.y;
+  const cheekDepth = neck.position.z + head.position.z;
   const shoulder = new Vector3();
   const wrist = new Vector3();
   const elbow = new Vector3();
@@ -136,8 +140,9 @@ export function createCheekWipe(root: Object3D) {
     const progress = (age - 2150) / 1550;
     if (progress <= 0 || progress >= 1) return;
     const weight = MathUtils.smoothstep(Math.min(progress, 1 - progress), 0, 0.28);
-    wrist.set(-0.10, 0.028 - 0.045 * progress, 0.145);
-    head.localToWorld(wrist);
+    // Anchor the reach to the upper torso so gaze cannot steer the hand.
+    wrist.set(-0.10, cheekHeight + 0.028 - 0.045 * progress, cheekDepth + 0.145);
+    chest.localToWorld(wrist);
     upper.getWorldPosition(shoulder);
     const a = lower.position.length();
     const b = hand.position.length();

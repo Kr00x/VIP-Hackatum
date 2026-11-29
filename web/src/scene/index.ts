@@ -9,7 +9,7 @@ import type {
   CaseFile, Location, NonverbalState, PatientToolCall, Phase, RelativeEmotion, Setting, StudentAction,
 } from '../../../shared/types';
 import { createEncounter } from './encounter';
-import { cameraFov, patientShots, roomFrames, shotFov } from './layout';
+import { cameraFar, cameraFov, cameraNear, patientShots, roomFrames, shotFov } from './layout';
 import { createNameTags } from './nameTags';
 import { createPatient } from './patient';
 import { createRelatives } from './relatives';
@@ -243,9 +243,7 @@ export function createScene(): SceneController {
         };
         processor.onstarted = () => {
           if (!GFX_BASE && remoteSpeechEnded) return;
-          if (activeSpeaker !== 'patient') {
-            speakerAvatar()?.speakWithHands();
-          } else if (patient && !patient.moving && !patient.gazeOverride()) {
+          if (activeSpeaker === 'patient' && patient && !patient.moving && !patient.gazeOverride()) {
             owner.speakWithHands();
             gazeIn = 0;
           }
@@ -325,7 +323,7 @@ export function createScene(): SceneController {
     if (!loaded) head.scene.add(head.lightAmbient, head.lightDirect);
 
     if (loaded) {
-      try { patient = createPatient(head, c, setting); }
+      try { patient = createPatient(head, c, setting, () => relatives?.speakingHead); }
       catch (error) { report('Patient pose setup failed', error); }
       tags?.add('patient', c.patient.name, 'Patient', head.armature);
     }
@@ -414,6 +412,9 @@ export function createScene(): SceneController {
           update: tick,
         });
         if (!GFX_BASE) head.renderer.toneMappingExposure = 0.82;
+        head.camera.near = cameraNear;
+        head.camera.far = cameraFar;
+        head.camera.updateProjectionMatrix();
         // Dev-only handle for performance checks (draw calls, triangles, GPU memory) from the browser console.
         if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __vipHead?: unknown }).__vipHead = head;
       } catch (error) {
@@ -544,7 +545,6 @@ export function createScene(): SceneController {
         if (!on && !GFX_BASE && audioSource) clearVisemes(speakerAvatar());
         const synced = !!audioSource && !!lipSync;
         if (activeSpeaker === 'patient') patient?.setSpeaking(on, synced);
-        else if (on && changed && !synced) speakerAvatar()?.speakWithHands();
         relatives?.setRemoteMouth(on && !synced && activeSpeaker !== 'patient' ? activeSpeaker : undefined);
         if (changed) {
           relatives?.refreshGaze();

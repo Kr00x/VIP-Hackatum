@@ -257,22 +257,13 @@ export function renderReport(report: Report, restart: () => void, context: Repor
       ...(fact.evidence ? [element('p', '', fact.evidence)] : []),
     ],
   );
-  const cues = reportRows(report.cues, 'No cues assessed.', cue => [
-    element('strong', '', cue.cue.replaceAll('_', ' ') + ' · ' + (cue.noticed ? 'Noticed' : 'Missed')),
-    ...(cue.evidence ? [element('p', '', cue.evidence)] : []),
-  ]);
   const review = element('div', 'vip-report-review');
   review.append(
     standards(report, context.startedAt),
     details('Facts uncovered and missed', element('h3', '', 'Uncovered'), facts(true), element('h3', '', 'Missed'), facts(false)),
-    details('Patient cues', cues),
     ...(report.noteCheck ? [noteCheck(report.noteCheck)] : []),
     details('Patient trust', trustChart(report.trustCurve)),
   );
-  if (report.thoughts?.length) {
-    const thoughts = [...report.thoughts].sort((a, b) => a.t - b.t).map(thought => thought.text);
-    review.append(details('What the patient was thinking', textList(thoughts, '')));
-  }
 
   content.append(header);
   const times = latencyStats(context.voiceLatencyMs);

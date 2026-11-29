@@ -1,8 +1,9 @@
 // Case validator shared by scripts/check-cases.ts and the letter-to-case generator (server/caseGen.ts).
-// Moved verbatim from scripts/check-cases.ts. Node only (checks avatar files on disk).
+// Node only (checks avatar files on disk).
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { disclosureStyles } from './disclosure';
 import { RUBRIC } from './rubric';
 import { REALTIME_VOICES, voiceGender } from './voices';
 import type { CaseFile } from './types';
@@ -111,6 +112,69 @@ function checkAvatar(value: unknown, avatarPath: string): void {
   check(statSync(file, { throwIfNoEntry: false })?.isFile(), path, `asset does not exist: ${url}`);
   const localPath = relative(avatarDir, realpathSync(file));
   check(localPath !== '..' && !localPath.startsWith(`..${sep}`) && !isAbsolute(localPath), path, 'asset must be under web/public/avatars');
+}
+
+const kinship = /\b(?:family members?|relatives?|spouses?|husbands?|wi(?:fe|ves)|partners?|fianc[ée]e?s?|(?:grand|step|half )?(?:parents?|mothers?|fathers?|daughters?|sons?|brothers?|sisters?|siblings?|children|child)|m[oua]ms?|momm(?:y|ies)|dads?|dadd(?:y|ies)|grand(?:kids?|mas?|pas?)|aunts?|uncles?|nieces?|nephews?|cousins?|next of kin|in laws?)\b/u;
+const anonymousRelations = new Set(['man', 'woman', 'person', 'visitor', 'someone', 'companion']);
+
+function leakWords(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
+function checkStudentText(c: CaseFile): void {
+  const patientName = leakWords(c.patient.name);
+  const patientNameParts = patientName.split(' ');
+  const relativeTerms = c.record.relatives.flatMap(({ name, relation }) => {
+    const fullName = leakWords(name);
+    const nameParts = fullName.split(' ');
+    const surname = nameParts[nameParts.length - 1];
+    const relationWords = leakWords(relation);
+    return [
+      fullName,
+      nameParts[0],
+      ...(patientNameParts.includes(surname) ? [] : [surname]),
+      ...(anonymousRelations.has(relationWords) ? [] : [relationWords]),
+    ];
+  });
+  const diagnosisTerms = [
+    c.diagnosis,
+    c.diagnosis.replace(/\s*\([A-Z][A-Z0-9]+\)/g, ''),
+    ...Array.from(c.diagnosis.matchAll(/\(([A-Z][A-Z0-9]+)\)/g), match => match[1]),
+  ].map(leakWords);
+  const styles = disclosureStyles(c);
+  const hiddenFacts = c.facts
+    .filter(fact => fact.disclose.type !== 'on_ask' || fact.ladder?.length ||
+      fact.style === 'vague' || styles.get(fact.id) !== 'direct')
+    .map(fact => ({ id: fact.id, phrases: [leakWords(fact.text), leakWords(fact.layPhrase)] }));
+
+  function checkText(text: string, path: string): void {
+    const words = ` ${leakWords(text)} `;
+    const withoutPatient = patientName ? words.replaceAll(` ${patientName} `, ' ') : words;
+    const contains = (phrase: string) => phrase.length > 0 && words.includes(` ${phrase} `);
+    check(!kinship.test(withoutPatient) &&
+      !relativeTerms.some(term => term && withoutPatient.includes(` ${term} `)),
+      path, 'refer to visitors anonymously without names or relationships');
+    check(!diagnosisTerms.some(contains), path, 'reveals the case diagnosis');
+    for (const { id, phrases } of hiddenFacts) {
+      check(!phrases.some(contains), path, `reveals hidden fact ${id}`);
+    }
+  }
+
+  checkText(c.title, 'title');
+  checkText(c.studentTask, 'studentTask');
+  checkText(c.scenarioCard, 'scenarioCard');
+  checkText(c.openingLine, 'openingLine');
+  if (c.encounter) checkText(c.encounter.context, 'encounter.context');
+  if (c.encounter?.hallway) checkText(c.encounter.hallway.place, 'encounter.hallway.place');
+  c.objectives?.forEach(({ text }, index) => checkText(text, `objectives[${index}].text`));
+  checkText(c.record.summary, 'record.summary');
+  for (const key of ['history', 'medications', 'allergies', 'notes'] as const) {
+    c.record[key].forEach((text, index) => checkText(text, `record.${key}[${index}]`));
+  }
+  c.record.relatives.forEach(({ notes, openingLine }, index) => {
+    if (notes) checkText(notes, `record.relatives[${index}].notes`);
+    if (openingLine) checkText(openingLine, `record.relatives[${index}].openingLine`);
+  });
 }
 
 export function validateCase(value: unknown, id: string): asserts value is CaseFile {
@@ -317,4 +381,5 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
   if (outcome.note !== undefined) nonemptyString(outcome.note, 'outcome.note');
   const trust = object(caseFile.trust, 'trust');
   numberInRange(trust.start, 'trust.start', 45, 50);
+  checkStudentText(caseFile as unknown as CaseFile);
 }

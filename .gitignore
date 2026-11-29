@@ -15,3 +15,5 @@ data/cache/
 data/voice-lab/
 .dev.log
 web/public/mediapipe/
+scripts/voice-probe/audio/
+scripts/voice-probe/results/

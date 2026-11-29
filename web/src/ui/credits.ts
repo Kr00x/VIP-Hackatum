@@ -25,6 +25,9 @@ export function createCredits() {
     const section = element('details', 'vip-credits-group');
     section.open = group === 'Room and characters';
     section.append(element('summary', '', group));
+    if (group === 'Fonts') {
+      section.append(element('p', 'vip-muted', 'Fonts load from Google Fonts. When they are unavailable offline, the browser uses system fonts.'));
+    }
     for (const item of items) {
       const entry = element('div', 'vip-credit');
       const attribution = element('p', 'vip-muted');

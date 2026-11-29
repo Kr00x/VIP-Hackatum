@@ -46,6 +46,17 @@ export const credits: { group: string; items: Credit[] }[] = [
         changes: source.title + '. ' + source.note,
       })),
   ] },
+  { group: 'Fonts', items: [
+    { name: 'Manrope', author: 'The Manrope Project Authors', changes: 'Interface text.',
+      license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com/specimen/Manrope',
+      licenseUrl: 'https://github.com/google/fonts/blob/main/ofl/manrope/OFL.txt' },
+    { name: 'Unbounded', author: 'The Unbounded Project Authors', changes: 'Headings and display text.',
+      license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com/specimen/Unbounded',
+      licenseUrl: 'https://github.com/google/fonts/blob/main/ofl/unbounded/OFL.txt' },
+    { name: 'JetBrains Mono', author: 'The JetBrains Mono Project Authors', changes: 'Monospaced text.',
+      license: 'SIL Open Font License 1.1', url: 'https://fonts.google.com/specimen/JetBrains+Mono',
+      licenseUrl: 'https://github.com/google/fonts/blob/main/ofl/jetbrainsmono/OFL.txt' },
+  ] },
   { group: 'Software', items: [
     { name: 'TalkingHead', author: 'Mika Suominen', license: 'MIT', url: talkingHead, changes: 'Bundled the TalkingHead module and connected its avatar animation to the patient’s speech and expressions.' },
     { name: 'HeadAudio', author: 'Mika Suominen', license: 'MIT', url: 'https://github.com/met4citizen/HeadAudio', changes: 'Bundled the prebuilt HeadAudio module and connected it to the patient’s audio for lip sync.' },

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { AppMode, CaseFile, CaseSummary, Health, Phase, Report, Setting, StudentAction } from '../../../shared/types';
+import type { AppEvents, AppMode, CaseFile, CaseSummary, Health, Phase, Report, Setting, StudentAction } from '../../../shared/types';
 import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { bus } from '../bus';
 import { button, element, renderReport, textList, type ReportContext } from './report';
@@ -570,20 +570,18 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       drawSituation();
       drawActions();
     }));
-    subscriptions.push(bus.on('transcript', turn => {
-      if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
+    type CaptionLine = Pick<AppEvents['transcript'], 'speaker' | 'who' | 'text'>;
+    let liveCaptionId: string | undefined;
+    function speakerName(turn: CaptionLine) {
       const relative = turn.who ? relativeById(c, turn.who) : undefined;
-      const speaker = turn.speaker === 'student' ? 'You'
+      return turn.speaker === 'student' ? 'You'
         : turn.speaker === 'relative' ? relative && knownPeople.has(relative.id) ? firstName(relative.name) : 'Visitor'
         : knownPeople.has('patient') ? patientFirstName : 'Patient';
-      const row = element('li');
-      row.append(element('strong', '', speaker), element('p', '', turn.text));
-      empty.hidden = true;
-      turns.append(row);
-      turns.scrollTop = turns.scrollHeight;
-      if (turn.speaker === 'student') return;
-
-      const name = element('strong', '', speaker + ': ');
+    }
+    function showCaption(turn: CaptionLine, responseId?: string) {
+      liveCaptionId = responseId;
+      const name = element('strong', '', speakerName(turn) + ': ');
+      const relative = turn.who ? relativeById(c, turn.who) : undefined;
       const index = relative ? c.record.relatives.indexOf(relative) : 0;
       name.style.color = turn.speaker === 'relative'
         ? relativeColors[index % relativeColors.length] : 'var(--vip-accent)';
@@ -591,7 +589,24 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       caption.hidden = false;
       caption.scrollTop = 0;
       window.clearTimeout(captionTimer);
-      captionTimer = window.setTimeout(() => { caption.hidden = true; }, 8000);
+      if (!responseId) captionTimer = window.setTimeout(() => { caption.hidden = true; }, 8000);
+    }
+    subscriptions.push(bus.on('voice:caption', turn => {
+      if (turn.text && !/\[(?:Event|Director)\]/i.test(turn.text)) {
+        showCaption(turn, turn.responseId);
+      } else if (liveCaptionId === turn.responseId) {
+        liveCaptionId = undefined;
+        caption.hidden = true;
+      }
+    }));
+    subscriptions.push(bus.on('transcript', turn => {
+      if (turn.speaker === 'system' || /\[(?:Event|Director)\]/i.test(turn.text)) return;
+      const row = element('li');
+      row.append(element('strong', '', speakerName(turn)), element('p', '', turn.text));
+      empty.hidden = true;
+      turns.append(row);
+      turns.scrollTop = turns.scrollHeight;
+      if (turn.speaker !== 'student') showCaption(turn);
     }));
 
     let hintTimer = 0;

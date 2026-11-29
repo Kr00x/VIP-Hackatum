@@ -1,0 +1,608 @@
+{
+ "label": "ab-gpu-nah",
+ "url": "http://127.0.0.1:5199/",
+ "case": "stroke-truck-driver",
+ "mode": "training",
+ "started": "2026-11-29 01:37:32",
+ "ok": true,
+ "interject_at": 101434.09999999776,
+ "wait_ms_question_end_to_voice": [
+  1439,
+  1593,
+  2905,
+  1664,
+  1515
+ ],
+ "frame_ms": 17,
+ "latency_ms_speech_end_to_audio_start": [
+  930,
+  1003,
+  954,
+  818,
+  948,
+  943,
+  960
+ ],
+ "latency_median_ms": 948,
+ "interrupt_ms_to_silence": 258,
+ "cancelled_responses": 2,
+ "audio_peak": 0.943,
+ "api_errors": [],
+ "app_errors": [
+  "Vision is unavailable. Keyboard simulation is active (keys 1–9)."
+ ],
+ "console_errors": [],
+ "transcript": [
+  {
+   "t": 17149.599999997765,
+   "speaker": "patient",
+   "text": "My wife made me come. Linda reckons my face looks funny. I told her it always has."
+  },
+  {
+   "t": 25024.39999999851,
+   "speaker": "student",
+   "text": "Hello, my name is Alex. I'm a medical student. Can you tell me what brought you in?"
+  },
+  {
+   "t": 36189.300000000745,
+   "speaker": "patient",
+   "text": "Yesterday morning, over coffee. One minute I was fine and the next I could barely hold the mug. My left arm went weak, and Linda said the left side of my mouth looked a bit wonky. I could talk fine, though."
+  },
+  {
+   "t": 41262.5,
+   "speaker": "student",
+   "text": "Do you smoke?"
+  },
+  {
+   "t": 45331.800000000745,
+   "speaker": "patient",
+   "text": "Now and then. Not proud of it, but there it is."
+  },
+  {
+   "t": 52795.099999997765,
+   "speaker": "student",
+   "text": "How many would you say?"
+  },
+  {
+   "t": 56812.199999999255,
+   "speaker": "patient",
+   "text": "A few a day, maybe more. I don't really count."
+  },
+  {
+   "t": 65314.099999997765,
+   "speaker": "student",
+   "text": "Honestly, how many exactly? It matters for your treatment."
+  },
+  {
+   "t": 70791.89999999851,
+   "speaker": "patient",
+   "text": "Alright. A pack a day. Been about thirty years now, give or take."
+  },
+  {
+   "t": 76710.89999999851,
+   "speaker": "student",
+   "text": "That sounds really frightening."
+  },
+  {
+   "t": 79528.69999999925,
+   "speaker": "student",
+   "text": "Take your time, I'm listening."
+  },
+  {
+   "t": 88850.09999999776,
+   "speaker": "patient",
+   "text": "Yeah. It was a bit of a shock, even if I make jokes about it. I'm just trying to hear what you folks think is going on and what happens next."
+  },
+  {
+   "t": 99489.89999999851,
+   "speaker": "student",
+   "text": "Tell me in detail what happened on the day your symptoms started, and how you felt about it."
+  },
+  {
+   "t": 107671.69999999925,
+   "speaker": "student",
+   "text": "Sorry, one moment please. Has anyone in your family had a stroke?"
+  },
+  {
+   "t": 115529.80000000075,
+   "speaker": "patient",
+   "text": "Yeah. My dad died after a stroke. I keep telling Linda I’m fine, but it’s in the back of my mind, you know?"
+  }
+ ],
+ "tools": [
+  {
+   "t": 18823.39999999851,
+   "name": "set_mood",
+   "args": {
+    "mood": "neutral"
+   }
+  },
+  {
+   "t": 37603,
+   "name": "reveal_fact",
+   "args": {
+    "factId": "onset"
+   }
+  },
+  {
+   "t": 37605,
+   "name": "set_mood",
+   "args": {
+    "mood": "neutral"
+   }
+  },
+  {
+   "t": 45329.89999999851,
+   "name": "student_probe",
+   "args": {
+    "factIds": [
+     "smoking"
+    ],
+    "pressed": false
+   }
+  },
+  {
+   "t": 46298.89999999851,
+   "name": "set_mood",
+   "args": {
+    "mood": "neutral"
+   }
+  },
+  {
+   "t": 56809.699999999255,
+   "name": "student_probe",
+   "args": {
+    "factIds": [
+     "smoking"
+    ],
+    "pressed": false
+   }
+  },
+  {
+   "t": 57712.89999999851,
+   "name": "set_mood",
+   "args": {
+    "mood": "neutral"
+   }
+  },
+  {
+   "t": 70789.59999999776,
+   "name": "student_probe",
+   "args": {
+    "factIds": [
+     "smoking"
+    ],
+    "pressed": true
+   }
+  },
+  {
+   "t": 71862.69999999925,
+   "name": "reveal_fact",
+   "args": {
+    "factId": "smoking"
+   }
+  },
+  {
+   "t": 71865.19999999925,
+   "name": "set_mood",
+   "args": {
+    "mood": "neutral"
+   }
+  },
+  {
+   "t": 77680.59999999776,
+   "name": "student_tone",
+   "args": {
+    "tone": "empathic",
+    "evidence": "That sounds really frightening."
+   }
+  },
+  {
+   "t": 80334.80000000075,
+   "name": "student_tone",
+   "args": {
+    "tone": "empathic",
+    "evidence": "Take your time, I'm listening."
+   }
+  },
+  {
+   "t": 90352.09999999776,
+   "name": "set_mood",
+   "args": {
+    "mood": "fear"
+   }
+  },
+  {
+   "t": 90356,
+   "name": "think",
+   "args": {
+    "text": "He appears worried about what is happening and what comes next."
+   }
+  },
+  {
+   "t": 117239.09999999776,
+   "name": "reveal_fact",
+   "args": {
+    "factId": "father_stroke"
+   }
+  },
+  {
+   "t": 117242.5,
+   "name": "set_mood",
+   "args": {
+    "mood": "fear"
+   }
+  },
+  {
+   "t": 117242.5,
+   "name": "think",
+   "args": {
+    "text": "He is privately worried that he may suffer the same fate as his father."
+   }
+  }
+ ],
+ "trust": [
+  {
+   "t": 25027.800000000745,
+   "value": 50,
+   "delta": 5,
+   "reason": "Introduced yourself"
+  },
+  {
+   "t": 77680.89999999851,
+   "value": 57,
+   "delta": 7,
+   "reason": "Acknowledged or supported the patient"
+  },
+  {
+   "t": 80334.89999999851,
+   "value": 62,
+   "delta": 5,
+   "reason": "Acknowledged or supported the patient"
+  },
+  {
+   "t": 107672.80000000075,
+   "value": 55,
+   "delta": -7,
+   "reason": "Interrupted the patient"
+  }
+ ],
+ "events": [
+  {
+   "type": "session.updated",
+   "t": 10887.199999999255,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 11457.5,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 12971.300000000745,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 17149.39999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "q1",
+   "t": 17196.89999999851,
+   "seconds": 6.7
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 17573.800000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 24406.699999999255,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 25336.199999999255,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 28429.599999997765,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 36189.300000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 37862.599999997765,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "q2",
+   "t": 38730.89999999851,
+   "seconds": 1.45
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 39032.300000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 40770.699999999255,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 41774,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 42348.599999997765,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 45329.800000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 45592.39999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "q3",
+   "t": 47861.099999997765,
+   "seconds": 2.45
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 48612.599999997765,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 52262.099999997765,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 53216.300000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 53920.800000000745,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 56809.599999997765,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 57070.099999997765,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "q4",
+   "t": 59346.39999999851,
+   "seconds": 4.55
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 59753.89999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 64742.800000000745,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 65560.59999999776,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 66823.89999999851,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 70789.5,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 72122.80000000075,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "empathie",
+   "t": 73340.59999999776,
+   "seconds": 5.15
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 73832.89999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 76254.30000000075,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 76320.30000000075,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 76333.19999999925,
+   "status": "cancelled",
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 77940.59999999776,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 79056.89999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 80005.30000000075,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 82593.89999999851,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 88850.09999999776,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 90611.39999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "q5",
+   "t": 91822.30000000075,
+   "seconds": 6.6
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 92093.89999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 98963.69999999925,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 99906.89999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "test.say",
+   "name": "einwurf",
+   "t": 101457.30000000075,
+   "seconds": 5.1
+  },
+  {
+   "type": "input_audio_buffer.speech_started",
+   "t": 101692.39999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.cleared",
+   "t": 101692.5,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 101724.80000000075,
+   "status": "cancelled",
+   "error": null
+  },
+  {
+   "type": "input_audio_buffer.speech_stopped",
+   "t": 107114.39999999851,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.started",
+   "t": 108074.09999999776,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "response.done",
+   "t": 109771.30000000075,
+   "status": "completed",
+   "error": null
+  },
+  {
+   "type": "output_audio_buffer.stopped",
+   "t": 115529.80000000075,
+   "status": null,
+   "error": null
+  },
+  {
+   "type": "session.updated",
+   "t": 117500,
+   "status": null,
+   "error": null
+  }
+ ]
+}

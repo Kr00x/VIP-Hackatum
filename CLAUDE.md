@@ -1,5 +1,7 @@
 # VIP – Virtual Interview Patient
 
+> Branch `marco-alternative`: how to run it, which models it uses and how the patient logic works is described in [docs/ALTERNATIVE.md](docs/ALTERNATIVE.md). The notes below are the team's working instructions (state of 28 Nov); where they differ, the branch documentation applies.
+
 Avelios challenge at HackaTUM (Nov 2026). A virtual neurology patient that medical students practise
 history-taking and breaking bad news with: OpenAI Realtime voice, a 3D room with avatars, webcam body-language
 reading, relatives and confidentiality, and a standards-based feedback report. Tagline: *"Real patients don't

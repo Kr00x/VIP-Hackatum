@@ -1,3 +1,5 @@
+> Historical working notes of the team (state of 28 Nov). For this branch see [docs/ALTERNATIVE.md](docs/ALTERNATIVE.md).
+
 # VIP – Build Plan (overnight, claudex lanes)
 
 Design: `docs/VIP-team-brief.md`. Contracts: `shared/types.ts` (do not edit in lanes).

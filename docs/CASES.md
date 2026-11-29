@@ -24,7 +24,7 @@ Cases with a PMID follow a published, de-identified case report (PMC-Patients). 
 | `tia-teacher-anxious` | 45 | 10 (7) | how long the episode lasted (played down twice); misses blood pressure tablets (trust 55, played down twice); fears dementia like her mother (trust 50, played down twice) |
 | `hannah-collins` | 47 | 10 (3) | miscarriage (trust 55); past injected methamphetamine (trust 60, played down twice); how much she smokes (played down twice); father has lupus (trust 65); brother had TTP (trust 70) |
 | `claire-donnelly` | 47 | 10 (3) | miscarriage (trust 58); past injected methamphetamine (trust 62, played down twice); how much she smokes (played down twice); father has lupus (trust 66); brother had TTP (trust 72) |
-| `gregory-hale` | 48 | 10 (4) | what is still difficult with his left arm (played down twice); how much he smokes (played down twice); stroke and diabetes in the family (trust 40); falling platelets, transfusion did not help (trust 65); fear that the symptoms get worse or come back (trust 70) |
+| `gregory-hale` | 48 | 10 (4) | what is still difficult with his left arm (played down twice); how much he smokes (played down twice); stroke and diabetes in the family (trust 40); falling platelets, transfusion did not help (trust 65) |
 
 ## Notes on the published cases
 

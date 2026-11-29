@@ -1,3 +1,5 @@
+> Historical working notes of the team (state of 28 Nov). For this branch see [docs/ALTERNATIVE.md](docs/ALTERNATIVE.md).
+
 # Morning summary (28 Nov, written ~03:15)
 
 **What works (tested in the browser, text mode, local Qwen via Ollama):**

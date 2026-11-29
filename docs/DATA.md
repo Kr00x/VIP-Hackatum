@@ -44,13 +44,11 @@ GraSCCo exercises the same one-letter-to-one-case workflow on synthetic German i
 1. **Source report → case JSON.** A selected published case report supplies supported clinical facts. The generated case JSON records source dataset, article identifier/title/URL and licence in `source`; authored role-play details remain explicitly fictional.
 2. **Case JSON → QA oracle items.** Each oracle item contains a natural-language question, expected fact IDs, facts that must remain hidden at the tested trust level, and an evidence span from the source report when available. Question phrasing may be informed by MTS-Dialog or PriMock57; those conversations do not establish clinical answers.
 3. **Oracle → patient-model evaluation.** Ask the patient model the question at the specified trust level and compare its answer with expected and withheld facts. Record answer, revealed fact IDs, correctness, leaked or invented claims and latency, as represented by `OracleResult`.
-4. **Evaluation → numbers.** **Built:** shared contracts define `CaseSource`, `OracleItem` and `OracleResult`; the repository also has evaluation scripts. **Planned / results pending:** a repeatable oracle run tied to source evidence and a report of aggregate results. Fill these only after running and reviewing the evaluation:
+4. **Evaluation → numbers.** **Built:** shared contracts define `CaseSource`, `OracleItem` and `OracleResult`; the repository has a repeatable oracle run and a patient evaluation with the speaking model. The numbers stay in the documents that the scripts write:
 
-   - Cases with complete source provenance: **TODO numbers**
-   - Oracle items evaluated: **TODO numbers**
-   - Expected-fact accuracy: **TODO numbers**
-   - Hidden-fact leakage rate: **TODO numbers**
-   - Unsupported/invented-claim rate: **TODO numbers**
-   - Median / p95 response latency: **TODO numbers**
+   - Cases with a published source report: three of six carry a PMID ([CASES.md](CASES.md)); the other three are team-authored
+   - Oracle items evaluated, right-level disclosure, guarded leaks, unsupported claims, median and p90 text latency: [oracle-results.md](oracle-results.md), measured on the team state
+   - Disclosure by differently worded questions, early disclosure, locked facts, invented details, contradictions in long interviews, personality: [PATIENT-EVAL.md](PATIENT-EVAL.md)
+   - Voice latency: shown per encounter in the report; reference runs are in [VOICE-PROBE.md](VOICE-PROBE.md)
 
 These metrics describe this evaluation set and run only; they do not establish clinical safety or general performance.

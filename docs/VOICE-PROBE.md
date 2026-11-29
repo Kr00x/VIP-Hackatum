@@ -3,7 +3,7 @@
 The probe plays seven English WAV files into a synthetic microphone in headless Chromium.
 The app opens its usual Realtime WebRTC session. The probe samples the returning audio track,
 records playback events, and saves the app transcript, tool calls and trust changes.
-The default case is *Day One on the Stroke Unit*. Three questions ask about smoking,
+The default case is Frank Miller on the stroke unit (`stroke-truck-driver`). Three questions ask about smoking,
 an empathic statement follows, and the last question interrupts a longer reply.
 
 ## Run it
@@ -46,7 +46,7 @@ median question-end waits were 1.6 and 2.0 s, versus 2.8 s with it off and 3.0 s
 The sample is small and uses one synthetic voice on one machine. It suggests a difference under those conditions.
 
 In multi-sentence turns the patient sometimes started after the first sentence, then yielded
-when the student continued. Runs saw two to three cancellations without a trust penalty.
+when the student continued. Runs saw one to three cancellations without a trust penalty.
 For slower speakers the app supports `OPENAI_TURN_EAGERNESS=medium`. In the alternative runs,
 the transcript showed three levels of smoking disclosure, the observer booked the empathic statement,
 and the patient yielded to the interjection.

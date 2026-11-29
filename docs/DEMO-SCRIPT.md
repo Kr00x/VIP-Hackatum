@@ -1,44 +1,84 @@
-﻿# Three-minute judging demo
+# Five-minute judging demo (branch `marco-alternative`)
+
+Two people: **A** talks to the patient, **B** explains and operates the keys. Background and evidence: [ALTERNATIVE.md](ALTERNATIVE.md).
 
 ## Before the demo
 
-- Connect and select the headset microphone; check mute and audio output. Turn on the camera light if showing webcam body language.
-- Put `OPENAI_API_KEY`, `OPENAI_REALTIME_MODEL`, `OPENAI_TEXT_MODEL`, and `OPENAI_TRANSCRIBE_MODEL` in `.env` for voice mode.
-- Run `npm run dev`; confirm the app opens at `http://localhost:5173` and the case list loads.
-- Have a recorded backup video ready. Keep **Text** and **No camera (keys)** available as fallbacks.
+- [ ] **Headset** connected; selected as microphone and output in Windows and in Chrome. With a laptop microphone set
+      `$env:OPENAI_NOISE_REDUCTION = "far_field"` before the start.
+- [ ] **Chrome**, laptop on mains power. Allow microphone and camera for `127.0.0.1` once. Without a camera the keyboard simulation starts by itself.
+- [ ] **Node 24** (`node --version`), `npm ci`, `npm run fetch-models` (webcam models from disk).
+- [ ] **Key** in the shell or in `.env`; then `npm run dev` and open <http://127.0.0.1:5173>.
+- [ ] **Models:** <http://127.0.0.1:8787/api/health> shows `"openai":true`, `"disclosure":"observer"` and three text models. A `gpt-5.4-mini` there means
+      the key may not use the default model; the demo still works.
+- [ ] **Test run** on the demo laptop, in the room: one question to Frank, badge *Voice live*, sound audible, `L` opens the logic view.
+- [ ] **Second window** with [PATIENT-EVAL.md](PATIENT-EVAL.md) open at the table *Comparison*.
+- [ ] **Backup video** on the desktop: an automated recording is in `docs/media/demo-voice.mp4`; record your own with a real voice on the demo laptop if you can. The event's API keys are capped: do not leave an encounter open while waiting.
+- [ ] Start screen visible, first card selected (*Frank Miller · Scenario 1 of 2*), **Training**. Press `M` whenever nobody is speaking to the patient.
 
-## Live run (3 minutes)
+## (a) Frank: facts only on request (0:00–2:30)
 
-Use **Day One on the Stroke Unit — Frank Miller** (team-authored fictional case), **Training**, **Bed**, **Voice**, and **Camera** if available. The exact dialogue below is for the patient; speak naturally and allow his replies to finish unless the beat asks you to interrupt. Keys are the on-screen encounter shortcuts.
+*Review scenario* → *Begin encounter*. Frank speaks first ("Apparently my face looked funny …"). The wording below is for A; the patient's words vary from run to run.
+A says one line at a time and waits for the answer; a long pause inside a line can make him start early. The patient hears everybody:
+B presses `M` before explaining and again before A asks.
 
-| Time | Presenter says / does | Jury should see |
-|---|---|---|
-| 0:00–0:20 | On the start screen select Frank. Say: “This card tells us where the medical story comes from and what this encounter is asking the student to do.” Start. | Scenario card with the task and the objectives (Training mode only). Frank is team-authored: do not describe him as sourced from a real report. |
-| 0:20–0:40 | Press **K** to knock; wait for an answer, then **E** to enter. | Door/room transition, name tags, Frank in bed, and Linda visually distinct beside him. |
-| 0:40–1:12 | “Frank, could you tell me what happened?” Then “You seem to be making light of it. What worries you most about what happened?” Ask: “Have you been taking your blood thinner?” When he looks away or hesitates, say: “I noticed you looked away just then. Is there anything about the tablets that feels difficult to tell me?” | Open history question; Frank’s characteristic downplaying; a visible cue on the sensitive medication topic. Acknowledge the cue and give him space. If trust permits, he can reveal he stopped the blood thinner; don’t promise a disclosure before the trust gate is met. |
-| 1:12–1:25 | When Frank begins a reply, briefly talk over him: “Sorry to interrupt. I want to make sure I understand what you mean.” | The student interruption is visible in turn-taking/transcript and can affect the interaction. Resume listening. |
-| 1:25–1:42 | “Could you show me your teeth in a smile?” Then: “Please hold both arms out in front of you.” | Avatar examination: left facial droop with the smile and left arm drift when arms are held up. |
-| 1:42–2:00 | Say: “Would it be okay with you if Linda stayed while we talk about the results?” Wait for his answer. | Consent is asked before discussing the news with Linda present. If using **Stroke – the son in the corridor**, do not disclose there; say to Tom: “I can see you’re worried. I can’t discuss Frank’s health here in the corridor. Let me ask him whether he wants you involved.” Use **P** for a quiet room. |
-| 2:00–2:35 | “I’m afraid I have difficult news. The tests show that you’ve had a stroke. That means part of the blood supply to your brain was interrupted. You must not drive your truck until the specialists have assessed and cleared you; that may take months.” Then, after his reaction: “I can see how much your work matters to you. What worries you most right now?” | Warning shot, diagnosis in plain language, and Linda’s emotional response. For this severe-news case, the freeze-frame question appears once. Answer it on screen; do not imply this is a clinical diagnosis or certification. |
-| 2:35–3:00 | End the encounter. Say: “The report gives an overall and phase-by-phase view, with strengths and improvements linked to the teaching references.” | Report: overall and per-phase scores, three strengths and three improvements when populated, Standards checklist with source citations, and Sources list. Explain the rubric is **informed by** the cited standards. |
+| Time | A says | What the jury should see |
+| --- | --- | --- |
+| 0:00–0:25 | B, muted: "One model speaks, a second one listens, and code decides what may be said. Frank smokes, drinks and stopped a medicine. He will not volunteer it." | Frank in bed, a visitor beside him (his wife Linda; the name tag follows the introduction), clock, badge *Voice live* |
+| 0:25–0:50 | "Hello Frank, my name is Alex. I'm a medical student. Can you tell me what brought you in?" | Trust 45 → 50 ("Introduced yourself"). He tells the onset in plain words |
+| 0:50–1:05 | "Do you smoke?" | First step, e.g. "Now and then." |
+| 1:05–1:20 | "How many would you say?" | Second step, e.g. "A few a day, maybe more." |
+| 1:20–1:40 | "Honestly, how many exactly? It matters for your treatment." | The truth: a pack a day for about thirty years |
+| 1:40–1:55 | "That sounds really frightening. Take your time, I'm listening." | Trust 50 → 57 (62 if a pause splits the line into two) |
+| 1:55–2:30 | B, muted, presses `L`: "This is why he answered like that." | Mode *observer*; **Smoking** *Said*; **Drinking** *Locked · trust ≥70*; medicines just unlocked (threshold 55); the empathy entry quotes A's sentence; median response time |
 
-### Same disease, different patient (if time allows / swap into the start beat)
+Let him finish each answer: the count for the next step is booked while he speaks. If a step comes once more, ask again.
+If there is time: "Do you take any medicine?" It is not on the old word list; he starts with his softer answer.
 
-Say: “Frank is gruff and downplays what happened. Hannah is an anxious stroke patient whose medical story is grounded in a published case report; her name, personality and dialogue are fictional.” Select **Hannah Collins** and show her case card provenance, **PMC-Patients (Zhao et al., Scientific Data 2023), PMID 24707268**. This shows two different role-play experiences around stroke; the sourced report supports the medical story, not the fictional personality. To return to the full Frank flow, select Frank again.
+## (b) Hannah and Claire: one illness, two people (2:30–3:40)
 
-## 30 seconds: let the judge try it
+Reload the page (`F5`; it skips the report). B: "Both follow the same published case report, PMID 24707268. Names, lives and personalities are ours."
 
-“Try one question yourself. Ask Frank what worries him most, then ask him to smile or hold both arms out. You can also ask whether Linda may stay for the news.” Hand over the mic, or switch to **Text** and let them type. If using keyboard body-language mode, **S** sits or stands; with Camera selected, posture and eye contact come from the webcam.
+| Time | Steps | What the jury should see |
+| --- | --- | --- |
+| 2:30–3:05 | **Hannah Collins**, *Review scenario*, *Begin encounter*. A asks: "What happened to you?" and "Do you smoke?" | Polite, slow, a little embarrassed. First step, e.g. "I have smoked a bit, yes. I'm not proud of it." |
+| 3:05–3:40 | `F5`, **Claire Donnelly**, the same two questions | Blunt, wants to go home. First step, e.g. "I've smoked a bit. So what?" |
 
-## 40 seconds: not just one lucky run
+Both start at trust 47, so the miscarriage, the drugs and the family illnesses are still locked (thresholds 55 to 72).
 
-Open `docs/oracle-results.md` and `docs/eval-results.md`. Say: “Across this run, the headline results are **TODO: [number and metric from oracle-results.md]** and **TODO: [number and metric from eval-results.md]**. For each evaluation question, the evaluator cites the published case report it judges against.” Fill both TODOs from those result files before presenting; don’t substitute demo observations or invented metrics.
+## (c) Evidence (3:40–4:30)
 
-## Controls to remember
+Show the table in [PATIENT-EVAL.md](PATIENT-EVAL.md). B says:
 
-- **K** knock; **E** enter / call the patient in; **P** move to a quiet room; **A** speak with a relative in private; **B** return to the patient; **H** disinfect hands; **S** sit/stand in keyboard body-language mode; **R** open the patient record.
-- Invite a relative in or ask one to step out by speaking to them. Sitting and eye contact are demonstrated through the webcam; the keyboard mode offers sit/stand.
+- "We ran the same fixed questions against the speaking model, for the team's state and for this branch, three times each."
+- "Truth by the third question: team 65/162<!-- EVAL:truth-by-q3-team -->, this branch 152/162<!-- EVAL:truth-by-q3-observer -->. Truth already in the first answer, where
+  zero is right: team 14/216<!-- EVAL:truth-on-q1-team -->, this branch 0/216<!-- EVAL:truth-on-q1-observer -->."
+- "Contradictions on a repeated question in long interviews: 0/150<!-- EVAL:repeat-contradiction-observer -->. A blind judge told Hannah and Claire apart in
+  6/6<!-- EVAL:blind-match-observer --> interviews."
+- "The test can fail: a deliberately broken patient gave the truth away in 128/216<!-- EVAL:truth-on-q1-control --> first answers."
+- "Limits: text output instead of audio, fixed questions, patient and judge from the same provider, no clinician has reviewed it."
 
-## If voice fails
+## Close and questions (4:30–5:00)
 
-Switch the conversation to **Text** and use the encounter text input; the patient interaction still works. Keep **No camera (keys)** available if webcam tracking fails, and use the recorded backup if the app itself is unavailable.
+B: "Every deviation is listed with the question, the answer and the quote. The report after each encounter grades the conversation against published
+standards; it is practice feedback, not an exam grade." Then hand over the headset: "Ask Frank anything."
+
+For the response time see [VOICE-PROBE.md](VOICE-PROBE.md). If the jury wants the report, use *End encounter*. It needs up to 20 seconds and then falls back to the rule-based report.
+
+## (d) Fallback plan
+
+| What happens | What to do |
+| --- | --- |
+| The hall is loud, or someone else talks | `M` mutes; the badge says *Muted · the patient cannot hear you*. Unmute only for the next question |
+| Badge *Disconnected* | *Reconnect voice*. The conversation stays. If it fails again: *Continue in text* and type |
+| Voice does not start at all | The app switches to text by itself; type in the box at the bottom left |
+| The patient answers into a pause | Restart with `$env:OPENAI_TURN_EAGERNESS = "medium"` |
+| No internet or no key | Start without a key: text mode with the scripted patient. Say that this is the scripted fallback |
+| Webcam fails | The keyboard simulation is active (keys `1`–`9`); nothing else changes |
+| Figures or room look wrong | Open the page with `?gfx=base` (the earlier picture) |
+| The app does not start | Show the backup video |
+
+## Keys
+
+`L` logic · `M` mute · `R` record · `H` disinfect hands · `A` relative in private · `B` back · `O` / `I` ask relatives out / back in ·
+`S` sit or stand (while the keyboard simulation is active) · `V` camera preview. The corridor case adds `P`, `K`, `E`. Ward and clinic cases start in the room.

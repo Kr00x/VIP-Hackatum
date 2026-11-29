@@ -194,3 +194,22 @@
 @media (max-width: 700px) {
   #ui .vip-panel.vip-lens-panel { max-block-size: min(60dvh, calc(100dvh - 13rem)); }
 }
+
+@media (min-width: 60rem) {
+  #ui .vip-hud-right .vip-lens-dock {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--vip-space-2);
+    inline-size: 100%;
+    min-block-size: 0;
+  }
+  #ui .vip-hud-right .vip-lens-toggle { flex: none; }
+  #ui .vip-hud-right .vip-lens-panel {
+    position: relative;
+    inset: auto;
+    inline-size: 100%;
+    min-block-size: 0;
+    max-block-size: none;
+  }
+}

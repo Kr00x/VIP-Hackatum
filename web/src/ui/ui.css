@@ -737,6 +737,67 @@
 #ui .vip-letter button { justify-self: start; }
 #ui .vip-letter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
+@media (min-width: 60rem) and (max-height: 56.25rem) {
+  #ui .vip-setup { padding-block: var(--vip-edge); gap: var(--vip-space-5); }
+  #ui .vip-setup-fields { gap: var(--vip-space-4); }
+  #ui .vip-letter { margin-block-start: 0; }
+  #ui .vip-scenario {
+    max-width: 100%;
+    gap: var(--vip-space-2);
+    padding: var(--vip-space-5);
+  }
+}
+
+/* Keep the controls, subtitles and both sidebars in separate tracks. */
+@media (min-width: 60rem) {
+  #ui > .vip-hud {
+    display: grid;
+    grid-template-columns: min(23%, 19.375rem) minmax(0, 1fr) min(29%, 23rem);
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    gap: var(--vip-space-2) var(--vip-space-3);
+    padding: var(--vip-edge);
+  }
+  #ui .vip-hud-top, #ui .vip-hud-bottom { display: contents; }
+  #ui .vip-hud-left {
+    grid-area: 1 / 1 / 5 / 2;
+    align-self: start;
+    grid-auto-rows: max-content;
+    min-block-size: 0;
+    max-block-size: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    pointer-events: auto;
+  }
+  #ui .vip-hud-left:has(.vip-todo[open]) .vip-turns { max-height: min(14dvh, 9rem); }
+  #ui .vip-hud-left:has(.vip-transcript[open]) .vip-todo { max-height: min(21dvh, 13rem); }
+  /* Keep the expanded work panels together when feedback arrives mid-conversation. */
+  #ui .vip-hud-left:has(.vip-todo[open]) > :is(.vip-training, .vip-mistake, .vip-note, .vip-error, .vip-hint:not(.vip-time-limit)) {
+    order: 1;
+  }
+  #ui .vip-orientation { grid-area: 1 / 2; align-self: start; }
+  #ui .vip-action-bar { grid-area: 3 / 2; }
+  #ui .vip-caption { grid-area: 4 / 2; }
+  #ui .vip-text-form { grid-area: 5 / 1 / 6 / 3; }
+  #ui .vip-hud-right {
+    grid-area: 1 / 3 / -1 / 4;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    align-self: start;
+    min-block-size: 0;
+    max-block-size: 100%;
+  }
+  #ui .vip-hud-right .vip-actions { flex: none; }
+  #ui .vip-hud-right .vip-record { min-block-size: 0; }
+  #vision-preview { inset: auto var(--vip-edge) var(--vip-edge) auto; width: fit-content; }
+  #vision-preview canvas { max-height: min(15dvh, 8rem); object-fit: contain; }
+  body:has(#vision-preview canvas:not([hidden])) .vip-hud-right {
+    max-block-size: calc(100% - min(15dvh, 8rem) - var(--vip-space-2));
+  }
+}
+#vision-preview:empty, #vision-preview:has(canvas[hidden]) { display: none; }
+
 /* ---------- Motion ---------- */
 @keyframes vip-rise { from { opacity: 0; transform: translateY(8px); filter: blur(6px); } }
 @keyframes vip-drift { to { transform: translate3d(4%, -3%, 0) rotate(6deg) scale(1.05); } }

@@ -1,40 +1,36 @@
 import type { CaseFile } from './types';
 
-type Avatar = CaseFile['patient']['avatar'];
-type AvatarEntry = Avatar & {
-  fallbackUrl: string;
-  rig: 'avaturn' | 'rpm' | 'mpfb';
-  notes: string;
-};
+export type PatientLook = { model: string; hair: string; outfit: string; skin?: string };
 
+// Baked additions to the original vowel shapes. Base mode removes the same deltas at load time.
+export const vowelJawOffsets = { viseme_aa: 0.32, viseme_O: 0.22, viseme_E: 0.07, viseme_I: 0.05 };
+
+type Avatar = CaseFile['patient']['avatar'] & { look?: keyof typeof patientLooks };
 const fallbackByBody = { M: '/avatars/david.glb', F: '/avatars/julia.glb' } as const;
 
-function avaturn(id: string, body: Avatar['body'], notes: string): AvatarEntry {
-  return { url: `/avatars/${id}.glb`, body, fallbackUrl: fallbackByBody[body], rig: 'avaturn', notes };
-}
-
 export const avatars = {
-  frank: avaturn('frank', 'M', 'Frank Miller, patient in both stroke cases.'),
-  linda: avaturn('linda', 'F', 'Linda, wife of Frank Miller.'),
-  tom: avaturn('tom', 'M', 'Tom, son of Frank Miller.'),
-  margaret: avaturn('margaret', 'F', 'Margaret Hughes, TIA patient.'),
-  grandfather: avaturn('grandfather', 'M', 'Spare older man.'),
-  man45: avaturn('man45', 'M', 'Spare middle-aged man; used for Gregory Hale.'),
-  man35: avaturn('man35', 'M', 'Spare younger adult man.'),
-  woman30: avaturn('woman30', 'F', 'Spare adult woman; used for Claire Donnelly and Hannah Collins.'),
-  david: { url: fallbackByBody.M, body: 'M', fallbackUrl: fallbackByBody.M, rig: 'rpm', notes: 'Bundled male fallback.' },
-  julia: { url: fallbackByBody.F, body: 'F', fallbackUrl: fallbackByBody.F, rig: 'rpm', notes: 'Bundled female fallback.' },
-  mpfb: { url: '/avatars/mpfb.glb', body: 'F', fallbackUrl: fallbackByBody.F, rig: 'mpfb', notes: 'Bundled MPFB model.' },
-} as const satisfies Record<string, AvatarEntry>;
+  frank: { url: '/avatars/frank.glb', body: 'M' },
+  linda: { url: '/avatars/linda.glb', body: 'F' },
+  tom: { url: '/avatars/tom.glb', body: 'M' },
+  margaret: { url: '/avatars/margaret.glb', body: 'F' },
+  woman30: { url: '/avatars/woman30.glb', body: 'F' },
+  david: { url: fallbackByBody.M, body: 'M' },
+  julia: { url: fallbackByBody.F, body: 'F' },
+  mpfb: { url: '/avatars/mpfb.glb', body: 'F' },
+} as const satisfies Record<string, Avatar>;
 
-const avatarsByUrl: ReadonlyMap<string, AvatarEntry> = new Map(
-  Object.values(avatars).map(avatar => [avatar.url, avatar]),
-);
+export const patientLooks = {
+  hannah: { model: avatars.woman30.url, hair: '#f8bc96', outfit: '#739ca9' },
+  claire: { model: avatars.woman30.url, hair: '#483836', outfit: '#ba7987' },
+  gregory: { model: avatars.frank.url, hair: '#a65d37', outfit: '#476f71', skin: '#ecd4bb' },
+} as const satisfies Record<string, PatientLook>;
 
-export function resolveAvatar(avatar: Avatar): { url: string; fallbackUrl: string } {
-  const registered = avatarsByUrl.get(avatar.url);
-  return {
-    url: avatar.url,
-    fallbackUrl: registered?.body === avatar.body ? registered.fallbackUrl : fallbackByBody[avatar.body],
-  };
+export function resolveAvatar(avatar: Avatar, useBase = false) {
+  const fallbackUrl = fallbackByBody[avatar.body];
+  const palette = avatar.look && Object.hasOwn(patientLooks, avatar.look)
+    ? patientLooks[avatar.look] : undefined;
+  const variant = palette?.model === avatar.url ? palette : undefined;
+  const baseUrl = variant || avatar.url === avatars.woman30.url ? fallbackUrl : avatar.url;
+  const look = useBase ? undefined : variant;
+  return { url: useBase ? baseUrl : avatar.url, baseUrl, fallbackUrl, look };
 }

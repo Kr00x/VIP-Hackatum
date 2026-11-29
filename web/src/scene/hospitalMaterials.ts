@@ -1,4 +1,5 @@
 import { MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, TextureLoader, type Texture } from 'three';
+import { GFX_BASE } from './gfx';
 
 type Crop = [left: number, top: number, width: number, height: number];
 
@@ -48,9 +49,14 @@ export function createHospitalMaterials() {
     return mat;
   }
 
+  // Crop baked black margins and surrounding geometry from the scan atlas.
+  const floor = material('Floor_baseColor.png', 0x929b9b, [0.27, 0.26, 0.36, 0.36]);
+  if (!GFX_BASE) {
+    floor.roughness = 0.48;
+    floor.envMapIntensity = 0.62;
+  }
   return {
-    // Crop baked black margins and surrounding geometry from the scan atlases.
-    floor: material('Floor_baseColor.png', 0x929b9b, [0.27, 0.26, 0.36, 0.36]),
+    floor,
     wall: surface('wall2', 0xd4ded9),
     ceiling: surface('CEILING', 0xc9cecc),
     door: material('HospDoor_baseColor.jpeg', 0xb48d79, [0.365, 0.095, 0.415, 0.81]),

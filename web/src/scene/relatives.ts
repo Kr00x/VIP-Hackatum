@@ -6,6 +6,13 @@ import type { CaseFile, Mood, Relative, RelativeEmotion } from '../../../shared/
 import { bus } from '../bus';
 import { createCheekWipe, createTears, expressions, setMorph } from './emotion';
 import type { createNameTags } from './nameTags';
+import { GFX_BASE } from './gfx';
+
+// Key by patient armature so separate encounters never share a speaking visitor.
+const familyGaze = new WeakMap<Object3D, Object3D>();
+export function speakingRelativeHead(patient: Object3D) {
+  return familyGaze.get(patient);
+}
 
 const report = (error: unknown) => console.warn('[scene] Relative avatar or speech failed', error);
 const voiceInstructions: Record<RelativeEmotion, string> = {
@@ -141,6 +148,8 @@ export function createRelatives(
   let localSpeaker: string | undefined;
   let remoteMouth: string | undefined;
   let gazeIn = 0;
+  let releaseIn = 0;
+  let gazePatient: Object3D | undefined;
   let gestureIn = 4000;
   let queue = Promise.resolve();
 
@@ -336,6 +345,18 @@ export function createRelatives(
       else steps.delete(id);
     },
     update(dt: number, watchPatient: boolean, patient: Object3D | undefined) {
+      if (!GFX_BASE && patient) {
+        gazePatient = patient;
+        const speaker = localSpeaker ?? remoteMouth;
+        const visitor: Object3D | undefined = speaker ? avatars.get(speaker)?.armature : undefined;
+        if (patient.visible && visitor?.visible && !watchPatient) {
+          familyGaze.set(patient, visitor.getObjectByName('Head') ?? visitor);
+          releaseIn = 600;
+        } else {
+          releaseIn -= dt;
+          if (releaseIn <= 0 || !patient.visible || watchPatient) familyGaze.delete(patient);
+        }
+      }
       gazeIn -= dt;
       gestureIn -= dt;
       for (const [id, avatar] of avatars) {
@@ -393,6 +414,7 @@ export function createRelatives(
     },
     refreshGaze() { gazeIn = 0; },
     dispose() {
+      if (gazePatient) familyGaze.delete(gazePatient);
       for (const reaction of reactions.values()) {
         reaction.tears?.dispose();
         reaction.undoTint?.();

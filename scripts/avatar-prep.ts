@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { vowelJawOffsets } from '../shared/avatars';
 
 type Extras = { targetNames?: string[]; [key: string]: unknown };
 type Target = Record<string, number>;
@@ -17,7 +18,7 @@ type Accessor = {
   };
 };
 type Gltf = {
-  asset: { version: string };
+  asset: { version: string; extras?: Extras };
   buffers?: { uri?: string; byteLength: number }[];
   bufferViews?: BufferView[];
   accessors?: Accessor[];
@@ -373,11 +374,10 @@ function extendWeightAnimations(glb: Glb, changed: Map<number, number>, append: 
   }
 }
 
-export function prepareAvatar(input: Glb) {
-  const gltf = structuredClone(input.gltf);
-  const glb = { ...input, gltf };
-  const binParts = [input.bin];
-  let byteLength = input.bin.length;
+function appender(glb: Glb) {
+  const { gltf } = glb;
+  const binParts = [glb.bin];
+  let byteLength = glb.bin.length;
   const append: AppendAccessor = (values, type, position = false) => {
     const buffer = Buffer.alloc(values.length * 4);
     const min = [Infinity, Infinity, Infinity];
@@ -404,6 +404,20 @@ export function prepareAvatar(input: Glb) {
       ...(position ? { min, max } : {}),
     }) - 1;
   };
+  function finish() {
+    if (binParts.length === 1) return;
+    const buffers = (gltf.buffers ??= []);
+    if (buffers[0]?.uri !== undefined) throw new Error('The first buffer must be embedded to add morph targets');
+    buffers[0] = { ...buffers[0], byteLength };
+    glb.bin = Buffer.concat(binParts, byteLength);
+  }
+  return { append, finish };
+}
+
+export function prepareAvatar(input: Glb) {
+  const gltf = structuredClone(input.gltf);
+  const glb = { ...input, gltf };
+  const { append, finish } = appender(glb);
 
   const changed = new Map<number, number>();
   const warnings: string[] = [];
@@ -452,13 +466,47 @@ export function prepareAvatar(input: Glb) {
     if (node.weights && count !== undefined) node.weights = extendWeights(node.weights, count);
   }
   extendWeightAnimations(glb, changed, append);
-  if (binParts.length > 1) {
-    const buffers = (gltf.buffers ??= []);
-    if (buffers[0]?.uri !== undefined) throw new Error('The first buffer must be embedded to add visemes');
-    buffers[0] = { ...buffers[0], byteLength };
-    glb.bin = Buffer.concat(binParts, byteLength);
-  }
+  finish();
   return { glb, meshes: changed.size, primitives, warnings, ...renameBones(gltf) };
+}
+
+// Add jaw movement to the existing vowels, preserving their lip shapes.
+// Keep rounded U and closed consonants from the source rig.
+export function widenSpeechVowels(input: Glb) {
+  if (input.gltf.asset.extras?.speechVowelsWidened === true) return { glb: input, targets: 0 };
+  const gltf = structuredClone(input.gltf);
+  const glb = { ...input, gltf };
+  const { append, finish } = appender(glb);
+  let targets = 0;
+  for (const mesh of gltf.meshes ?? []) {
+    for (const primitive of mesh.primitives) {
+      const names = targetNames(mesh, primitive);
+      const jaw = primitive.targets?.[names.indexOf('jawOpen')];
+      if (jaw?.POSITION === undefined) continue;
+      const jawPosition = readAccessor(input, jaw.POSITION, 'VEC3');
+      if (!jawPosition.some(value => value !== 0)) continue;
+      const jawNormal = jaw.NORMAL === undefined ? undefined : readAccessor(input, jaw.NORMAL, 'VEC3');
+      for (const [name, weight] of Object.entries(vowelJawOffsets)) {
+        const target = primitive.targets?.[names.indexOf(name)];
+        if (target?.POSITION === undefined) continue;
+        target.POSITION = addJaw(target.POSITION, jawPosition, weight, true);
+        if (target.NORMAL !== undefined && jawNormal) {
+          target.NORMAL = addJaw(target.NORMAL, jawNormal, weight, false);
+        }
+        targets++;
+      }
+    }
+  }
+  if (targets > 0) gltf.asset.extras = { ...gltf.asset.extras, speechVowelsWidened: true };
+  finish();
+  return { glb, targets };
+
+  function addJaw(index: number, jaw: Float64Array, weight: number, position: boolean): number {
+    const delta = readAccessor(input, index, 'VEC3');
+    if (delta.length !== jaw.length) throw new Error(`Vowel and jaw morph layouts differ at accessor ${index}`);
+    for (let i = 0; i < delta.length; i++) delta[i] += weight * jaw[i];
+    return append(delta, 'VEC3', position);
+  }
 }
 
 function extendWeights(weights: number[], originalCount: number): number[] {
@@ -490,24 +538,31 @@ function printReport(gltf: Gltf) {
 }
 
 async function main() {
-  const [input, output, flag, ...extra] = process.argv.slice(2);
-  if (!input || !output || input.startsWith('--') || output.startsWith('--') || (flag && flag !== '--report') || extra.length) {
-    throw new Error('Usage: npx tsx scripts/avatar-prep.ts <in.glb> <out.glb> [--report]');
+  const [input, output, ...flags] = process.argv.slice(2);
+  if (!input || !output || input.startsWith('--') || output.startsWith('--')
+    || flags.some(flag => flag !== '--report' && flag !== '--open-vowels')) {
+    throw new Error('Usage: npx tsx scripts/avatar-prep.ts <in.glb> <out.glb> [--report] [--open-vowels]');
   }
   const original = parseGlb(await readFile(input));
   const result = prepareAvatar(original);
-  await writeFile(output, writeGlb(result.glb));
+  const speech = flags.includes('--open-vowels') ? widenSpeechVowels(result.glb) : undefined;
+  if (speech?.targets === 0 && speech.glb.gltf.asset.extras?.speechVowelsWidened !== true) {
+    throw new Error('No vowel targets with a usable jawOpen position found');
+  }
+  const prepared = speech?.glb ?? result.glb;
+  await writeFile(output, writeGlb(prepared));
   console.log(`Wrote ${output}. Added ${visemeNames.length} visemes per primitive to ${result.primitives} primitive(s) across ${result.meshes} mesh(es). Renamed ${result.renamed.length} joint(s).`);
-  const missing = missingBones(result.glb.gltf, jointIndices(result.glb.gltf));
+  if (speech) console.log(`Increased jaw opening on ${speech.targets} vowel targets.`);
+  const missing = missingBones(prepared.gltf, jointIndices(prepared.gltf));
   console.log(`Missing TalkingHead joints: ${missing.join(', ') || 'none'}`);
   for (const warning of [...result.warnings, ...result.ambiguous.map(name => `ambiguous joint ${name}`)]) {
     console.warn(`Warning: ${warning}`);
   }
-  if (flag === '--report') {
+  if (flags.includes('--report')) {
     console.log('Input');
     printReport(original.gltf);
     console.log('Output');
-    printReport(result.glb.gltf);
+    printReport(prepared.gltf);
     for (const rename of result.renamed) console.log(`  ${rename}`);
   }
 }

@@ -36,6 +36,7 @@ export function createEncounter(
   let scheduled = false;
   let roomView = waiting ? frames.clinicDoor : roomFrames[setting];
   let enteringPatient = false;
+  let walkingThroughDoor = false;
   let standing = false;
   const door = room.door;
   const limp = c.symptoms.includes('limp');
@@ -126,14 +127,19 @@ export function createEncounter(
     const walk = wardWalkIn(view.position, roomView.position);
     const startTarget = view.target.clone();
     const direction = new Vector3();
-    await tween(3000, t => {
-      const progress = ease(t);
-      walk.getPointAt(progress, view.position);
-      walk.getTangentAt(progress, direction);
-      view.target.copy(view.position).addScaledVector(direction, 2.3);
-      view.target.lerp(startTarget, 1 - Math.min(1, progress * 9));
-      view.target.lerp(roomView.target, ease(Math.max(0, (progress - 0.42) / 0.58)));
-    });
+    walkingThroughDoor = true;
+    try {
+      await tween(3000, t => {
+        const progress = ease(t);
+        walk.getPointAt(progress, view.position);
+        walk.getTangentAt(progress, direction);
+        view.target.copy(view.position).addScaledVector(direction, 2.3);
+        view.target.lerp(startTarget, 1 - Math.min(1, progress * 9));
+        view.target.lerp(roomView.target, ease(Math.max(0, (progress - 0.42) / 0.58)));
+      });
+    } finally {
+      walkingThroughDoor = false;
+    }
     if (!signal.aborted) {
       setView(roomView);
       await doorTo(0);
@@ -282,6 +288,9 @@ export function createEncounter(
     get activeSpeaker() { return start.persona; },
     get wideView() { return waiting || enteringPatient || visible.size > 0; },
     get patientVisible() { return !!patientArmature?.visible; },
+    get canFramePatient() {
+      return !!patientArmature?.visible && wantedPlace === 'room' && !walkingThroughDoor && !enteringPatient && !patient?.moving;
+    },
     ready() {
       placeRelatives();
       if (hallwayApproach) void enqueue(async () => {

@@ -37,6 +37,7 @@ export function createNameTags(stage: HTMLElement) {
       tags.set(id, { root, head, crown, label });
     },
     update(camera: PerspectiveCamera, speaker: string | undefined, fading: boolean) {
+      if (known.size === 0) return;
       const width = overlay.clientWidth;
       const height = overlay.clientHeight;
       const margin = 6;

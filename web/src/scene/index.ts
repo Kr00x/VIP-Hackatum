@@ -1,15 +1,20 @@
 import { HeadAudio } from '@headaudio';
 import { TalkingHead } from '@talkinghead';
 import { MathUtils, Vector3 } from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { avatars, resolveAvatar } from '../../../shared/avatars';
+import { applyPatientLook, restoreBaseVowels } from './avatarLook';
+import { GFX_BASE } from './gfx';
 import type {
   CaseFile, Location, NonverbalState, PatientToolCall, Phase, RelativeEmotion, Setting, StudentAction,
 } from '../../../shared/types';
 import { createEncounter } from './encounter';
-import { cameraFov, roomFrames } from './layout';
+import { cameraFov, patientShots, roomFrames, shotFov } from './layout';
 import { createNameTags } from './nameTags';
 import { createPatient } from './patient';
 import { createRelatives } from './relatives';
 import { createRoom } from './room';
+import { legacyRestingHeartRate } from './monitor';
 
 export interface SceneController {
   init(container: HTMLElement): Promise<void>;
@@ -53,7 +58,6 @@ export function createScene(): SceneController {
   let frameError = false;
   let setting: Setting = 'desk';
   let frozen = false;
-  let bpm = 72;
   let version = 0;
   let pending = Promise.resolve();
   let audio: HTMLAudioElement | undefined;
@@ -61,11 +65,16 @@ export function createScene(): SceneController {
   let lipSync: any;
   let lipSyncSetup: Promise<void> | undefined;
   let audioRevision = 0;
+  let remoteSpeechEnded = false;
   let faceVisible = false;
   const viewer = new Vector3();
   const offset = new Vector3();
   const offsetTarget = new Vector3();
   const cameraTarget = new Vector3();
+  const portraitTarget = new Vector3();
+  const portraitEye = new Vector3();
+  let portraitWeight = 0;
+  let portraitHeight = 0;
   let gazeIn = 0;
   let lastFrame = 0;
   let gazeX: number | null = null;
@@ -85,17 +94,35 @@ export function createScene(): SceneController {
     offset.lerp(offsetTarget, Math.min(1, dt / 135));
     const place = encounter?.place ?? 'room';
     const camera = head.camera;
-    camera.position.copy(frame.position).add(offset);
+    const aspect = Math.max(0.01, surface.clientWidth / Math.max(1, surface.clientHeight));
+    let fov = cameraFov(aspect, place, setting, encounter?.wideView ?? false);
+    camera.position.copy(frame.position);
     cameraTarget.copy(frame.target);
+    if (!GFX_BASE && head.objectHead) {
+      const focus = encounter?.canFramePatient && ((activeSpeaker === 'patient' && !relatives?.speaker) || patient?.examShot);
+      const blend = 1 - Math.exp(-dt / 200);
+      portraitWeight = MathUtils.lerp(portraitWeight, focus ? 1 : 0, blend);
+      const groupView = encounter?.wideView && !patient?.examShot;
+      const shot = patientShots[patient?.examShot ?? (groupView ? 'family' : 'conversation')];
+      head.objectHead.getWorldPosition(portraitTarget);
+      portraitHeight = portraitHeight ? MathUtils.lerp(portraitHeight, portraitTarget.y, blend) : portraitTarget.y;
+      const origin = roomFrames[setting];
+      portraitTarget.set(setting === 'bed' ? 0.10 : 0, portraitHeight - shot.belowEyes, setting === 'bed' ? 0 : 0.06);
+      if (groupView) portraitTarget.x += 0.27;
+      portraitEye.set(portraitTarget.x - 0.18, portraitHeight + shot.elevation + (frame.position.y - origin.position.y) * 0.45,
+        portraitTarget.z + shot.distance);
+      camera.position.lerp(portraitEye, portraitWeight);
+      cameraTarget.lerp(portraitTarget, portraitWeight);
+      fov = MathUtils.lerp(fov, shotFov(aspect, shot.verticalFov, shot.horizontalFov), portraitWeight);
+    }
+    camera.position.add(offset);
     camera.lookAt(cameraTarget);
     head.controls.target.copy(cameraTarget);
     camera.updateMatrixWorld();
 
     // Widen the vertical field of view on narrow containers to keep the
     // shoulders and raised hands in the shot.
-    const aspect = Math.max(0.01, surface.clientWidth / Math.max(1, surface.clientHeight));
     camera.aspect = aspect;
-    const fov = cameraFov(aspect, place, setting, encounter?.wideView ?? false);
     camera.fov = MathUtils.lerp(camera.fov, fov, Math.min(1, dt / 150));
     camera.updateProjectionMatrix();
   }
@@ -121,7 +148,7 @@ export function createScene(): SceneController {
   function update(dt: number, frameDt: number) {
     // The vendor caps the update callback delta for pose stability. Use its
     // animation clock for the room so walking and cues keep time at low FPS.
-    updateCamera(dt);
+    if (GFX_BASE) updateCamera(dt);
     if (audioSource && lipSync) {
       try {
         lipSync.update(frameDt);
@@ -136,6 +163,9 @@ export function createScene(): SceneController {
     const synced = !!audioSource && !!lipSync;
     relatives?.setRemoteMouth(!synced && speaking && activeSpeaker !== 'patient' ? activeSpeaker : undefined);
     patient?.update(dt, synced && activeSpeaker === 'patient');
+    // The seated pose corrects TalkingHead's standing hip balance every tick.
+    // Frame the head after that correction, in the same pose that gets rendered.
+    if (!GFX_BASE) updateCamera(dt);
     updateGaze(dt);
     if (newsReaction) {
       newsReaction.remaining -= dt;
@@ -206,9 +236,13 @@ export function createScene(): SceneController {
 
         processor.onvalue = (key: string, value: number) => {
           const target = speakerAvatar()?.mtAvatar?.[key];
-          if (audioSource && target) Object.assign(target, { newvalue: value, needsUpdate: true });
+          const openVowel = !GFX_BASE && activeSpeaker === 'patient' && (key === 'viseme_aa' || key === 'viseme_O');
+          if (audioSource && target && (GFX_BASE || !remoteSpeechEnded)) Object.assign(target, {
+            newvalue: openVowel ? Math.min(1, value * 1.45) : value, needsUpdate: true,
+          });
         };
         processor.onstarted = () => {
+          if (!GFX_BASE && remoteSpeechEnded) return;
           if (activeSpeaker !== 'patient') {
             speakerAvatar()?.speakWithHands();
           } else if (patient && !patient.moving && !patient.gazeOverride()) {
@@ -252,15 +286,18 @@ export function createScene(): SceneController {
     if (owner.armature) owner.armature.visible = false;
     speaking = false;
 
-    const { url, body } = c.patient.avatar;
+    portraitWeight = portraitHeight = 0;
+    const { body } = c.patient.avatar;
+    const { url, baseUrl, fallbackUrl, look } = resolveAvatar(c.patient.avatar, GFX_BASE);
     let patientUrl = url;
     let loaded = false;
-    const fallback = body === 'F' ? '/avatars/julia.glb' : '/avatars/david.glb';
-    for (const avatar of new Set([url, fallback, '/avatars/mpfb.glb'])) {
+    for (const avatar of new Set([url, baseUrl, fallbackUrl, avatars.mpfb.url])) {
       if (revision !== version) return;
       try {
-        await owner.showAvatar({ url: avatar, body: avatar.endsWith('/mpfb.glb') ? 'F' : body, avatarMood: c.patient.baselineMood }, null, () => {
+        await owner.showAvatar({ url: avatar, body: avatar.endsWith('/mpfb.glb') ? 'F' : body, avatarMood: c.patient.baselineMood }, null, (gltf: GLTF) => {
           if (revision !== version) throw new Error('Patient load superseded');
+          if (look && avatar === url) applyPatientLook(gltf.scene, look);
+          if (GFX_BASE && gltf.parser.json.asset.extras?.speechVowelsWidened) restoreBaseVowels(gltf.scene);
         });
         loaded = true;
         patientUrl = avatar;
@@ -280,9 +317,8 @@ export function createScene(): SceneController {
     const ambientVisible = owner.lightAmbient.visible;
     room = createRoom(setting, visible => {
       owner.lightAmbient.visible = !visible && ambientVisible;
-      owner.lightDirect.intensity = visible ? 1.65 : directIntensity;
-    });
-    room.monitor?.setHeartRate(bpm);
+      owner.lightDirect.intensity = visible ? (GFX_BASE ? 1.65 : 1.20) : directIntensity;
+    }, c);
     head.scene.add(room.group);
     tags?.setRoom(room.group);
     head.scene.background = room.background;
@@ -367,14 +403,17 @@ export function createScene(): SceneController {
           cameraRotateEnable: false,
           avatarIdleEyeContact: 0.25,
           avatarSpeakingEyeContact: 0.5,
-          lightAmbientIntensity: 1.25,
+          lightAmbientIntensity: GFX_BASE ? 1.25 : 0.72,
           lightDirectColor: 0xffffff,
-          lightDirectIntensity: 2.2,
+          lightDirectIntensity: GFX_BASE ? 2.2 : 1.55,
           lightDirectPhi: 0.8,
           lightDirectTheta: 0.8,
           modelPixelRatio: Math.min(1, 1.7 / (window.devicePixelRatio || 1)),
+          // Leave timing headroom for a nominal 60 Hz requestAnimationFrame clock.
+          modelFPS: GFX_BASE ? 30 : 62,
           update: tick,
         });
+        if (!GFX_BASE) head.renderer.toneMappingExposure = 0.82;
         // Dev-only handle for performance checks (draw calls, triangles, GPU memory) from the browser console.
         if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __vipHead?: unknown }).__vipHead = head;
       } catch (error) {
@@ -412,6 +451,7 @@ export function createScene(): SceneController {
         relatives?.setRemoteMouth();
         activeSpeaker = id;
         speaking = false;
+        remoteSpeechEnded = true;
         gazeIn = 0;
         relatives?.refreshGaze();
       } catch (error) {
@@ -422,6 +462,7 @@ export function createScene(): SceneController {
     attachRemoteAudio(stream) {
       try {
         resetAudio();
+        remoteSpeechEnded = false;
         const revision = audioRevision;
         const player = new Audio();
         audio = player;
@@ -499,20 +540,25 @@ export function createScene(): SceneController {
       try {
         const changed = on !== speaking;
         speaking = on;
+        remoteSpeechEnded = !on;
+        if (!on && !GFX_BASE && audioSource) clearVisemes(speakerAvatar());
         const synced = !!audioSource && !!lipSync;
         if (activeSpeaker === 'patient') patient?.setSpeaking(on, synced);
         else if (on && changed && !synced) speakerAvatar()?.speakWithHands();
         relatives?.setRemoteMouth(on && !synced && activeSpeaker !== 'patient' ? activeSpeaker : undefined);
-        if (changed) relatives?.refreshGaze();
+        if (changed) {
+          relatives?.refreshGaze();
+          if (!GFX_BASE) gazeIn = 0;
+        }
       } catch (error) {
         report('Speech animation failed', error);
       }
     },
 
     setHeartRate(value) {
-      if (!Number.isFinite(value)) return;
-      bpm = value;
-      room?.monitor?.setHeartRate(bpm);
+      const monitor = room?.monitor;
+      // The session sends the legacy resting pulse and adds its stress response to that value.
+      monitor?.setHeartRate(monitor.restingHeartRate + value - legacyRestingHeartRate);
     },
 
     freeze(on) {

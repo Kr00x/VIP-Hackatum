@@ -1,83 +1,66 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { avatars, resolveAvatar } from '../shared/avatars';
 import type { CaseFile } from '../shared/types';
+import { parseGlb, targetNames, visemeNames } from './avatar-prep';
 
-type Gltf = {
-  skins?: { joints: number[] }[];
-  meshes?: {
-    extras?: { targetNames?: string[] };
-    primitives: { targets?: Record<string, number>[] }[];
-  }[];
-};
+type Inspection = { summary: string; compatible: boolean };
 
 const casesDir = new URL('../cases/', import.meta.url);
 const avatarDir = new URL('../web/public/avatars/', import.meta.url);
 const arkitSamples = ['jawOpen', 'mouthSmileLeft', 'mouthSmileRight', 'eyeBlinkLeft', 'eyeBlinkRight'];
-const speechVisemes = ['PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U']
-  .map(viseme => `viseme_${viseme}`);
-
-function readGltf(buffer: Buffer): Gltf {
-  if (buffer.length < 20 || buffer.toString('ascii', 0, 4) !== 'glTF' || buffer.readUInt32LE(4) !== 2) {
-    throw new Error('expected a GLB 2.0 header');
-  }
-  const jsonLength = buffer.readUInt32LE(12);
-  if (buffer.readUInt32LE(8) !== buffer.length || buffer.toString('ascii', 16, 20) !== 'JSON'
-    || jsonLength === 0 || jsonLength % 4 !== 0 || 20 + jsonLength > buffer.length) {
-    throw new Error('invalid GLB length or JSON chunk');
-  }
-  return JSON.parse(buffer.toString('utf8', 20, 20 + jsonLength)) as Gltf;
-}
-
-async function inspect(url: string): Promise<string> {
+async function inspect(url: string): Promise<Inspection> {
   if (!/^\/avatars\/(?:[\w.-]+\/)*[\w.-]+\.glb$/.test(url)
     || url.split('/').some(segment => segment === '.' || segment === '..')) {
     process.exitCode = 1;
-    return 'INVALID: expected a local GLB URL under /avatars/';
+    return { summary: 'INVALID: expected a local GLB URL under /avatars/', compatible: false };
   }
   let size = '';
   try {
     const buffer = await readFile(new URL(url.slice('/avatars/'.length), avatarDir));
     size = `${buffer.length} bytes; `;
-    const gltf = readGltf(buffer);
+    const { gltf } = parseGlb(buffer);
     const joints = new Set(gltf.skins?.flatMap(skin => skin.joints)).size;
     const names = new Set<string>();
     let targets = 0;
     for (const mesh of gltf.meshes ?? []) {
-      const targetNames = mesh.extras?.targetNames;
       for (const primitive of mesh.primitives) {
-        const count = primitive.targets?.length ?? 0;
-        targets += count;
-        if (count > 0 && targetNames?.length === count) {
-          for (const name of targetNames) names.add(name);
-        }
+        targets += primitive.targets?.length ?? 0;
+        for (const name of targetNames(mesh, primitive)) names.add(name);
       }
     }
     const arkit = arkitSamples.filter(name => names.has(name));
     const visemes = [...names].filter(name => name.startsWith('viseme_'));
-    const missingVisemes = speechVisemes.filter(name => !names.has(name));
-    const lipSync = joints > 0 && arkit.length === arkitSamples.length && missingVisemes.length === 0
-      ? 'likely compatible (smoke-test in scene)'
-      : 'review required';
-    return `FOUND; ${size}${joints} joints; ${targets} morph targets (${names.size} unique names); `
+    // Silence is represented by zero speech weights on MPFB.
+    const missingVisemes = visemeNames.filter(name => name !== 'viseme_sil' && !names.has(name));
+    const compatible = joints > 0 && arkit.length === arkitSamples.length && missingVisemes.length === 0;
+    const lipSync = compatible ? 'likely compatible (smoke-test in scene)' : 'review required';
+    const summary = `FOUND; ${size}${joints} joints; ${targets} morph targets (${names.size} unique names); `
       + `ARKit samples: ${arkit.join(', ') || 'none'}; viseme_*: ${visemes.length}; `
       + `missing speech visemes: ${missingVisemes.join(', ') || 'none'}; TalkingHead lip-sync: ${lipSync}`;
+    return { summary, compatible };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'MISSING';
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { summary: 'MISSING', compatible: false };
     process.exitCode = 1;
-    return `ERROR; ${size}${error instanceof Error ? error.message : String(error)}`;
+    return { summary: `ERROR; ${size}${error instanceof Error ? error.message : String(error)}`, compatible: false };
   }
 }
 
-const inspected = new Map<string, string>();
-async function printAvatar(label: string, avatar: CaseFile['patient']['avatar']): Promise<void> {
-  const { url, fallbackUrl } = resolveAvatar(avatar);
+const inspected = new Map<string, Inspection>();
+async function printAvatar(label: string, avatar: CaseFile['patient']['avatar'], useBase = false): Promise<void> {
+  const { url, baseUrl, fallbackUrl, look } = resolveAvatar(avatar, useBase);
+  if (!useBase && 'look' in avatar && !look) throw new Error(`Unknown look for ${label}`);
   let result = inspected.get(url);
   if (result === undefined) {
     result = await inspect(url);
     inspected.set(url, result);
   }
   const fallback = fallbackUrl === url ? '' : ` (fallback: ${fallbackUrl})`;
-  console.log(`  ${label} [${avatar.body}]: ${url}${fallback} - ${result}`);
+  const variant = look && 'look' in avatar ? ` / ${avatar.look}` : '';
+  console.log(`  ${label} [${avatar.body}${variant}]: ${url}${fallback} - ${result.summary}`);
+  if (!result.compatible) process.exitCode = 1;
+  if (url !== baseUrl) {
+    await printAvatar(`${label} (?gfx=base)`, avatar, true);
+  }
 }
 
 const files = (await readdir(casesDir)).filter(name => name.endsWith('.json')).sort();
@@ -90,7 +73,13 @@ for (const filename of files) {
   }
 }
 
-console.log('\nRegistry assets not referenced by cases:');
-for (const [id, avatar] of Object.entries(avatars)) {
-  if (!inspected.has(avatar.url)) await printAvatar(id, avatar);
+console.log('\nRuntime fallbacks:');
+for (const avatar of [avatars.david, avatars.julia, avatars.mpfb]) {
+  if (!inspected.has(avatar.url)) await printAvatar('fallback', avatar);
+}
+for (const file of await readdir(avatarDir, { recursive: true })) {
+  if (file.endsWith('.glb') && !inspected.has('/avatars/' + file.replaceAll('\\', '/'))) {
+    console.error(`Unused avatar: ${file}`);
+    process.exitCode = 1;
+  }
 }

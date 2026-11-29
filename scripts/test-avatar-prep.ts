@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { parseGlb, prepareAvatar, readAccessor, renameBones, talkingHeadBones, targetNames, visemeNames, writeGlb } from './avatar-prep';
+import { parseGlb, prepareAvatar, readAccessor, renameBones, talkingHeadBones, targetNames, visemeNames, widenSpeechVowels, writeGlb } from './avatar-prep';
+import { vowelJawOffsets } from '../shared/avatars';
 
 function testBones() {
   const nodes = [
@@ -95,6 +96,30 @@ function testAccessorLayouts() {
   const normal = mesh.primitives[0].targets![aaSlot].NORMAL;
   assert.deepEqual([...readAccessor(result, normal, 'VEC3')], [0, 0, 0, .4, 0, -.4].map(Math.fround));
   assert.equal(mesh.primitives[1].targets![aaSlot].NORMAL, undefined);
+
+  const widened = widenSpeechVowels(result);
+  assert.equal(widened.targets, 8);
+  assert.equal(widenSpeechVowels(widened.glb).targets, 0);
+  for (const [i, primitive] of mesh.primitives.entries()) {
+    const output = widened.glb.gltf.meshes![0].primitives[i];
+    const names = targetNames(mesh, primitive);
+    const jaw = primitive.targets![names.indexOf('jawOpen')];
+    for (const [slot, name] of names.entries()) {
+      const weight = Object.entries(vowelJawOffsets).find(([key]) => key === name)?.[1];
+      const target = primitive.targets![slot];
+      if (weight === undefined) {
+        assert.deepEqual(output.targets![slot], target);
+        continue;
+      }
+      for (const key of Object.keys(target)) {
+        if (jaw[key] === undefined) continue;
+        const before = readAccessor(result, target[key], 'VEC3');
+        const delta = readAccessor(result, jaw[key], 'VEC3');
+        const after = readAccessor(widened.glb, output.targets![slot][key], 'VEC3');
+        assert.ok(after.every((v, j) => Math.abs(v - weight * delta[j] - before[j]) < 1e-6), name);
+      }
+    }
+  }
 
   const mixed = input.gltf.meshes![0].primitives[1];
   mixed.extras!.targetNames = ['ARKit_jawOpen', 'viseme_aa'];

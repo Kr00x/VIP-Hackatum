@@ -3,6 +3,7 @@ import {
   type BufferGeometry, type Material, type Matrix4, type Object3D,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GFX_BASE } from './gfx';
 import { doorPosition } from './layout';
 
 export const ROOM_CREDIT = "Hospital room: 'Updated Hospital Room' by The Center for Digital Humanities UArizona, CC BY 4.0";
@@ -72,6 +73,15 @@ export function prepareHospital(model: Object3D) {
         material.metalness = 0;
         material.roughness = 0.88;
         material.envMapIntensity = 0.28;
+        if (!GFX_BASE && material.name === 'Floor') {
+          material.roughness = 0.49;
+          material.envMapIntensity = 0.60;
+        }
+        if (!GFX_BASE && /^(metal|stainlessSteel)$/.test(material.name)) {
+          material.metalness = 0.82;
+          material.roughness = 0.38;
+          material.envMapIntensity = 0.75;
+        }
       }
     }
   });

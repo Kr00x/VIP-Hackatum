@@ -1,4 +1,107 @@
-import { Vector3 } from 'three';
+import { CanvasTexture, Group, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Vector3 } from 'three';
+
+export function createContactShadows(room: Group) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ink = canvas.getContext('2d');
+  if (!ink) return;
+  const gradient = ink.createRadialGradient(32, 32, 0, 32, 32, 31);
+  gradient.addColorStop(0, 'rgba(255,255,255,1)');
+  gradient.addColorStop(0.42, 'rgba(255,255,255,0.68)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
+  ink.fillStyle = gradient;
+  ink.fillRect(0, 0, 64, 64);
+  const texture = new CanvasTexture(canvas);
+
+  function add(parent: Group, x: number, z: number, width: number, length: number, opacity: number) {
+    const decal = new Mesh(new PlaneGeometry(width, length), new MeshBasicMaterial({
+      map: texture, color: 0x20272b, opacity, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    }));
+    decal.name = 'Contact shadow';
+    decal.rotation.x = -Math.PI / 2;
+    decal.position.set(x, 0.009, z);
+    parent.add(decal);
+    return decal;
+  }
+
+  type Foot = { bone: Object3D; decal: ReturnType<typeof add> };
+  const actors = new Map<Object3D, Foot[]>();
+  const point = new Vector3();
+
+  // Update the decals as part of the scene graph so the positions match the
+  // latest pose, including avatars animated separately by TalkingHead.
+  class FootShadows extends Group {
+    override updateMatrixWorld(force?: boolean) {
+      for (const feet of actors.values()) {
+        for (const { bone, decal } of feet) {
+          bone.getWorldPosition(point);
+          let visible = point.y < 0.24;
+          for (let ancestor: Object3D | null = bone; ancestor && visible; ancestor = ancestor.parent) {
+            visible = ancestor.visible;
+          }
+          decal.visible = visible;
+          if (!visible) continue;
+          decal.position.x = point.x;
+          decal.position.z = point.z;
+          decal.material.opacity = 0.52 * (1 - Math.max(0, point.y - 0.06) / 0.18);
+        }
+      }
+      super.updateMatrixWorld(force);
+    }
+  }
+  const feet = new FootShadows();
+  feet.name = 'Avatar contact shadows';
+  room.add(feet);
+
+  function track(root: Object3D) {
+    if (root === room || actors.has(root) || !root.getObjectByName('Hips')) return;
+    const shadows = ['Left', 'Right'].flatMap(side => {
+      const bone = root.getObjectByName(side + 'Foot');
+      if (!bone) return [];
+      const decal = add(feet, 0, 0, 0.35, 0.39, 0.52);
+      decal.visible = false;
+      return [{ bone, decal }];
+    });
+    if (shadows.length) actors.set(root, shadows);
+  }
+
+  function release(root: Object3D) {
+    for (const { decal } of actors.get(root) ?? []) {
+      decal.removeFromParent();
+      decal.geometry.dispose();
+      decal.material.dispose();
+    }
+    actors.delete(root);
+  }
+
+  const onAdd = ({ child }: { child: Object3D }) => track(child);
+  const onRemove = ({ child }: { child: Object3D }) => release(child);
+  let scene: Object3D | null = null;
+  function attach() {
+    scene = room.parent;
+    scene?.children.forEach(track);
+    scene?.addEventListener('childadded', onAdd);
+    scene?.addEventListener('childremoved', onRemove);
+  }
+  function detach() {
+    scene?.removeEventListener('childadded', onAdd);
+    scene?.removeEventListener('childremoved', onRemove);
+    actors.forEach((_, root) => release(root));
+    scene = null;
+  }
+  room.addEventListener('added', attach);
+  room.addEventListener('removed', detach);
+  return {
+    add,
+    dispose() {
+      room.removeEventListener('added', attach);
+      room.removeEventListener('removed', detach);
+      detach();
+      texture.dispose();
+    },
+  };
+}
 
 export const ease = (progress: number) => progress * progress * (3 - 2 * progress);
 

@@ -77,3 +77,16 @@ export function cameraFov(aspect: number, place: Place, setting: Setting, groupV
   const width = wide ? 0.78 : setting === 'bed' ? 0.60 : 0.51;
   return Math.max(minimum, Math.min(68, MathUtils.radToDeg(2 * Math.atan(width / aspect))));
 }
+
+// Minimum vertical and horizontal coverage. Portrait containers keep shoulders and hands in frame.
+export const patientShots = {
+  face: { distance: 0.88, belowEyes: 0.025, elevation: 0.06, verticalFov: 28, horizontalFov: 32 },
+  arms: { distance: 1.78, belowEyes: 0.24, elevation: 0.21, verticalFov: 36, horizontalFov: 50 },
+  conversation: { distance: 1.65, belowEyes: 0.21, elevation: 0.14, verticalFov: 36, horizontalFov: 41 },
+  family: { distance: 1.76, belowEyes: 0.16, elevation: 0.17, verticalFov: 37, horizontalFov: 54 },
+};
+
+export function shotFov(aspect: number, vertical: number, horizontal: number) {
+  const halfWidth = Math.tan(MathUtils.degToRad(horizontal / 2));
+  return Math.max(vertical, Math.min(80, MathUtils.radToDeg(2 * Math.atan(halfWidth / aspect))));
+}

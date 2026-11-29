@@ -1,0 +1,60 @@
+{
+ "what": "Headless browser check of 29 Nov 2026, about 03:40. The page is opened while the server does not answer yet (simulated by refusing or not answering /api/ requests for a while); then Frank's encounter is started. Counted: requests for a voice session (POST /api/realtime/session) after that.",
+ "note": "The OpenAI account used that night had run out of credit by then, so OpenAI refused every voice session; that is why the badge says \"Text mode\" and the notice names the reason. What this check shows is whether the app asked for voice at all.",
+ "this_branch": [
+  {
+   "scenario": "server answers at once",
+   "seconds": 0,
+   "start_screen_after_seconds": 1.0,
+   "voice_session_requests": 1,
+   "badge_in_encounter": "Text mode",
+   "notice_in_encounter": "Voice failed (/api/realtime/session returned HTTP 502: Voice setup failed: the OpenAI account has no credits left. Use text chat.). Switched to text mode."
+  },
+  {
+   "scenario": "every /api/ request refused for 4 s",
+   "seconds": 4,
+   "waiting_notice_seen": true,
+   "start_screen_after_seconds": 5.3,
+   "voice_session_requests": 1,
+   "badge_in_encounter": "Text mode",
+   "notice_in_encounter": "Voice failed (/api/realtime/session returned HTTP 502: Voice setup failed: the OpenAI account has no credits left. Use text chat.). Switched to text mode."
+  },
+  {
+   "scenario": "every /api/ request refused for 15 s (longer than the 12 s the page waits); Retry pressed once the server was there",
+   "seconds": 15,
+   "waiting_notice_seen": true,
+   "retry_visible_after_seconds": 13.4,
+   "start_screen_after_seconds": 15.7,
+   "voice_session_requests": 1,
+   "badge_in_encounter": "Text mode",
+   "notice_in_encounter": "Voice failed (/api/realtime/session returned HTTP 502: Voice setup failed: the OpenAI account has no credits left. Use text chat.). Switched to text mode."
+  },
+  {
+   "scenario": "only /api/health refused for 13 s, so the case list loads while the page still believes the server is silent",
+   "seconds": 13,
+   "waiting_notice_seen": true,
+   "start_screen_after_seconds": 13.5,
+   "voice_session_requests": 1,
+   "badge_in_encounter": "Text mode",
+   "notice_in_encounter": "Voice failed (/api/realtime/session returned HTTP 502: Voice setup failed: the OpenAI account has no credits left. Use text chat.). Switched to text mode."
+  },
+  {
+   "scenario": "/api/health left without any answer for 13 s (each attempt is cut off by the page after 4 s)",
+   "seconds": 13,
+   "waiting_notice_seen": true,
+   "start_screen_after_seconds": 15.4,
+   "voice_session_requests": 1,
+   "badge_in_encounter": "Text mode",
+   "notice_in_encounter": "Voice failed (/api/realtime/session returned HTTP 502: Voice setup failed: the OpenAI account has no credits left. Use text chat.). Switched to text mode."
+  }
+ ],
+ "team_state_f693819": [
+  {
+   "scenario": "every /api/ request refused for 4 s; Retry pressed once the server was there",
+   "seconds": 4,
+   "retry_visible_after_seconds": 0.9,
+   "voice_session_requests": 0,
+   "notice_in_encounter": ""
+  }
+ ]
+}

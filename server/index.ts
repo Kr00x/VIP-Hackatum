@@ -115,6 +115,15 @@ function isState(value: unknown): value is PatientState {
   return true;
 }
 
+// The upstream failures a presenter can fix on the spot are named; everything else stays a plain "failed".
+function voiceFailureReason(error: unknown): string {
+  const detail = error instanceof Error ? error.message : '';
+  if (/insufficient_quota|credit_balance_exhausted/.test(detail)) return ': the OpenAI account has no credits left';
+  if (/HTTP 401|invalid_api_key/.test(detail)) return ': OpenAI rejected the API key';
+  if (/HTTP 40[34]|model_not_found/.test(detail)) return ': OpenAI refused the voice model for this key';
+  return '';
+}
+
 function hasValidRelatives(c: CaseFile, state: PatientState, res: Response): boolean {
   if ((state.persona === 'patient' || relativeById(c, state.persona)) &&
     state.relativesPresent.every(id => relativeById(c, id))) {
@@ -191,7 +200,7 @@ app.post('/api/realtime/session', async (req: Request, res) => {
     res.set('X-Patient-Disclosure', disclosure).type('text/plain').send(sdp);
   } catch (error) {
     console.error('[realtime] Session setup failed:', error);
-    res.status(502).json({ error: 'Voice setup failed. Use text chat.' });
+    res.status(502).json({ error: `Voice setup failed${voiceFailureReason(error)}. Use text chat.` });
   }
 });
 

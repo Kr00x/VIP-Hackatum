@@ -18,6 +18,7 @@ import { voiceControls } from './voiceControls';
 export interface UIDeps {
   listCases(): Promise<CaseSummary[]>;
   loadCase(id: string): Promise<CaseFile>;
+  loadHealth(): Promise<Health>; // asked again when the server had not answered while the page loaded
   onStart(o: { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean; visionSource: 'camera' | 'keyboard' }): void;
   onEnd(reason: 'student' | 'time_limit'): void;
   onRecoverVoice(voice: boolean): void;
@@ -248,11 +249,15 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!selected || fields.disabled) return;
-      const options = { mode: mode.value(), voice: health.openai, visionSource: 'camera' as const };
       fields.disabled = true;
       status.textContent = '';
       next.textContent = 'Loading scenario…';
       try {
+        // The server had not answered when the page loaded (main.ts marks that with realtimeModel '-'). Ask again now:
+        // with the stale answer the encounter would start in text mode without saying why.
+        if (health.realtimeModel === '-') health = lastHealth = await deps.loadHealth().catch(() => health);
+        if (signal.aborted) return;
+        const options = { mode: mode.value(), voice: health.openai, visionSource: 'camera' as const };
         const caseFile = await caseFileFor(selected.id);
         if (signal.aborted) return;
         const scenario = element('section', 'vip-scenario');

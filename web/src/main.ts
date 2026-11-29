@@ -52,6 +52,7 @@ const sceneReady = scene.init($('stage')).catch((err) => {
 const ui = mountUI($('ui'), {
   listCases: () => getJson<CaseSummary[]>('/api/cases'),
   loadCase: (id) => getJson<CaseFile>(`/api/cases/${encodeURIComponent(id)}`),
+  loadHealth: () => getJson<Health>('/api/health', { signal: AbortSignal.timeout(4000) }),
   onStart: (o) => void startSession(o),
   onEnd: reason => void endSession(reason),
   onRecoverVoice: useVoice => {
@@ -316,12 +317,24 @@ bus.on('error', ({ message }) => console.warn('[vip]', message));
 // ───────────── boot ─────────────
 
 (async () => {
+  // realtimeModel '-' marks "the server never answered"; the start screen then asks again when a scenario is opened.
   let health: Health = { openai: false, realtimeModel: '-', textModel: '-' };
-  try {
-    health = await getJson<Health>('/api/health');
-  } catch (err) {
-    console.warn('[vip] server not reachable', err);
-    bus.emit('error', { message: 'Server not reachable – start it with `npm run dev`.' });
+  // `npm run dev` brings Vite up at once, but the server probes its models (up to 5 s) before it listens.
+  // A page opened in that gap must not settle for "no voice": wait for the server before showing the start screen.
+  const giveUpAt = performance.now() + 12_000;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      health = await getJson<Health>('/api/health', { signal: AbortSignal.timeout(4000) });
+      break;
+    } catch (err) {
+      if (performance.now() >= giveUpAt) {
+        console.warn('[vip] server not reachable', err);
+        bus.emit('error', { message: 'Server not reachable – start it with `npm run dev`.' });
+        break;
+      }
+      if (attempt === 0) ui.showLoading('Waiting for the server…');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
   ui.showStart(health);
 })();

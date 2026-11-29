@@ -66,7 +66,12 @@ async function post(path: string, body: object, signal: AbortSignal): Promise<Re
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    // The server says why in `error` (for example that the OpenAI account has no credits left); show that, not only the status.
+    const reason = await Promise.resolve().then(() => response.json())
+      .then((body: { error?: unknown }) => (typeof body?.error === 'string' ? `: ${body.error.slice(0, 200)}` : ''), () => '');
+    throw new Error(`${path} returned HTTP ${response.status}${reason}`);
+  }
   return response;
 }
 

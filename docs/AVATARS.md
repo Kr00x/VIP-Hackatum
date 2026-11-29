@@ -10,18 +10,18 @@
 
 ## Planned Files
 
-`frank.glb`, `linda.glb`, `tom.glb` and `margaret.glb` are in (converted with `scripts/avatar-prep.ts`); the other four are pending. Six are referenced by cases; the other two are unassigned spares.
+`frank.glb`, `linda.glb`, `tom.glb` and `margaret.glb` are in (converted with `scripts/avatar-prep.ts`); the other four are pending. Until they arrive, the three published-case-report cases reuse the converted faces: Gregory Hale wears `frank.glb`, Claire Donnelly `linda.glb` and Hannah Collins `margaret.glb`.
 
 | File | Character or use | Body | Fallback |
 | --- | --- | --- | --- |
-| `frank.glb` | Frank Miller, patient in both stroke cases | M | `david.glb` |
-| `linda.glb` | Linda, Frank's wife, in both stroke cases | F | `julia.glb` |
+| `frank.glb` | Frank Miller, patient in both stroke cases; reused for Gregory Hale | M | `david.glb` |
+| `linda.glb` | Linda, Frank's wife, in both stroke cases; reused for Claire Donnelly | F | `julia.glb` |
 | `tom.glb` | Tom, Frank's son, in both stroke cases | M | `david.glb` |
-| `margaret.glb` | Margaret Hughes, TIA patient | F | `julia.glb` |
+| `margaret.glb` | Margaret Hughes, TIA patient; reused for Hannah Collins | F | `julia.glb` |
 | `grandfather.glb` | Older man, unassigned spare | M | `david.glb` |
-| `man45.glb` | Middle-aged man, assigned to Gregory Hale (56) | M | `david.glb` |
+| `man45.glb` | Middle-aged man, meant for Gregory Hale (56) once converted | M | `david.glb` |
 | `man35.glb` | Younger adult man, unassigned spare | M | `david.glb` |
-| `woman30.glb` | Adult woman, assigned to Claire Donnelly and Hannah Collins (both 39) | F | `julia.glb` |
+| `woman30.glb` | Adult woman, meant for Claire Donnelly or Hannah Collins (both 39) once converted | F | `julia.glb` |
 
 `david.glb` and `julia.glb` are the bundled Ready Player Me same-body fallbacks. `mpfb.glb` is the separate bundled MPFB model, not the registry's default fallback for either body. The scene handles actual load retries. For future cases, reference a compatible GLB by its `/avatars/...` URL and set `body` to `M` or `F`; the registry resolver also supplies a same-body fallback for URLs it doesn't recognize.
 

@@ -28,7 +28,7 @@ export const RUBRIC: RubricItem[] = [
     'Redirecting early reduces the risk that sensitive details are overheard.', 'Suggest moving somewhere private or speaking with the patient.'),
   item('time_of_onset', 'gathering', 5, 'always', 'transcript', 'Asks about symptom onset', 'AHA/ASA acute stroke', 'aha-stroke',
     'Onset or last known well can influence the urgency and options for acute stroke care.', 'Ask when symptoms began or when the patient was last known well.'),
-  item('critical_facts', 'gathering', 10, 'always', 'event', 'Uncovers at least two-thirds of critical facts', 'Focused history and case objectives', 'cc,nklm',
+  item('critical_facts', 'gathering', 10, 'always', 'event', 'Uncovers all critical facts', 'Focused history and case objectives', 'cc,nklm',
     'Missing several case-critical facts can compromise assessment and subsequent decisions.', 'Use focused follow-up questions to uncover the remaining critical facts.'),
   item('ice', 'gathering', 5, 'always', 'transcript', 'Explores ideas, concerns or expectations', 'Calgary-Cambridge – ICE', 'cc',
     'The patient’s perspective can reveal barriers and priorities that change the plan.', 'Ask what the patient thinks, fears or hopes for.'),

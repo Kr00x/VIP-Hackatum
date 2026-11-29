@@ -10,23 +10,21 @@ export const KEEP_ITEMS = new Set([
 ]);
 
 export function liveChecklist(c: CaseFile, log: SessionLog, results: RubricResult[]): LiveChecklist {
-  const met = new Map(results.map(result => [result.id, result.met]));
+  const decisions = new Map(results.map(result => [result.id, result]));
   const items: LiveChecklistItem[] = RUBRIC
-    // Bad-news steps are listed from the start: otherwise 100% could be reached before the news is broken.
-    .filter(item => item.applies === 'bad_news' ? Boolean(c.badNews) : applies(item, c, log))
+    .filter(item => applies(item, c, log))
     .map(item => {
-      const result = met.get(item.id);
-      const kind: LiveChecklistItem['kind'] = item.detect === 'llm' ? 'report' : KEEP_ITEMS.has(item.id) ? 'keep' : 'do';
-      const status: LiveChecklistItem['status'] = kind === 'report' ? 'report'
-        : result === false ? 'missed'
+      const result = decisions.get(item.id)?.met;
+      const kind: LiveChecklistItem['kind'] = KEEP_ITEMS.has(item.id) ? 'keep' : 'do';
+      const status: LiveChecklistItem['status'] = result === false ? 'missed'
           : kind === 'keep' ? 'kept'
             : result === true ? 'done' : 'open';
       return { id: item.id, label: item.label, hint: item.hint ?? '', weight: item.weight, kind, status };
     });
-  const counted = items.filter(item => item.kind !== 'report');
-  const complete = counted.length > 0 && counted.every(item => item.status === 'done' || item.status === 'kept');
-  const possible = counted.reduce((sum, item) => sum + item.weight, 0);
-  const earned = counted.filter(item => item.status === 'done' || item.status === 'kept').reduce((sum, item) => sum + item.weight, 0);
+  const complete = items.length > 0 && items.every(item => item.status === 'done' || item.status === 'kept');
+  const possible = items.reduce((sum, item) => sum + item.weight, 0);
+  const earned = items.reduce((sum, item) => sum + item.weight * (decisions.get(item.id)?.credit ??
+    Number(item.status === 'done' || item.status === 'kept')), 0);
   // Floor, so 100 means everything is green, never "99.6 rounded up".
   const percent = complete ? 100 : possible ? Math.min(99, Math.floor(100 * earned / possible)) : 0;
   return { items, percent, complete };

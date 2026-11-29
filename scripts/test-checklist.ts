@@ -20,7 +20,7 @@ function log(c: CaseFile, relativesPresent: string[]): SessionLog {
 const results = (met: Record<string, boolean | null>): RubricResult[] => RUBRIC.map(({ id }) => ({ id, met: met[id] ?? null }));
 const byId = (list: ReturnType<typeof liveChecklist>) => new Map(list.items.map(item => [item.id, item]));
 
-// 1. Start of Frank's case: one thing done, bad-news steps already on the list, AI-judged items not counted.
+// 1. Every applicable action counts, including actions the model can review in the final report.
 {
   const list = liveChecklist(frank, log(frank, ['linda']), results({ greet_patient: true }));
   const items = byId(list);
@@ -29,7 +29,8 @@ const byId = (list: ReturnType<typeof liveChecklist>) => new Map(list.items.map(
   assert.equal(items.get('spikes_empathy')?.status, 'open', 'bad-news steps are listed before the news is broken');
   assert.equal(items.get('no_interrupting')?.kind, 'keep');
   assert.equal(items.get('no_interrupting')?.status, 'kept', 'a rule not broken counts as kept');
-  assert.equal(items.get('lay_language')?.status, 'report', 'plain language is judged in the report');
+  assert.equal(items.get('lay_language')?.status, 'open', 'an explanation must be demonstrated');
+  assert.ok(!items.has('cue_followup'), 'a cue cannot be followed up until it occurs');
   assert.equal(items.get('consent_before_disclosure')?.status, 'open', 'Linda is present, so relative items apply');
   assert.ok(!items.has('welcome_patient'), 'clinic-only item not listed for a ward case');
   assert.equal(list.complete, false);
@@ -45,26 +46,28 @@ const byId = (list: ReturnType<typeof liveChecklist>) => new Map(list.items.map(
   const met: Record<string, boolean> = {};
   for (const item of RUBRIC) met[item.id] = true;
   met.no_unauthorized_disclosure = false;
-  const list = liveChecklist(frank, log(frank, ['linda']), results(met));
+  const list = liveChecklist(frank, log(frank, ['tom']), results(met));
   assert.equal(byId(list).get('no_unauthorized_disclosure')?.status, 'missed');
   assert.equal(list.complete, false);
   assert.ok(list.percent < 100, `percent ${list.percent}`);
 }
 
-// 3. Everything done (AI-judged items still pending): 100% and complete.
+// 3. All actions demonstrated: 100%. An unobserved explanation still blocks completion.
 {
   const met: Record<string, boolean | null> = {};
-  for (const item of RUBRIC) met[item.id] = item.detect === 'llm' ? null : true;
+  for (const item of RUBRIC) met[item.id] = true;
   met.eye_contact = null; // decided only at the end: kept while not broken
   const list = liveChecklist(frank, log(frank, ['linda']), results(met));
   assert.equal(list.percent, 100);
   assert.equal(list.complete, true);
+  met.exam_explained = null;
+  assert.equal(liveChecklist(frank, log(frank, ['linda']), results(met)).complete, false);
 }
 
 // 4. Nearly done never rounds up to 100.
 {
   const met: Record<string, boolean | null> = {};
-  for (const item of RUBRIC) met[item.id] = item.detect === 'llm' ? null : true;
+  for (const item of RUBRIC) met[item.id] = true;
   met.greet_patient = null; // weight 2 of ~150
   const list = liveChecklist(frank, log(frank, ['linda']), results(met));
   assert.equal(list.complete, false);
@@ -83,4 +86,4 @@ const byId = (list: ReturnType<typeof liveChecklist>) => new Map(list.items.map(
   assert.ok(!none.has('spikes_empathy'), 'no bad-news steps without news');
 }
 
-console.log('Checklist passed: listed items, done/open/kept/missed/report, bad-news steps up front, weighted percent, 100% only when complete.');
+console.log('Checklist passed — applicable actions, rules kept, partial progress and 100% only when complete.');

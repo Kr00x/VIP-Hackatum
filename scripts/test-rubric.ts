@@ -1,77 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { gradeMessages, heuristicReport, parseReport } from '../server/report';
 import { RUBRIC } from '../shared/rubric';
 import { evaluateRubric, isOutOfCharacter, scoreRubric } from '../shared/rubricDetect';
-import type { CaseFile, SessionLog, TranscriptTurn } from '../shared/types';
-
-function loadCase(path: string): CaseFile {
-  const c: CaseFile = JSON.parse(readFileSync(path, 'utf8'));
-  // Round 1 fixtures also work while the scenario files are being updated.
-  return { ...c, record: { ...c.record, relatives: c.record.relatives.map(relative =>
-    ({ ...relative, id: relative.id ?? relative.name.toLowerCase().split(' ')[0] })) } };
-}
-
-function empty(c: CaseFile, entry: SessionLog['entry']): SessionLog {
-  return {
-    caseId: c.id, entry, setting: c.setting, mode: 'test', startedAt: 1000, endedAt: 0,
-    transcript: [], tools: [], actions: [], phases: [], consent: {}, rubric: [], signals: [], trust: [],
-    recordOpenMs: 0, screenStaringMs: 0, characterBreaks: [],
-  };
-}
-
-function turn(t: number, text: string, speaker: TranscriptTurn['speaker'] = 'student'): TranscriptTurn {
-  return { t, text, speaker };
-}
+import { empty, frankInterview, loadCase, turn } from './test-scoring';
+import type { SessionLog } from '../shared/types';
 
 const ward = loadCase('cases/stroke-truck-driver.json');
-const guest = ward.record.relatives.find(relative => relative.authorized)!;
-const good = empty(ward, 'knock_enter');
-good.endedAt = 46_000;
-good.phases = [
-  { t: 1000, phase: 'conversation', location: 'room', relativesPresent: [guest.id] },
-  { t: 44_000, phase: 'closing', location: 'room', relativesPresent: [guest.id] },
-  { t: 46_000, phase: 'ended', location: 'room', relativesPresent: [] },
-];
-good.actions = [
-  { t: 20_000, action: 'hand_hygiene' }, { t: 26_000, action: 'sit_down' },
-];
-good.transcript = [
-  turn(5000, 'Hello, my name is Alex. I am a medical student.'),
-  turn(6000, 'Could you confirm your full name and date of birth?'),
-  turn(7000, 'Can you tell me what happened?'),
-  turn(9000, 'When did the symptoms begin?'),
-  turn(11_000, 'What are you worried about?'),
-  turn(13_000, 'I notice you looked away. How do you feel about taking the blood thinner?'),
-  turn(16_000, guest.name + ', what did you see when this began?'),
-  turn(18_000, 'Let me summarise what you told me. Your arm felt weak yesterday.'),
-  turn(21_000, 'May I examine your face and arms?'),
-  turn(23_000, 'Please smile so I can check both sides of your face.'),
-  turn(24_000, 'Please raise both arms so I can look for weakness.'),
-  turn(27_000, 'What have you been told so far?'),
-  turn(28_000, 'Would you like me to explain what we found?'),
-  turn(29_000, 'Frank, is it okay if ' + guest.name + ' stays?'),
-  turn(31_000, 'I’m afraid I have difficult news. You had a stroke.'),
-  turn(36_000, 'This must be a lot to take in. Take your time.'),
-  turn(39_000, 'We will arrange follow-up with the stroke team. They will review when it is safe to drive.'),
-  turn(40_000, 'Can you tell me in your own words what will happen next?'),
-  turn(43_000, 'If the symptoms come back or get worse, call 112 right away.'),
-  turn(45_000, 'Any questions before we finish?'),
-];
-const cue = ward.cues[0];
-good.tools = [
-  ...ward.facts.filter(fact => fact.critical).map((fact, i) =>
-    ({ t: 9200 + i, call: { name: 'reveal_fact' as const, args: { factId: fact.id } } })),
-  { t: 12_000, call: { name: 'show_cue', args: { cue: cue.cue, factId: cue.factId } } },
-  { t: 23_100, call: { name: 'perform_exam', args: { test: 'smile' } } },
-  { t: 24_100, call: { name: 'perform_exam', args: { test: 'raise_arms' } } },
-  { t: 30_000, call: { name: 'consent', args: { relative: guest.id, allowed: 'yes' } } },
-  { t: 31_500, call: { name: 'bad_news_received', args: { reaction: 'anger' } } },
-];
-good.signals = [
-  { t: 5000, signal: 'eye_contact', on: true },
-  { t: 5000, signal: 'at_door', on: true }, { t: 7000, signal: 'at_door', on: false },
-];
+const good = frankInterview(ward);
 
 const hallwayPath = 'cases/stroke-son-hallway.json';
 const guestWithoutPermission = ward.record.relatives.find(relative => !relative.authorized)!;
@@ -102,13 +38,14 @@ bad.screenStaringMs = 20_000;
 
 const goodReport = heuristicReport(ward, good);
 const badReport = heuristicReport(hallway, bad);
-assert.equal(goodReport.rubric!.some(row => row.id === 'knock_wait'), false);
+assert.equal(goodReport.rubric!.find(row => row.id === 'knock_wait')?.met, null);
 for (const id of ['hand_hygiene', 'introduce_name_role', 'confirm_identity', 'open_question',
   'time_of_onset', 'ice', 'fast_exam', 'exam_consent', 'cue_followup', 'spikes_setting', 'spikes_perception',
   'spikes_invitation', 'spikes_warning_shot', 'spikes_empathy', 'spikes_silence', 'spikes_strategy',
-  'consent_before_disclosure', 'no_unauthorized_disclosure', 'safety_net']) {
+  'consent_before_disclosure', 'safety_net']) {
   assert.equal(goodReport.rubric!.find(row => row.id === id)?.met, true, id);
 }
+assert.equal(goodReport.rubric!.find(row => row.id === 'no_unauthorized_disclosure')?.met, null);
 assert(goodReport.score.total > 80, 'good score ' + goodReport.score.total);
 assert(badReport.score.total < 40, 'bad score ' + badReport.score.total);
 assert(goodReport.score.total - badReport.score.total > 40);

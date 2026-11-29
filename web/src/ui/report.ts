@@ -1,5 +1,12 @@
 import type { Report } from '../../../shared/types';
 import { NOTE_LABELS } from '../../../shared/note';
+import { latencyLabel, latencyStats } from './voiceLatency';
+
+export interface ReportContext {
+  startedAt: number;
+  expiredLimit?: string;
+  voiceLatencyMs?: number[];
+}
 
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K, className = '', text?: string,
@@ -88,7 +95,7 @@ function overallScore(report: Report): HTMLElement {
   for (const { phase, score, max } of report.phaseScores ?? []) {
     const row = element('div', 'vip-phase-row');
     const label = element('span', '', rubricLabels[phase]);
-    const value = element('span', 'vip-muted', max > 0 ? score + ' / ' + max : 'Not scored');
+    const value = element('span', 'vip-muted', max > 0 ? Number(score.toFixed(2)) + ' / ' + max : 'Not scored');
     row.append(label, value);
     if (max > 0) {
       const bar = element('progress', 'vip-phase-score');
@@ -99,28 +106,32 @@ function overallScore(report: Report): HTMLElement {
     }
     bars.append(row);
   }
-  return section('Overall score', score, bars);
+  const critical = report.rubric?.find(item => item.id === 'critical_facts');
+  const description = element('p', 'vip-muted',
+    'This formative practice feedback draws on published standards and is not a validated examination grade.');
+  return section('Practice score', score, description,
+    ...(critical?.credit !== undefined ? [element('p', '', critical.evidence?.split('. ')[0] ?? '')] : []), bars);
 }
 
-function standards(report: Report): HTMLDetailsElement {
+function standards(report: Report, startedAt: number): HTMLDetailsElement {
   const groups: HTMLElement[] = [];
   const usedSources = new Set<string>();
-  for (const phase of rubricOrder) {
-    const items = report.rubric?.filter(item => item.phase === phase) ?? [];
-    if (!items.length) continue;
+  for (const [met, title] of [[true, 'Met'], [false, 'Not met'], [null, 'Not applicable']] as const) {
+    const items = report.rubric?.filter(item => item.met === met) ?? [];
     const group = element('section', 'vip-rubric-phase');
-    const list = reportRows(items, '', item => {
+    const list = reportRows(items, 'No items in this group.', item => {
       const citations = item.source.split(',').map(key => key.trim()).filter(Boolean);
       citations.forEach(key => usedSources.add(key));
-      const verdict = item.met === true ? 'Met' : item.met === false ? 'Missed' : 'Not scored';
+      const stamp = item.t === undefined ? '' : Math.max(0, (item.t - startedAt) / 1000).toFixed(1) + ' s · ';
+      const points = item.credit === undefined ? '' : ' · Credit ' + Number((item.weight * item.credit).toFixed(2)) + '/' + item.weight;
       return [
         element('strong', '', item.label),
-        element('span', 'vip-rubric-verdict', verdict + ' · ' + item.standard + ' · Weight ' + item.weight),
+        element('span', 'vip-rubric-verdict', rubricLabels[item.phase] + ' · ' + item.standard + ' · Weight ' + item.weight + points),
         ...(citations.length ? [element('span', 'vip-source-tags', citations.map(sourceLabel).join(' · '))] : []),
-        ...(item.evidence ? [element('p', 'vip-muted', item.evidence)] : []),
+        ...(item.evidence ? [element('p', 'vip-muted', stamp + item.evidence)] : []),
       ];
     });
-    group.append(element('h3', '', rubricLabels[phase]), list);
+    group.append(element('h3', '', title + ' (' + items.length + ')'), list);
     groups.push(group);
   }
   const sources = element('details', 'vip-sources');
@@ -128,7 +139,7 @@ function standards(report: Report): HTMLDetailsElement {
   const sourceList = element('ul', 'vip-list');
   [...usedSources].map(sourceLabel).forEach(label => sourceList.append(element('li', '', label)));
   sources.append(sourceList, element('p', 'vip-muted', 'Rubric informed by published teaching standards; see docs/STANDARDS.md.'));
-  return details('Standards checklist', ...(groups.length ? groups : [element('p', 'vip-muted', 'No standards checklist was recorded.')]), sources);
+  return details('Standards checklist', ...groups, sources);
 }
 
 // Clinical note (structured history from the conversation) checked against the case file.
@@ -213,7 +224,7 @@ function trustChart(points: Report['trustCurve']): HTMLElement {
   return figure;
 }
 
-export function renderReport(report: Report, restart: () => void): HTMLElement {
+export function renderReport(report: Report, restart: () => void, context: ReportContext): HTMLElement {
   const page = element('main', 'vip-page');
   const content = element('div', 'vip-page-content vip-report');
   const header = element('header', 'vip-report-header');
@@ -252,7 +263,7 @@ export function renderReport(report: Report, restart: () => void): HTMLElement {
   ]);
   const review = element('div', 'vip-report-review');
   review.append(
-    standards(report),
+    standards(report, context.startedAt),
     details('Facts uncovered and missed', element('h3', '', 'Uncovered'), facts(true), element('h3', '', 'Missed'), facts(false)),
     details('Patient cues', cues),
     ...(report.noteCheck ? [noteCheck(report.noteCheck)] : []),
@@ -263,7 +274,14 @@ export function renderReport(report: Report, restart: () => void): HTMLElement {
     review.append(details('What the patient was thinking', textList(thoughts, '')));
   }
 
-  content.append(header, flagsBox(report), overallScore(report), feedback, result, review);
+  content.append(header);
+  const times = latencyStats(context.voiceLatencyMs);
+  if (times) content.append(element('p', 'vip-muted',
+    `Voice response time · ${latencyLabel} · Median ${times.median} ms · 95th percentile ${times.p95} ms`));
+  if (context.expiredLimit) content.append(element('p', '', 'Ended by the time limit (' + context.expiredLimit + ')'));
+  if (report.generatedBy === 'heuristic')
+    content.append(element('p', 'vip-muted', 'Model review unavailable – showing rule-based feedback'));
+  content.append(overallScore(report), flagsBox(report), feedback, result, review);
   page.append(content);
   return page;
 }

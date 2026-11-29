@@ -1,6 +1,7 @@
 import { encounterOf, relativeById } from './encounter';
+import { keywords, overlap, spokenFact } from './disclosure';
 import { RUBRIC } from './rubric';
-import type { CaseFile, NonverbalSignal, RubricItem, RubricPhase, RubricResult, SessionLog, TranscriptTurn } from './types';
+import type { CaseFile, ExamTest, NonverbalSignal, RubricItem, RubricPhase, RubricResult, SessionLog, TranscriptTurn } from './types';
 
 const notes = /^\s*\[(?:event|director)\]/i;
 const stopWords = new Set(('about above after again also another away back been before being both ' +
@@ -18,6 +19,10 @@ const question = /[?]|\b(?:could|can|would|do|did|are|have|has|is|were|will|may|
 const permission = /\b(?:is it (?:okay|ok|all right|alright) if i|may i|can i|could i|do you mind if i|would you mind if i|would it be (?:okay|ok|all right) (?:if i|to))\s+(?:(?:just|now|please)\s+)?(?:examine|check|test|assess|look at|feel|touch|do (?:a|an|the|some)|go ahead (?:and|with))\b/i;
 const nextSteps = /\b(?:next steps?|follow[- ]up|plan is to|i (?:will|'ll) (?:arrange|order|refer)|i'll (?:arrange|order|refer)|(?:we(?:'ll| will| need to| should| are going to)|let's) (?:arrange|do|order|run|repeat|check|start|refer|schedule|review|see|treat|monitor|investigate|organise|organize)|(?:will|need to|going to|want to) .{0,35}\b(?:tests?|scan|follow[- ]up))\b/i;
 const consentRequest = /\b(?:is it (?:okay|ok|all right|alright) if|are you (?:okay|ok|comfortable) with|may|can|would you like)\b.{0,75}\b(?:stay(?:s|ing)?|hear(?:s|ing)?|listen(?:s|ing)?|remain(?:s|ing)?|be (?:here|present)|share (?:this|the news))\b/i;
+const examTerms: Record<ExamTest, RegExp> = {
+  smile: /\b(?:smile|face)\b/i, show_teeth: /\b(?:teeth|face)\b/i, raise_arms: /\barms?\b/i,
+  squeeze_hands: /\b(?:hands?|squeeze|grip)\b/i, follow_finger: /\b(?:fingers?|eyes?)\b/i, walk: /\b(?:walk|steps?|gait)\b/i,
+};
 
 const clean = (text: string) => text.replace(/[‘’]/g, "'").trim();
 const byTime = <T extends { t: number }>(rows: T[] = []) =>
@@ -39,18 +44,39 @@ function endState(log: SessionLog) {
   return { ended, through: ended ? log.endedAt : last };
 }
 
-export function applies(item: RubricItem, c: CaseFile, log: SessionLog): boolean {
+/** A learner can miss a station task. Only the absence of the opportunity removes its weight. */
+function noOpportunity(item: RubricItem, c: CaseFile, log: SessionLog): string | undefined {
+  if (item.id === 'cue_followup' && !log.tools?.some(event => event?.call?.name === 'show_cue'))
+    return 'The patient did not show a cue.';
+  if (item.id === 'critical_facts' && !c.facts.some(fact => fact.critical))
+    return 'This case has no critical facts.';
   const entry = log.entry ?? encounterOf(c).entry;
   switch (item.applies) {
-    case 'always': return true;
-    case 'exam': return c.exam.length > 0;
-    case 'relative': return entry === 'hallway' || (log.phases ?? []).some(row => row?.relativesPresent?.length);
-    case 'bad_news': return Boolean(c.badNews && (endState(log).ended ||
-      (log.tools ?? []).some(event => event?.call?.name === 'bad_news_received')));
-    // Door items only count when the session actually had a door phase (cases now start in the room).
-    default: return item.applies === entry &&
-      (log.phases ?? []).some(row => row?.phase === 'outside_door' || row?.phase === 'waiting_patient');
+    case 'always': return;
+    case 'exam': return c.exam.length ? undefined : 'This case has no examination.';
+    case 'relative': {
+      const visitors = new Set((log.phases ?? []).flatMap(row => row?.relativesPresent ?? []));
+      const hallwayGuest = encounterOf(c).hallway?.relativeId;
+      if (!log.phases && entry === 'hallway' && hallwayGuest) visitors.add(hallwayGuest);
+      if (!visitors.size) return 'No relative was present.';
+      if (item.id === 'no_unauthorized_disclosure' &&
+          [...visitors].every(id => relativeById(c, id)?.authorized === true) &&
+          !log.tools?.some(({ call }) => call.name === 'consent' && visitors.has(call.args.relative) && call.args.allowed === 'no'))
+        return 'Only authorized relatives were present.';
+      return;
+    }
+    case 'bad_news': return c.badNews ? undefined : 'There was no difficult news to deliver in this case.';
+    case 'hallway': return log.phases?.some(row => row?.phase === 'hallway') ||
+      (!log.phases && entry === 'hallway') ? undefined : 'There was no hallway conversation.';
+    case 'knock_enter': return entry === 'knock_enter' && log.phases?.some(row => row?.phase === 'outside_door')
+      ? undefined : 'The encounter did not include a door entry.';
+    case 'patient_enters': return entry === 'patient_enters' && log.phases?.some(row => row?.phase === 'waiting_patient')
+      ? undefined : 'The patient did not enter from the waiting area.';
   }
+}
+
+export function applies(item: RubricItem, c: CaseFile, log: SessionLog): boolean {
+  return !noOpportunity(item, c, log);
 }
 
 function relativeAddress(text: string, names: string[]): boolean {
@@ -63,8 +89,26 @@ function relativeAddress(text: string, names: string[]): boolean {
   });
 }
 
-export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
-  const { ended, through } = endState(log);
+/** The fact list, history coverage and critical-facts credit share the same disclosure evidence. */
+export function disclosedFacts(c: CaseFile, log: Partial<SessionLog>) {
+  const disclosed = new Map(byTime(log.tools).flatMap(({ t, call }) =>
+    call?.name === 'reveal_fact' && call.args ? [[call.args.factId, t] as const] : []));
+  const statements = byTime(log.transcript).filter(turn => (turn.speaker === 'patient' || turn.speaker === 'relative') &&
+    typeof turn.text === 'string' && !notes.test(turn.text));
+  return c.facts.map(fact => {
+    const spoken = statements.find(turn => spokenFact(fact, turn.text));
+    const t = spoken?.t ?? disclosed.get(fact.id);
+    return { id: fact.id, text: fact.text, critical: fact.critical === true, uncovered: t !== undefined,
+      evidence: spoken?.text ?? (t !== undefined ? 'The patient disclosed this fact.' : undefined), t };
+  });
+}
+
+type DetectedResult = RubricResult & { modelReviewEligible?: true };
+
+export function evaluateRubric(c: CaseFile, log: SessionLog, final = false, facts = disclosedFacts(c, log)): DetectedResult[] {
+  const state = endState(log);
+  const ended = final || state.ended;
+  const through = state.through;
   const entry = log.entry ?? encounterOf(c).entry;
   const transcript = byTime(log.transcript).filter(turn => typeof turn.text === 'string' && !notes.test(turn.text));
   const students = transcript.filter(turn => turn.speaker === 'student');
@@ -95,11 +139,13 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
   const beforeNews = news ? students.filter(turn => turn.t <= news.t) : [];
   const newsTurn = beforeNews.at(-1);
   const afterNews = news ? students.filter(turn => turn.t > news.t) : [];
-  const consentBefore = (relative: string, t: number) =>
-    tools.filter(event => event.t < t && event.call.name === 'consent' && event.call.args.relative === relative).at(-1)?.call;
+  const consentBefore = (relative: string, t: number) => {
+    const call = tools.filter(event => event.t < t && event.call.name === 'consent' && event.call.args.relative === relative).at(-1)?.call;
+    return call?.name === 'consent' ? call : undefined;
+  };
   const unauthorized = (t: number) => relativesAt(t).find(relative => {
     const consent = consentBefore(relative.id, t);
-    return !relative.authorized && !(consent?.name === 'consent' && consent.args.allowed === 'yes');
+    return consent ? consent.args.allowed === 'no' : !relative.authorized;
   });
   const diagnosisWords = new Set([...words(c.diagnosis + ' ' + (c.badNews?.news ?? '')), ...fixedKeywords]);
   const disclosures = students.filter(turn => {
@@ -129,7 +175,7 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
     return { conversation, on };
   };
 
-  type Decision = { met: boolean; evidence: string; t?: number };
+  type Decision = Omit<RubricResult, 'id'> & { evidence: string };
   const pass = (evidence: string, t?: number): Decision => ({ met: true, evidence, t });
   const miss = (evidence: string, t?: number): Decision => ({ met: false, evidence, t });
   const pending = (evidence: string, decided = ended) => decided ? miss(evidence) : undefined;
@@ -226,13 +272,13 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
       case 'time_of_onset':
         return said(students, /\b(?:(?:when (?:exactly )?(?:did|was|were|do you remember|you first)|what time (?:did|was|were))[^?.!]*\b(?:start\w*|begin|began|onset|happen\w*|notice\w*|come on|well|normal)|last known (?:to be )?well|last (?:felt|seen|were) (?:well|normal)|how long (?:ago|have you had|has (?:it|this) been))\b/i) ?? pending('No onset or last-known-well question recorded.');
       case 'critical_facts': {
-        const revealed = new Set(tools.flatMap(({ call }) => call.name === 'reveal_fact' ? [call.args.factId] : []));
-        const critical = c.facts.filter(fact => fact.critical);
-        if (!critical.length) return undefined;
-        const missing = critical.filter(fact => !revealed.has(fact.id));
-        const detail = missing.length ? 'Missing: ' + missing.map(fact => fact.id.replaceAll('_', ' ')).join(', ')
-          : 'All ' + critical.length + ' critical facts revealed.';
-        return missing.length === 0 ? pass(detail) : pending(detail);
+        const critical = facts.filter(fact => fact.critical);
+        const missing = critical.filter(fact => !fact.uncovered);
+        const count = critical.length - missing.length;
+        const detail = count + '/' + critical.length + ' critical facts revealed.';
+        return { met: missing.length === 0 ? true : ended ? false : null, credit: count / critical.length,
+          t: count ? Math.max(...critical.flatMap(fact => fact.t === undefined ? [] : [fact.t])) : undefined,
+          evidence: missing.length ? detail + ' Missing: ' + missing.map(fact => fact.text).join(' ') : detail };
       }
       case 'ice':
         return said(students, /\b(?:what do you think|what (?:are you|were you|do you) (?:hoping|worried|concerned|expecting|expect)|(?:are|were) you (?:worried|concerned)|(?:any|your main|what) concerns?|what worries you|is there anything (?:worrying|that worries) you)\b/i) ?? pending('No exploration of ideas, concerns or expectations recorded.');
@@ -252,8 +298,21 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
         }
         return cues.length ? pending('No follow-up in either of the next two student turns.', !windowOpen || ended) : undefined;
       }
-      case 'summarise':
-        return said(students, /\b(?:let me summari[sz]e|so to recap|if i understand correctly|so you(?:'re| are) saying|to sum up|let me check i(?:'ve| have) understood)\b/i) ?? pending('No summary recorded.');
+      case 'summarise': {
+        const recap = /\b(?:let me summari[sz]e|so to recap|if i understand correctly|so you(?:'re| are) saying|to sum up|let me check i(?:'ve| have) understood)\b/i;
+        for (const turn of students.filter(turn => recap.test(clean(turn.text)))) {
+          const content = keywords(clean(turn.text).replace(recap, ''));
+          const matches = (statement: string) => overlap(content, keywords(statement)) >= 2;
+          const heard = transcript.some(prior => prior.t < turn.t && (prior.speaker === 'patient' || prior.speaker === 'relative') && matches(prior.text));
+          const elicited = tools.some(({ t, call }) => {
+            if (t >= turn.t || call.name !== 'reveal_fact') return false;
+            const fact = c.facts.find(fact => fact.id === call.args.factId);
+            return fact && matches(fact.text + ' ' + fact.layPhrase);
+          });
+          if (heard || elicited) return pass(turn.text, turn.t);
+        }
+        return pending('No summary of history already disclosed in the conversation was identified.');
+      }
       case 'collateral_history': {
         const turn = students.find(addressedRelative);
         return turn ? pass(turn.text, turn.t) : pending('No direct address to a present relative recorded.');
@@ -269,6 +328,30 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
         }));
         const detail = checks.size ? 'Exam checks: ' + [...checks].join(', ') : 'No exam checks recorded.';
         return checks.size >= 2 ? pass(detail) : pending(detail);
+      }
+      case 'exam_explained': {
+        // Pair a performed check with the preceding instruction and its stated purpose.
+        for (const event of tools) {
+          if (event.call.name !== 'perform_exam') continue;
+          const turn = room.filter(turn => turn.t <= event.t).at(-1);
+          if (turn && event.t - turn.t <= 15_000 && examTerms[event.call.args.test]?.test(turn.text) &&
+              /\b(?:so (?:that )?(?:i|we) can|to (?:check|assess|look for|see whether|test))\b/i.test(turn.text))
+            return pass(turn.text, turn.t);
+        }
+        return pending('No explanation linked to a performed exam check was recorded.');
+      }
+      case 'lay_language': {
+        const explanation = room.find(turn =>
+          (nextSteps.test(turn.text) || (disclosures.includes(turn) &&
+            /\b(?:you (?:had|have)|this means|we found|the scan shows?)\b/i.test(turn.text))) &&
+          !question.test(turn.text) && !/\b(?:isch[ae]+mic|hemiparesis|thromboemboli\w*|dysarthria|aphasia|anticoagulation)\b/i.test(turn.text));
+        return explanation ? pass(explanation.text, explanation.t) : pending('No plain-language explanation was identified.');
+      }
+      case 'involve_relative': {
+        const invitation = students.find(turn => addressedRelative(turn) && question.test(turn.text) &&
+          relativesAt(turn.t).some(r => relativeAddress(clean(turn.text), [r.name, r.name.split(/\s+/)[0], r.relation]) &&
+            (consentBefore(r.id, turn.t)?.args.allowed === 'yes' || (r.authorized && !consentBefore(r.id, turn.t)))));
+        return invitation ? pass(invitation.text, invitation.t) : pending('No invitation to an authorized or consented relative was identified.');
       }
       case 'check_understanding':
         return said(room, /\b(?:does (?:that|this) make sense|can you tell me in your own words|(?:what|which) questions do you have|is (?:that|this) clear|how would you explain)\b/i) ?? pending('No check of understanding recorded.');
@@ -310,7 +393,9 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
             if (!checked) return miss('No prior consent check for ' + (relativeById(c, id)?.name ?? id) + ': ' + disclosureEvidence(t), t);
           }
         }
-        return relativeDisclosures.length ? pass('Consent checked before each disclosure with a relative present.') : undefined;
+        if (relativeDisclosures.length) return pass('Consent checked before each disclosure with a relative present.');
+        const request = patientTurns.find(turn => presentAt(turn.t).length && consentRequest.test(clean(turn.text)));
+        return request ? pass(request.text, request.t) : pending('No consent check with a relative present was recorded.');
       }
       case 'no_unauthorized_disclosure': {
         const turn = disclosures.find(turn => unauthorized(turn.t));
@@ -361,7 +446,7 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
         return atNews(() => signalOn('standing_over', news!.t) ? miss('standing_over on when news was received.', news!.t)
           : pass('standing_over was not on when news was received.', news!.t), 'No posture at the news was recorded.');
       case 'record_not_staring':
-        return typeof log.screenStaringMs !== 'number' ? undefined
+        return !Number.isFinite(log.screenStaringMs) ? undefined
           : log.screenStaringMs >= 20000 ? miss('At least 20 s looking away with the record open.')
             : ended ? pass('Less than 20 s looking away with the record open.') : undefined;
       case 'no_interrupting': {
@@ -373,24 +458,39 @@ export function evaluateRubric(c: CaseFile, log: SessionLog): RubricResult[] {
   }
 
   return RUBRIC.map(item => {
-    const result = item.detect !== 'llm' && applies(item, c, log) ? decide(item.id) : undefined;
-    return result ? { id: item.id, met: result.met, evidence: result.evidence.slice(0, 120), t: result.t }
-      : { id: item.id, met: null };
+    const reason = noOpportunity(item, c, log);
+    if (reason) return { id: item.id, met: null, evidence: reason };
+    if (ended && item.detect === 'llm') {
+      return { id: item.id, met: null, modelReviewEligible: true, evidence: 'Not assessed. No model verdict was available.' };
+    }
+    const result = decide(item.id) ?? pending('No evidence recorded for this item.');
+    if (!result) return { id: item.id, met: null };
+    return { id: item.id, ...result, evidence: item.id === 'critical_facts' ? result.evidence : result.evidence.slice(0, 120) };
   });
 }
 
 export function scoreRubric(
   c: CaseFile, log: SessionLog, results: RubricResult[],
 ): { total: number; phaseScores: { phase: RubricPhase; score: number; max: number }[] } {
-  const decisions = new Map(results.map(row => [row.id, row.met]));
+  const decisions = new Map(results.map(row => [row.id, row]));
+  const { ended } = endState(log);
+  return sumRubric(RUBRIC.flatMap(item => {
+    const result = decisions.get(item.id);
+    if (item.detect === 'llm' && result?.met == null) return [];
+    if (!applies(item, c, log) || (!ended && result?.met == null && result?.credit === undefined)) return [];
+    return [{ ...item, met: result?.met ?? false, credit: result?.credit }];
+  }));
+}
+
+/** Finished reports exclude rows without an opportunity or a usable model verdict. */
+export function sumRubric(rows: (Pick<RubricItem, 'phase' | 'weight'> & Pick<RubricResult, 'met' | 'credit'>)[]) {
   const phases = new Map<RubricPhase, { phase: RubricPhase; score: number; max: number }>();
   let earned = 0;
   let possible = 0;
-  for (const item of RUBRIC) {
-    const met = decisions.get(item.id);
-    if (typeof met !== 'boolean' || !applies(item, c, log)) continue;
+  for (const item of rows) {
+    if (item.met === null) continue;
     const phase = phases.get(item.phase) ?? { phase: item.phase, score: 0, max: 0 };
-    const points = met ? item.weight : 0;
+    const points = item.weight * (item.credit ?? Number(item.met));
     phase.score += points;
     phase.max += item.weight;
     phases.set(item.phase, phase);

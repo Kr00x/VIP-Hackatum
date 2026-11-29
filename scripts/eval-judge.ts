@@ -152,7 +152,7 @@ function cacheTransport(path: string, transport: typeof fetch) {
 async function gradeOne(judge: Judge, run: number, row: BenchRow, c: CaseFile, options: EvalOptions): Promise<Attempt> {
   const slug = encodeURIComponent(judge.label);
   const cache = cacheTransport(join(options.cacheDir, slug, String(run), row.id + '.json'), options.fetch ?? fetch);
-  const { report, reportedIds } = await gradeWith(c, row.log, {
+  const { verdicts: reported } = await gradeWith(c, row.log, {
     ...judge, guidelines: options.guidelines?.get(row.id), fetch: cache.request, timeoutMs: 120_000,
   });
   const { raw, latencyMs, cached } = await cache.finish();
@@ -163,9 +163,10 @@ async function gradeOne(judge: Judge, run: number, row: BenchRow, c: CaseFile, o
   const costUsd = judge.provider === 'ollama' ? null : numeric(usage?.cost) ??
     (options.rates && promptTokens !== null && completionTokens !== null
       ? (promptTokens * options.rates[0] + completionTokens * options.rates[1]) / 1_000_000 : null);
-  const verdicts = Object.fromEntries(judgeItems.map(({ id }): [string, Verdict] => {
-    const item = report.rubric?.find(result => result.id === id);
-    return [id, !item ? null : reportedIds.has(id) ? item.met : 'missing'];
+  const verdicts = Object.fromEntries(judgeItems.map((item): [string, Verdict] => {
+    if (!applies(item, c, row.log)) return [item.id, null];
+    const submitted = reported.get(item.id);
+    return [item.id, submitted ? submitted.met : 'missing'];
   }));
   return { verdicts, latencyMs, cached, promptTokens, completionTokens, costUsd };
 }

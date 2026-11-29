@@ -3,6 +3,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fallbackByBody } from './avatars';
 import { disclosureStyles } from './disclosure';
 import { RUBRIC } from './rubric';
 import { REALTIME_VOICES, voiceGender } from './voices';
@@ -47,15 +48,18 @@ const numberWords = 'zero one two three four five six seven eight nine ten eleve
 const tensWords = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const spelledNumbers = new RegExp(`\\b(?:${tensWords.join('|')})(?:[ -](?:${numberWords.slice(1, 10).join('|')}))?\\b|\\b(?:${numberWords.join('|')})\\b`, 'g');
 
-function quantities(text: string): string[] {
-  const normalized = text.toLowerCase()
+function normalizeNumbers(text: string): string {
+  return text.normalize('NFKC').toLowerCase()
     .replace(/(\d),(?=\d{3}\b)/g, '$1')
     .replace(spelledNumbers, match => {
       const [first, second] = match.split(/[ -]/);
       const tens = tensWords.indexOf(first);
       return String(tens < 0 ? numberWords.indexOf(first) : (tens + 2) * 10 + (second ? numberWords.indexOf(second) : 0));
     });
-  return normalized.match(/\b\d+(?:\.\d+)?\b|\b(?:a|an|half(?: a)?|quarter(?: of a)?) (?:pack|pint|glass|bottle|shot|dose)s?\b|\b(?:few|several|each|every|most) (?:day|night|morning|evening|week|month|year)s?\b/g) ?? [];
+}
+
+function quantities(text: string): string[] {
+  return normalizeNumbers(text).match(/\b\d+(?:\.\d+)?\b|\b(?:a|an|half(?: a)?|quarter(?: of a)?) (?:pack|pint|glass|bottle|shot|dose)s?\b|\b(?:few|several|each|every|most) (?:day|night|morning|evening|week|month|year)s?\b/g) ?? [];
 }
 
 function checkLadder(fact: Record<string, unknown>, path: string): void {
@@ -100,7 +104,7 @@ function boolean(value: unknown, path: string): void {
   check(typeof value === 'boolean', path, 'expected a boolean');
 }
 
-function checkAvatar(value: unknown, avatarPath: string): void {
+function checkAvatar(value: unknown, avatarPath: string): asserts value is CaseFile['patient']['avatar'] {
   const avatar = object(value, avatarPath);
   oneOf(avatar.body, `${avatarPath}.body`, ['M', 'F']);
   const url = avatar.url;
@@ -119,6 +123,26 @@ const anonymousRelations = new Set(['man', 'woman', 'person', 'visitor', 'someon
 
 function leakWords(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
+const chartStopWords = new Set(('a an the and or but as at by for from in of on to with without ' +
+  'i me my you your he his she her they them their it its we our is am are was were be been being ' +
+  'has have had do does did can could will would should not no never only ' +
+  's d m t ve re ll this that these those there then when while after before both still just now ' +
+  'about around back ago since earlier later past previous prior history patient reports reported').split(' '));
+const timeUnits = /^(?:days?|nights?|weeks?|months?|years?)$/;
+
+function chartContentWords(text: string): Set<string> {
+  return new Set(leakWords(text).split(' ').filter(word =>
+    word.length > 2 && /\p{L}/u.test(word) && !chartStopWords.has(word) && !timeUnits.test(word)));
+}
+
+function chartQuantities(text: string): string[] {
+  const normalized = normalizeNumbers(text);
+  const matches = normalized.matchAll(/\b(\d+(?:\.\d+)?)(?:\s*[-–—]\s*|\s*)(%|pack[\s–—-]+years?\b|[\p{L}]+(?:[-–—][\p{L}]+)*)/gu);
+  return Array.from(matches).flatMap(([, count, unit]) => chartStopWords.has(unit) ? [] : [
+    `${count} ${unit.replace(/[\s–—]+/g, '-').replace(/(?<!s)s$/, '')}`,
+  ]);
 }
 
 function checkStudentText(c: CaseFile): void {
@@ -141,22 +165,42 @@ function checkStudentText(c: CaseFile): void {
     c.diagnosis.replace(/\s*\([A-Z][A-Z0-9]+\)/g, ''),
     ...Array.from(c.diagnosis.matchAll(/\(([A-Z][A-Z0-9]+)\)/g), match => match[1]),
   ].map(leakWords);
+  const diagnosisComponents = diagnosisTerms[1].split(/\b(?:with|and|due to|secondary to)\b/)
+    .map(term => term.trim().replace(/^(?:later confirmed|confirmed|suspected)\s+/, ''));
+  const chartDiagnosisTerms = diagnosisComponents.flatMap(term => {
+    const words = term.split(' ');
+    const core = term.replace(/^(?:(?:acute|chronic|minor|major|severe)\s+)+/, '');
+    return [
+      ...(words.length >= 2 ? [term] : []),
+      ...(core !== term && core.includes(' ') ? [core] : []),
+      ...(words.length >= 3 && words.length <= 6 ? [words.map(word => word[0]).join('')] : []),
+    ];
+  });
   const styles = disclosureStyles(c);
   const hiddenFacts = c.facts
     .filter(fact => fact.disclose.type !== 'on_ask' || fact.ladder?.length ||
       fact.style === 'vague' || styles.get(fact.id) !== 'direct')
-    .map(fact => ({ id: fact.id, phrases: [leakWords(fact.text), leakWords(fact.layPhrase)] }));
+    .map(fact => ({ id: fact.id, phrases: [fact.text, fact.layPhrase].map(text => ({
+      full: leakWords(text), content: chartContentWords(text), quantities: chartQuantities(text),
+    })) }));
 
-  function checkText(text: string, path: string): void {
+  function checkText(text: string, path: string, section?: 'summary' | 'history' | 'medications' | 'notes' | 'allergies'): void {
     const words = ` ${leakWords(text)} `;
     const withoutPatient = patientName ? words.replaceAll(` ${patientName} `, ' ') : words;
     const contains = (phrase: string) => phrase.length > 0 && words.includes(` ${phrase} `);
     check(!kinship.test(withoutPatient) &&
       !relativeTerms.some(term => term && withoutPatient.includes(` ${term} `)),
       path, 'refer to visitors anonymously without names or relationships');
-    check(!diagnosisTerms.some(contains), path, 'reveals the case diagnosis');
+    const chartDiagnosis = section === 'summary' || section === 'history';
+    check(!diagnosisTerms.some(contains) && (!chartDiagnosis || !chartDiagnosisTerms.some(contains)),
+      path, 'reveals the case diagnosis');
+    const chart = section && section !== 'allergies';
+    const content = chart ? [...chartContentWords(text)] : [];
+    const counts = chart ? new Set(chartQuantities(text)) : new Set<string>();
     for (const { id, phrases } of hiddenFacts) {
-      check(!phrases.some(contains), path, `reveals hidden fact ${id}`);
+      check(!phrases.some(phrase => contains(phrase.full) ||
+        phrase.quantities.some(quantity => counts.has(quantity)) ||
+        content.filter(word => phrase.content.has(word)).length >= 2), path, `reveals hidden fact ${id}`);
     }
   }
 
@@ -167,9 +211,9 @@ function checkStudentText(c: CaseFile): void {
   if (c.encounter) checkText(c.encounter.context, 'encounter.context');
   if (c.encounter?.hallway) checkText(c.encounter.hallway.place, 'encounter.hallway.place');
   c.objectives?.forEach(({ text }, index) => checkText(text, `objectives[${index}].text`));
-  checkText(c.record.summary, 'record.summary');
+  checkText(c.record.summary, 'record.summary', 'summary');
   for (const key of ['history', 'medications', 'allergies', 'notes'] as const) {
-    c.record[key].forEach((text, index) => checkText(text, `record.${key}[${index}]`));
+    c.record[key].forEach((text, index) => checkText(text, `record.${key}[${index}]`, key));
   }
   c.record.relatives.forEach(({ notes, openingLine }, index) => {
     if (notes) checkText(notes, `record.relatives[${index}].notes`);
@@ -205,6 +249,7 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     `voice "${String(patient.voice)}" does not fit patient sex ${String(patient.sex)}`);
   oneOf(patient.baselineMood, 'patient.baselineMood', ['neutral', 'happy', 'angry', 'sad', 'fear', 'disgust', 'love', 'sleep']);
   checkAvatar(patient.avatar, 'patient.avatar');
+  check(patient.avatar.body === patient.sex, 'patient.avatar.body', 'must match patient.sex');
 
   const encounter = object(caseFile.encounter, 'encounter');
   oneOf(encounter.entry, 'encounter.entry', ['knock_enter', 'patient_enters', 'hallway']);
@@ -320,6 +365,9 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     array(record[key], `record.${key}`).forEach((entry, index) => nonemptyString(entry, `record.${key}[${index}]`));
   }
   const relativeIds = new Set<string>();
+  // The patient wears the base appearance. Only relative looks are applied by the scene.
+  const avatarLooks = new Map([[patient.avatar.url, new Set(['base'])]]);
+  const voices = new Set([patient.voice]);
   array(record.relatives, 'record.relatives').forEach((entry, index) => {
     const path = `record.relatives[${index}]`;
     const relative = object(entry, path);
@@ -337,21 +385,40 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
     }
     const isHallwaySpeaker = relative.id === hallwayRelativeId;
     const needsVoiceAndAvatar = relative.present === true || isHallwaySpeaker;
-    if (needsVoiceAndAvatar || relative.voice !== undefined) oneOf(relative.voice, `${path}.voice`, REALTIME_VOICES);
-    if (needsVoiceAndAvatar || relative.avatar !== undefined) checkAvatar(relative.avatar, `${path}.avatar`);
-    const relativeBody = (relative.avatar as { body?: unknown } | undefined)?.body;
-    const relativeVoiceGender = voiceGender(relative.voice as string | undefined);
-    check(!relativeVoiceGender || !relativeBody || relativeVoiceGender === relativeBody, `${path}.voice`,
-      `voice "${String(relative.voice)}" does not fit avatar body ${String(relativeBody)}`);
+    if (needsVoiceAndAvatar || relative.voice !== undefined) {
+      oneOf(relative.voice, `${path}.voice`, REALTIME_VOICES);
+      check(!voices.has(relative.voice), `${path}.voice`, `duplicate voice ${relative.voice}`);
+      voices.add(relative.voice);
+    }
+    const lookColors = ['', ''];
     if (relative.look !== undefined) {
       const look = object(relative.look, `${path}.look`);
-      for (const key of ['outfit', 'hair']) {
+      for (const [index, key] of ['outfit', 'hair'].entries()) {
         const color = look[key];
         if (color !== undefined) {
           check(typeof color === 'string' && /^#[\da-f]{6}$/i.test(color), `${path}.look.${key}`, 'expected a #RRGGBB hex colour');
+          lookColors[index] = color.toLowerCase();
         }
       }
     }
+    let relativeBody: CaseFile['patient']['avatar']['body'] | undefined;
+    if (needsVoiceAndAvatar || relative.avatar !== undefined) {
+      checkAvatar(relative.avatar, `${path}.avatar`);
+      const { url, body } = relative.avatar;
+      const look = lookColors.some(Boolean) ? lookColors.join('/') : '';
+      const seen = avatarLooks.get(url);
+      if (seen) {
+        check(url === fallbackByBody[body] && look && !seen.has('') && !seen.has(look),
+          `${path}.avatar.url`, `duplicate avatar URL ${url} requires distinct RPM looks`);
+        seen.add(look);
+      } else {
+        avatarLooks.set(url, new Set([look]));
+      }
+      relativeBody = body;
+    }
+    const relativeVoiceGender = voiceGender(relative.voice as string | undefined);
+    check(!relativeVoiceGender || !relativeBody || relativeVoiceGender === relativeBody, `${path}.voice`,
+      `voice "${String(relative.voice)}" does not fit avatar body ${String(relativeBody)}`);
     if (isHallwaySpeaker || relative.openingLine !== undefined) nonemptyString(relative.openingLine, `${path}.openingLine`);
     if (relative.concerns !== undefined) {
       array(relative.concerns, `${path}.concerns`).forEach((concern, concernIndex) =>

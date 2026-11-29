@@ -76,7 +76,7 @@
       "url": "/avatars/frank.glb",
       "body": "M"
     },
-    "voice": "cedar",
+    "voice": "ballad",
     "baselineMood": "fear"
   },
   "diagnosis": "Acute ischemic stroke with thrombocytopenia and later confirmed thrombotic thrombocytopenic purpura due to severe ADAMTS13 deficiency",
@@ -268,8 +268,9 @@
     "explanation": "Silence can reflect shock, anxiety, or careful processing. Pause, acknowledge the difficulty, and invite questions."
   },
   "record": {
-    "summary": "56-year-old man transferred after sudden left-sided weakness, slurred speech, and facial drooping.",
+    "summary": "56-year-old man transferred after sudden left-sided weakness, slurred speech, and facial drooping. Admission blood tests showed a low platelet count.",
     "history": [
+      "Multiple transient ischemic attacks.",
       "Dyslipidemia treated with atorvastatin.",
       "No history of connective tissue or autoimmune disease."
     ],
@@ -280,7 +281,11 @@
     "allergies": [],
     "relatives": [],
     "notes": [
-      "Never received clopidogrel or ticlopidine."
+      "Never received clopidogrel or ticlopidine.",
+      "Peripheral smear initially showed no schistocytes at the outside hospital; later smear showed 5-6 schistocytes/high-power field.",
+      "B12, folate, antiphospholipid panel, DIC panel, coagulation panel, ANA, RF, HIV, hepatitis B, and direct Coombs were within normal limits or negative.",
+      "ADAMTS13 activity later returned <5% with inhibitor testing <0.4 inhibitor units.",
+      "Platelet count normalized with daily plasma exchange and neurologic deficits improved."
     ]
   },
   "outcome": {

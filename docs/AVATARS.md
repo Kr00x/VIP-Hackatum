@@ -6,22 +6,33 @@
 2. Choose [**T2** (animated face)](https://docs.avaturn.me/docs/integration/bodies/), not T1 (static face). T2 includes ARKit blendshapes and Oculus-style visemes. If your export interface exposes separate switches for these, keep **both** enabled.
 3. Keep the native **T-pose** bind pose. An **A-pose** is acceptable if the rig remains Mixamo-compatible; don't bake a seated pose or an animation into the bind pose. TalkingHead accepts either reference pose, strips the `mixamorig` bone-name prefix, and still expects the required humanoid bone names. Keep the Avaturn skeleton and named morph targets intact.
 4. Use **1024 x 1024 (1K)** textures as the VIP browser budget when resolution is configurable. This is a project target based on [Avaturn's asset guidelines](https://docs.avaturn.me/docs/ux_customization/assets/general_guidelines/), not a guaranteed export control. If there is no resolution control, use the native export first; if you later resize textures, preserve the rig and shape keys and rerun the checks.
-5. Use the editor's export/download action to save a **GLB (glTF 2.0)** with embedded textures, not FBX or a head-only mesh. Rename it to the exact lowercase filename below and put it in `web/public/avatars/`. No case or code edits are needed for the preassigned names once the files are available.
+5. Use the editor's export/download action to save a **GLB (glTF 2.0)** with embedded textures, not FBX or a head-only mesh. Rename it to the exact lowercase filename below and put it in `web/public/avatars/`. Generated cases can then use the available neutral assets. To move Gregory to `man45.glb` after export, update his case's avatar URL.
 
-## Planned Files
+## Avatar assignments
 
-`frank.glb`, `linda.glb`, `tom.glb` and `margaret.glb` are in (converted with `scripts/avatar-prep.ts`); the other four are pending. Until they arrive, the three published-case-report cases reuse the converted faces: Gregory Hale wears `frank.glb`, Claire Donnelly `linda.glb` and Hannah Collins `margaret.glb`.
+### Neutral generation slots
+
+| File | Sex | Age | Exists |
+| --- | --- | --- | --- |
+| `woman30.glb` | F | 30 | Yes |
+| `man35.glb` | M | 35 | No |
+| `man45.glb` | M | 45 | No |
+| `grandfather.glb` | M | 75 | No |
+
+Generated patients use the closest existing neutral slot for their sex, then the bundled fallback (`david.glb` for M or `julia.glb` for F). Relatives, including those absent at the start, use an unused same-sex neutral slot or bundled fallback first, then an unused same-sex named file ranked by age when known. Once those files are assigned, additional relatives reuse the bundled fallback with distinct outfit and hair colours. The patient keeps the base appearance. Each speaker gets a distinct Realtime voice for their sex.
+
+### Case files
 
 | File | Character or use | Body | Fallback |
 | --- | --- | --- | --- |
-| `frank.glb` | Frank Miller, patient in both stroke cases; reused for Gregory Hale | M | `david.glb` |
-| `linda.glb` | Linda, Frank's wife, in both stroke cases; reused for Claire Donnelly | F | `julia.glb` |
+| `frank.glb` | Frank Miller in both stroke cases. Temporary face for Gregory Hale, who uses the `ballad` voice | M | `david.glb` |
+| `linda.glb` | Linda, Frank's wife, in both stroke cases | F | `julia.glb` |
 | `tom.glb` | Tom, Frank's son, in both stroke cases | M | `david.glb` |
-| `margaret.glb` | Margaret Hughes, TIA patient; reused for Hannah Collins | F | `julia.glb` |
-| `grandfather.glb` | Older man, unassigned spare | M | `david.glb` |
-| `man45.glb` | Middle-aged man, meant for Gregory Hale (56) once converted | M | `david.glb` |
-| `man35.glb` | Younger adult man, unassigned spare | M | `david.glb` |
-| `woman30.glb` | Adult woman, meant for Claire Donnelly or Hannah Collins (both 39) once converted | F | `julia.glb` |
+| `margaret.glb` | Margaret Hughes, TIA patient | F | `julia.glb` |
+| `grandfather.glb` | Older man, pending | M | `david.glb` |
+| `man45.glb` | Middle-aged man, pending and planned for Gregory Hale (56) | M | `david.glb` |
+| `man35.glb` | Younger adult man, pending | M | `david.glb` |
+| `woman30.glb` | Claire Donnelly and Hannah Collins (both 39) | F | `julia.glb` |
 
 `david.glb` and `julia.glb` are the bundled Ready Player Me same-body fallbacks. `mpfb.glb` is the separate bundled MPFB model, not the registry's default fallback for either body. The scene handles actual load retries. For future cases, reference a compatible GLB by its `/avatars/...` URL and set `body` to `M` or `F`; the registry resolver also supplies a same-body fallback for URLs it doesn't recognize.
 

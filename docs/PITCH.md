@@ -8,19 +8,21 @@
 
 “Watch the encounter, and watch what the patient chooses to share.”
 
-1. Knock and wait, then enter the room.
-2. The patient downplays the symptoms: “My wife made me come.”
+1. Select **Sudden Arm and Face Weakness on the Ward**, review the scenario and begin the encounter at the bedside. The scenario describes the person beside the patient as a visitor.
+2. The patient opens with “Apparently my face looked funny. I said it always has.” Introduce yourself and ask who the patient and visitor are. Their name tags appear as they are identified.
 3. Ask about a sensitive topic without enough trust: the patient gives a cue, not the hidden fact.
-4. Follow up with empathy and build trust; the patient then reveals the case fact, and only that fact.
+4. Follow up with empathy. If trust reaches the disclosure threshold, the patient can reveal that he stopped taking his blood thinner.
 5. Interrupt the patient mid-sentence; the interaction records the interruption.
 6. Ask the avatar to smile and raise both arms: the FAST-style checks expose the case's specified findings.
-7. With the wife's presence and the patient's consent addressed, deliver the bad news. The patient reacts.
-8. A freeze-frame asks what the reaction may mean.
-9. End on the report: show the feedback item and its cited teaching standard.
+7. Once the visitor has been introduced as Linda, the patient’s wife, ask the patient whether she may stay. Deliver the bad news once you’ve respected his choice. He reacts.
+8. Acknowledge what driving means to him and ask what worries him most.
+9. End on the report and show a feedback item alongside its cited teaching standard.
+
+If using **Approached in the Corridor**, a man stops the student in the corridor. Ask who he is, acknowledge his worry, and offer to let the patient know he is here. Keep medical details private and ask the patient alone whether the visitor may join or receive an update.
 
 **Presenter 1 — 2:15–3:15 | Not just talk**
 
-“The case card shows provenance: whether the medical story comes from a published, de-identified case report or is team-authored, while the character details remain fictional. Each report rubric item cites its standard. We also have a QA-oracle format: ask a question, specify which facts should be revealed and which must stay hidden, and compare the model answer with an evidence span. Show the evaluation table here: cases **TODO**, oracle items **TODO**, expected-fact accuracy **TODO**, hidden-fact leakage **TODO**, invented claims **TODO**. We’ll compare local and cloud model results on the same oracle set; measurements are **TODO**.”
+“The ward case you just saw is fictional and team-authored. The scenario page cites the source when a medical story comes from a published, de-identified case report. The character details remain fictional. The rubric is informed by the cited teaching standards. We also have a QA-oracle format: ask a question, specify which facts should be revealed and which must stay hidden, and compare the model answer with an evidence span. Show the evaluation table here: cases **TODO**, oracle items **TODO**, expected-fact accuracy **TODO**, hidden-fact leakage **TODO**, invented claims **TODO**. We’ll compare local and cloud model results on the same oracle set; measurements are **TODO**.”
 
 **Presenter 2 — 3:15–3:30 | What's next**
 

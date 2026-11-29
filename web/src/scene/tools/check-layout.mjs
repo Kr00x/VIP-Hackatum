@@ -1,3 +1,4 @@
+// Run: npx tsx web/src/scene/tools/check-layout.mjs
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {

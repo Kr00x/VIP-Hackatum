@@ -7,6 +7,7 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = os.environ.get('CHROME', '/usr/bin/google-chrome')
+STROKE_CASE = 'input[name="vip-case"][value="stroke-truck-driver"]'
 ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
         # Round 5: the camera is always on (no "No camera" choice), so give headless Chrome a fake webcam.
         '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
@@ -49,7 +50,7 @@ class FakeModel(BaseHTTPRequestHandler):
 
 async def note_flow(page):
     await page.goto('http://localhost:5173/')
-    await page.get_by_text('Day One on the Stroke Unit').click()
+    await page.locator(STROKE_CASE).check()
     await page.get_by_text('Review scenario').click()
     await page.get_by_role('button', name='Begin encounter').click()
     await page.wait_for_timeout(15000)  # Round 5: the encounter starts in the room, already in conversation
@@ -99,8 +100,8 @@ async def note_flow(page):
     await page.screenshot(path='/tmp/e2e-note-report.png', full_page=True)
     print('note flow ok:', count, 'items;', items[:3])
 
-async def provenance_of(page, case_text):
-    await page.locator('label.vip-case-card', has_text=case_text).click()
+async def provenance_of(page, case_input):
+    await case_input.check()
     await page.get_by_text('Review scenario').click()
     await page.locator('section.vip-scenario > h2').wait_for()
     provenance = page.locator('.vip-provenance')
@@ -111,8 +112,7 @@ async def provenance_of(page, case_text):
 async def intro_flow(page):
     """Scenario intro: no authored-case statements, objectives only in Training, letter tool only on setup."""
     await page.goto('http://localhost:5173/')
-    frank = page.locator('label.vip-case-card', has_text='Day One on the Stroke Unit')
-    await frank.click(); await page.wait_for_timeout(1500)  # the selected card loads its source badge
+    await page.locator(STROKE_CASE).check(); await page.wait_for_timeout(1500)  # the selected card loads its source badge
     assert await page.get_by_text('Team-authored case').count() == 0, 'no team-authored badge on the start screen'
     letter_tool = page.locator('details.vip-letter')
     assert await letter_tool.is_visible(), 'letter tool is on the setup screen'
@@ -140,7 +140,7 @@ async def intro_flow(page):
     assert await page.locator('details.vip-todo').count() == 0, 'Test mode shows no to-do list'
     assert await page.locator('.vip-mistake').count() == 0, 'Test mode shows no red box'
     await page.goto('http://localhost:5173/')
-    await page.locator('label.vip-case-card', has_text='Day One on the Stroke Unit').click()
+    await page.locator(STROKE_CASE).check()
     await page.locator('input[name=vip-mode][value=test]').check()
     await page.get_by_text('Review scenario').click()
     await page.locator('section.vip-scenario > h2').wait_for()
@@ -150,7 +150,7 @@ async def intro_flow(page):
 
 async def letter_flow(page):
     await page.goto('http://localhost:5173/')
-    assert await provenance_of(page, 'Day One on the Stroke Unit') == '', 'authored cases carry no statement'
+    assert await provenance_of(page, page.locator(STROKE_CASE)) == '', 'authored cases carry no statement'
     tool = page.locator('details.vip-letter')
     await tool.locator('summary').click()
     generate = tool.locator('button.vip-primary')
@@ -170,7 +170,7 @@ async def letter_flow(page):
     await card.wait_for(timeout=20000)
     assert await card.locator('input').is_checked(), 'the new case is selected'
     await page.screenshot(path='/tmp/e2e-letter.png')
-    assert "Generated from a doctor's letter provided by the examiner" in await provenance_of(page, 'Erika Vogel')
+    assert "Generated from a doctor's letter provided by the examiner" in await provenance_of(page, card.locator('input'))
     print('letter flow ok')
 
 async def template_flow(page):
@@ -199,7 +199,7 @@ async def template_flow(page):
     card = page.locator('label.vip-case-card', has_text='Jonas Keller')
     await card.wait_for(timeout=20000)
     assert await card.locator('input').is_checked(), 'the form case is selected'
-    assert 'Generated from a case form filled in by the examiner' in await provenance_of(page, 'Jonas Keller')
+    assert 'Generated from a case form filled in by the examiner' in await provenance_of(page, card.locator('input'))
     print('template flow ok')
 
 async def main():

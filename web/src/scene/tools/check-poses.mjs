@@ -1,3 +1,4 @@
+// Run: npx tsx web/src/scene/tools/check-poses.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three';

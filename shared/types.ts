@@ -443,6 +443,7 @@ export interface AppEvents {
   'transcript': TranscriptTurn;
   'patient:tool': PatientToolCall;
   'patient:speaking': { speaking: boolean };
+  'patient:character-break': { t: number; text: string };
   'student:speaking': { speaking: boolean };
   'nonverbal:state': NonverbalState;
   'nonverbal:signal': SignalEvent;

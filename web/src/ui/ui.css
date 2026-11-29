@@ -47,13 +47,41 @@
 #ui .vip-primary:hover:not(:disabled) { background: #86f2df; }
 
 #ui .vip-page {
+  --vip-page-panel: var(--vip-panel);
+  --vip-page-panel-filter: blur(12px) saturate(1.1);
   position: absolute;
   z-index: 6;
   inset: 0;
   overflow: auto;
+  overflow-x: hidden;
   background: var(--vip-bg);
   scrollbar-color: var(--vip-border) var(--vip-bg);
   overscroll-behavior: contain;
+}
+
+#ui .vip-page:not(.vip-hud)::before,
+#ui .vip-page:not(.vip-hud)::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#ui .vip-page:not(.vip-hud)::before {
+  z-index: -2;
+  /* Overscan the blur on narrow screens as well as scaling the photo. */
+  inset: -22px;
+  background: url(/setup/room-ward.jpg) center / cover no-repeat;
+  transform: scale(1.06);
+  /* Light enough to read as the empty ward room; the panels carry their own shadow and opacity. */
+  filter: blur(8px) brightness(.82) saturate(.95);
+}
+
+#ui .vip-page:not(.vip-hud)::after {
+  z-index: -1;
+  background: radial-gradient(ellipse at center,
+    color-mix(in srgb, var(--vip-bg) 12%, transparent),
+    color-mix(in srgb, var(--vip-bg) 58%, transparent));
 }
 
 #ui .vip-page-content {
@@ -61,6 +89,7 @@
   margin-inline: auto;
   padding: clamp(28px, 7vh, 80px) var(--vip-edge) 72px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(20px, 4vw, 36px);
   justify-items: start;
 }
@@ -74,7 +103,7 @@
 #ui .vip-case-group, #ui .vip-case-cards { width: 100%; }
 #ui .vip-case-group > legend { font-size: 1.25rem; }
 #ui .vip-case-group > p:empty { display: none; }
-#ui .vip-case-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+#ui .vip-case-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 #ui .vip-case-option { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
 #ui .vip-case-source {
   min-height: 1.5em;
@@ -179,7 +208,6 @@
 
 #ui .vip-record > :is(h2, h3) + :is(p, ul) { margin-top: 5px; }
 #ui .vip-record h3 { margin-top: 15px; }
-#ui .vip-scenario .vip-record { padding-inline: 0; border: 0; border-top: 1px solid var(--vip-border); border-radius: 0; }
 
 #ui .vip-training, #ui .vip-hint { width: min(100%, 220px); padding: 8px 10px; font-size: .875rem; }
 #ui .vip-trust-header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
@@ -362,3 +390,7 @@
 #ui .vip-letter-text { width: 100%; min-height: 9em; resize: vertical; padding: 10px; border-radius: 8px; border: 1px solid var(--vip-border); background: var(--vip-control); color: var(--vip-text); font: inherit; }
 #ui .vip-letter button { justify-self: start; }
 #ui .vip-letter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Mode looks like the case group: same white heading size, full width. */
+#ui .vip-setup-fields > .vip-choices { width: 100%; }
+#ui .vip-setup-fields > .vip-choices > legend { font-size: 1.25rem; color: var(--vip-text); }

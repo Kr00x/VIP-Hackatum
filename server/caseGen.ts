@@ -1,11 +1,14 @@
 // Letter -> case: turns a pasted doctor's letter into a validated case in the app's case format.
 // The model writes the JSON using an existing case as the template; Kilian's validator (shared/caseValidate.ts)
 // is the gate, with one repair attempt that shows the model the validator's message.
+import { statSync } from 'node:fs';
+import { assignGeneratedAvatar, avatars } from '../shared/avatars';
 import { isCaseForm } from '../shared/caseForm';
 import { deficits, validateCase } from '../shared/caseValidate';
 import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
-import type { CaseFile, SourceChunk } from '../shared/types';
+import type { CaseFile, Relative, SourceChunk } from '../shared/types';
+import { REALTIME_VOICES, voiceGender } from '../shared/voices';
 import type { AskMessage, TextAsk } from './text';
 
 export const MAX_LETTER_CHARS = 8000;
@@ -38,16 +41,21 @@ export function inputMode(text: string): InputMode {
   return text.trim().length < 600 && !LETTER_MARKERS.test(text) ? 'description' : 'letter';
 }
 
-const FEMALE_VOICES = ['marin', 'coral', 'shimmer', 'sage'];
-const MALE_VOICES = ['cedar', 'ash', 'echo', 'verse'];
+const preferredVoices = { F: ['marin', 'coral', 'shimmer', 'sage'], M: ['cedar', 'ash', 'echo', 'verse'] };
 
-// Deterministic voice for a sex ('F' / 'M'); never `avoid` (relatives must not sound like the patient).
-export function voiceFor(sex: unknown, seed: string, avoid?: string): string {
-  const voices = sex === 'F' ? FEMALE_VOICES : sex === 'M' ? MALE_VOICES : [...FEMALE_VOICES, ...MALE_VOICES];
+// Deterministic voice for a sex ('F' / 'M'), preferring voices that are still unused in this case.
+export function voiceFor(sex: unknown, seed: string, ...avoid: string[]): string {
+  const voices = sex === 'F' || sex === 'M' ? preferredVoices[sex] : [...preferredVoices.F, ...preferredVoices.M];
   let hash = 0;
   for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  const pick = voices[hash % voices.length];
-  return pick === avoid ? voices[(hash + 1) % voices.length] : pick;
+  const start = hash % voices.length;
+  const ordered = [...voices.slice(start), ...voices.slice(0, start)];
+  const voice = ordered.find(voice => !avoid.includes(voice))
+    ?? REALTIME_VOICES.find(voice => !avoid.includes(voice) && voiceGender(voice) === sex);
+  if (!voice) {
+    throw new CaseGenError(422, `Not enough distinct ${sex === 'F' ? 'female' : 'male'} Realtime voices for this case.`);
+  }
+  return voice;
 }
 
 const USER_LABELS: Record<InputMode, string> = {
@@ -93,7 +101,7 @@ function caseMessages(letter: string, example: CaseFile, mode: InputMode, extraI
       '- Use a lay title based on the presenting complaint and setting, such as "Sudden Weakness on the Ward". Use only what the student would know from a handover to introduce the case. Refer to relatives in student-facing text as "a visitor", "a man" or "a woman" until introduced. Keep their names and relationships in the relative metadata. The patient\'s name may appear on the handover.',
       '- Use setting "bed" with encounter.entry "knock_enter" (ward), or "desk" with "patient_enters" if the letter describes a clinic visit.',
       `- objectives[].rubricIds only from: ${RUBRIC.map(item => item.id).join(', ')}.`,
-      '- Keep relatives to those the letter mentions (none is fine). Avatars are replaced by the app; keep the example\'s avatar fields.',
+      '- Keep relatives to those the letter mentions (none is fine). Include avatar.body (M or F) for every relative, even if absent, and age when known. The app assigns avatar URLs and voices.',
       ...(extraInstructions ? [extraInstructions] : []),
       'Example case:',
       JSON.stringify(template),
@@ -110,19 +118,40 @@ function parseJson(text: string): unknown {
   }
 }
 
-// Avatars must be files the app ships: take them from an example of the same body type.
-function withAvatars(candidate: unknown, examples: CaseFile[]): unknown {
+const publicDir = new URL('../web/public/', import.meta.url);
+
+function relationBody(relation: unknown): 'M' | 'F' | undefined {
+  if (typeof relation !== 'string') return undefined;
+  const name = relation.trim().toLowerCase();
+  if (/^(?:(?:grand|step|half[ -])?(?:father|son|brother)(?:[ -]in[ -]law)?|husband|uncle|nephew)$/.test(name)) return 'M';
+  if (/^(?:(?:grand|step|half[ -])?(?:mother|daughter|sister)(?:[ -]in[ -]law)?|wife|aunt|niece)$/.test(name)) return 'F';
+  return undefined;
+}
+
+function withAvatars(candidate: unknown): unknown {
   if (typeof candidate !== 'object' || candidate === null) return candidate;
   const c = candidate as Partial<CaseFile> & Record<string, unknown>;
-  // Patients' avatars first: a generated patient should not borrow a relative's face (e.g. Linda) when a patient avatar
-  // of the same body exists.
-  const people = [...examples.map(example => example.patient.avatar), ...examples.flatMap(example => example.record.relatives.map(r => r.avatar))]
-    .filter((avatar): avatar is NonNullable<typeof avatar> => Boolean(avatar));
-  const pick = (body: unknown) => people.find(avatar => avatar.body === body) ?? people[0];
-  if (c.patient && typeof c.patient === 'object') c.patient = { ...c.patient, avatar: pick(c.patient.sex) };
-  if (c.record && typeof c.record === 'object' && Array.isArray(c.record.relatives)) {
-    c.record = { ...c.record, relatives: c.record.relatives.map(r =>
-      r && typeof r === 'object' && r.avatar ? { ...r, avatar: pick(r.avatar.body) } : r) };
+  const files = new Set(Object.values(avatars).map(({ url }) => url)
+    .filter(url => statSync(new URL(url.slice(1), publicDir), { throwIfNoEntry: false })?.isFile()));
+  const used = new Map<string, number>();
+  if (c.patient?.sex === 'M' || c.patient?.sex === 'F') {
+    const { avatar } = assignGeneratedAvatar(c.patient.sex, c.patient.age, files);
+    c.patient = { ...c.patient, avatar };
+    used.set(avatar.url, 1);
+  }
+  const record = c.record as { relatives?: unknown[] } | undefined;
+  if (record && Array.isArray(record.relatives)) {
+    record.relatives = record.relatives.map(entry => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const relative = entry as Relative & { sex?: unknown; age?: unknown };
+      const body = relative.sex ?? relationBody(relative.relation) ?? relative.avatar?.body ?? voiceGender(relative.voice);
+      // Make a missing body visible to validation even when the model left an absent relative's avatar out.
+      if (body !== 'M' && body !== 'F') return { ...relative, avatar: { body } };
+      const assignment = assignGeneratedAvatar(body, relative.age, files, used);
+      const { url } = assignment.avatar;
+      used.set(url, (used.get(url) ?? 0) + 1);
+      return { ...relative, ...assignment };
+    });
   }
   return c;
 }
@@ -152,13 +181,18 @@ function tidySlips(candidate: Record<string, unknown>) {
 // The model tends to copy the template's voices (Frank's male voice for a female patient): set them from sex instead.
 function matchVoices(candidate: Record<string, unknown>, id: string) {
   const patient = candidate.patient as { sex?: unknown; voice?: unknown } | undefined;
-  if (!patient || typeof patient !== 'object') return;
-  patient.voice = voiceFor(patient.sex, id);
+  if (patient?.sex !== 'M' && patient?.sex !== 'F') return;
+  const patientVoice = voiceFor(patient.sex, id);
+  patient.voice = patientVoice;
+  const used = [patientVoice];
   const record = candidate.record as { relatives?: unknown } | undefined;
   if (!record || !Array.isArray(record.relatives)) return;
   for (const relative of record.relatives as { id?: unknown; voice?: unknown; avatar?: { body?: unknown } }[]) {
-    if (relative && typeof relative === 'object' && relative.voice !== undefined) {
-      relative.voice = voiceFor(relative.avatar?.body, `${id}:${String(relative.id)}`, patient.voice as string);
+    const body = relative?.avatar?.body;
+    if (body === 'M' || body === 'F') {
+      const voice = voiceFor(body, `${id}:${String(relative.id)}`, ...used);
+      relative.voice = voice;
+      used.push(voice);
     }
   }
 }
@@ -178,7 +212,7 @@ export async function generateCase(ask: TextAsk, letter: string, examples: CaseF
   let reply = await ask(messages, { json: true, timeoutMs: 90_000 });
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
-    const candidate = withAvatars(parseJson(reply), examples) as Record<string, unknown> | undefined;
+    const candidate = withAvatars(parseJson(reply)) as Record<string, unknown> | undefined;
     if (candidate && typeof candidate === 'object') {
       const patient = candidate.patient as { name?: unknown } | undefined;
       const id = slugId(String(patient?.name ?? candidate.title ?? 'case'), taken);

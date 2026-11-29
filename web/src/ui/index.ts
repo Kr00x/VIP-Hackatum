@@ -153,7 +153,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const caseCards = element('div', 'vip-case-cards');
     const caseStatus = element('p', 'vip-muted', 'Loading cases…');
     caseStatus.setAttribute('role', 'status');
-    caseGroup.append(element('legend', '', 'Choose a neurology case'), caseCards, caseStatus);
+    caseGroup.append(element('legend', '', 'Choose a medical case'), caseCards, caseStatus);
     const mode = choices<AppMode>('Mode', 'vip-mode', [['training', 'Training'], ['test', 'Test']], 'training');
     const next = element('button', 'vip-primary', 'Review scenario');
     next.type = 'submit';

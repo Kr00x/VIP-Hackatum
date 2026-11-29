@@ -12,12 +12,6 @@ import type {
 } from '../../../shared/types';
 import { bus } from '../bus';
 
-declare module '../../../shared/types' {
-  interface AppEvents {
-    'patient:character-break': { t: number; text: string };
-  }
-}
-
 export interface PatientConnection {
   readonly kind: 'realtime' | 'text';
   start(caseFile: CaseFile, state: PatientState, opts?: { history?: TranscriptTurn[] }): Promise<void>;

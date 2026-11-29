@@ -48,6 +48,8 @@ answer.record = { ...answer.record, relatives: answer.record.relatives.map(r => 
   const c = await generateCase(ask, letter, examples, taken);
   validateCase(c, c.id);
   assert.ok(FEMALE.includes(c.patient.voice), `female patient got ${c.patient.voice}`);
+  assert.equal(c.patient.avatar.url, '/avatars/woman30.glb');
+  assert.equal(c.record.relatives[0].avatar?.url, '/avatars/julia.glb');
   for (const r of c.record.relatives) {
     if (!r.voice || !r.avatar) continue;
     assert.ok((r.avatar.body === 'F' ? FEMALE : MALE).includes(r.voice), `${r.name} voice ${r.voice} does not match body ${r.avatar.body}`);

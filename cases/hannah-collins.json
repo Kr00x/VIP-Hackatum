@@ -73,7 +73,7 @@
     "personality": "Calm and cooperative, but a bit embarrassed about being confused and needing repeated questions.",
     "speechStyle": "Polite, brief, and slightly self-conscious. Answers clearly when prompted but may apologise for being slow to respond.",
     "avatar": {
-      "url": "/avatars/margaret.glb",
+      "url": "/avatars/woman30.glb",
       "body": "F"
     },
     "voice": "sage",
@@ -265,6 +265,7 @@
   "record": {
     "summary": "39-year-old woman admitted with sudden left-sided weakness after being found unconscious at home.",
     "history": [
+      "Prior left middle cerebral artery stroke 1 year earlier with expressive aphasia and right-sided weakness, fully recovered after rehabilitation.",
       "No hypertension, diabetes, hyperlipidemia, birth control pill use, DVT, or pulmonary embolism."
     ],
     "medications": [],

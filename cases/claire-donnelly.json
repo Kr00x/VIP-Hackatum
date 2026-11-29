@@ -73,7 +73,7 @@
     "personality": "Irritable, impatient, and eager to go home, but able to answer if kept focused.",
     "speechStyle": "Short, blunt answers with a slightly defensive edge; may sound annoyed if asked to repeat herself.",
     "avatar": {
-      "url": "/avatars/linda.glb",
+      "url": "/avatars/woman30.glb",
       "body": "F"
     },
     "voice": "shimmer",
@@ -270,6 +270,7 @@
   "record": {
     "summary": "39-year-old woman admitted with sudden left-sided weakness after being found unconscious at home.",
     "history": [
+      "Prior left middle cerebral artery stroke 1 year earlier with expressive aphasia and right-sided weakness, fully recovered after rehabilitation.",
       "No hypertension, diabetes, hyperlipidemia, birth control pill use, DVT, or pulmonary embolism."
     ],
     "medications": [],

@@ -5,7 +5,9 @@ import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CaseGenError, generateCase, slugId } from '../server/caseGen';
+import { assignGeneratedAvatar, avatars } from '../shared/avatars';
 import { validateCase } from '../shared/caseValidate';
+import { REALTIME_VOICES, voiceGender } from '../shared/voices';
 import type { CaseFile } from '../shared/types';
 import type { AskMessage } from '../server/text';
 import { makePmcCase, selectPmcReport } from './data/make-pmc-case';
@@ -40,9 +42,96 @@ function fakeAsk(replies: string[]) {
   const c = await generateCase(ask, letter, examples, taken);
   assert.equal(c.id, 'erika-vogel');
   validateCase(c, c.id);
-  assert.deepEqual(c.patient.avatar, examples[1].patient.avatar, 'avatar comes from an example of the same sex');
+  assert.deepEqual(c.patient.avatar, { url: '/avatars/woman30.glb', body: 'F' });
   assert.equal(prompts.length, 1);
   assert.ok(prompts[0].some(m => m.content.includes(letter)), 'the letter is in the prompt');
+}
+
+{
+  const { man35, man45, grandfather, woman30, david, frank, tom } = avatars;
+  const files = new Set([man35, man45, grandfather, woman30, david, frank, tom].map(avatar => avatar.url));
+  for (const [age, expected] of [[34, man35], [49, man45], [67, grandfather]] as const) {
+    assert.equal(assignGeneratedAvatar('M', age, files).avatar.url, expected.url);
+  }
+  files.delete(man35.url);
+  assert.equal(assignGeneratedAvatar('M', 34, files).avatar.url, man45.url, 'existing neutral slot outranks the missing closest slot');
+  files.delete(man45.url);
+  files.delete(grandfather.url);
+  const patient = assignGeneratedAvatar('M', 62, files).avatar;
+  assert.equal(patient.url, david.url, 'patient stays neutral even when a named model matches his age');
+  const used = new Map<string, number>([[patient.url, 1]]);
+  assert.equal(assignGeneratedAvatar('M', 30, files, used).avatar.url, tom.url);
+  assert.equal(assignGeneratedAvatar('M', 62, files, used).avatar.url, frank.url);
+  used.set(frank.url, 1);
+  assert.equal(assignGeneratedAvatar('M', 62, files, used).avatar.url, tom.url, 'skip an already assigned named file');
+  used.set(tom.url, 1);
+  const firstReuse = assignGeneratedAvatar('M', 30, files, used);
+  assert.equal(firstReuse.avatar.url, david.url);
+  assert.ok(firstReuse.look?.outfit && firstReuse.look.hair);
+  used.set(david.url, 2);
+  assert.notDeepEqual(assignGeneratedAvatar('M', 30, files, used).look, firstReuse.look);
+}
+
+{
+  const [first, second] = examples[0].record.relatives;
+  const scenarios = [
+    { body: 'M', present: [true], urls: [avatars.tom.url] },
+    { body: 'M', present: [false], urls: [avatars.tom.url] },
+    { body: 'F', present: [true, true], urls: [avatars.julia.url, avatars.margaret.url] },
+    { body: 'M', present: [true, true, false], urls: [avatars.tom.url, avatars.frank.url, avatars.david.url] },
+    { body: 'M', present: [true, true, false, true], urls: [avatars.tom.url, avatars.frank.url, avatars.david.url, avatars.david.url] },
+  ] as const;
+  for (const { body, present, urls } of scenarios) {
+    const relatives = present.map((isPresent, index) => ({
+      ...(body === 'M' ? second : first),
+      id: `visitor-${index}`,
+      name: ['Alex', 'Charlie', 'Chris', 'Drew'][index],
+      relation: body === 'M' ? 'son' : 'daughter',
+      age: 30 + index,
+      present: isPresent,
+      knowsFactIds: [],
+      avatar: isPresent ? { body, url: '/avatars/made-up.glb' } : undefined,
+      voice: undefined,
+    }));
+    const candidate = {
+      ...answer,
+      patient: { ...answer.patient, sex: body },
+      record: { ...answer.record, relatives },
+    };
+    const { ask, prompts } = fakeAsk([JSON.stringify(candidate)]);
+    const c = await generateCase(ask, letter, examples, taken);
+    validateCase(c, c.id);
+    assert.equal(prompts.length, 1);
+    assert.equal(c.patient.avatar.url, body === 'M' ? avatars.david.url : avatars.woman30.url);
+    assert.deepEqual(c.record.relatives.map(r => r.avatar?.url), urls);
+    const voices = [c.patient.voice, ...c.record.relatives.map(r => r.voice)];
+    assert.equal(new Set(voices).size, voices.length);
+    assert.ok(voices.every(voice => voiceGender(voice) === body));
+    assert.deepEqual(await generateCase(fakeAsk([JSON.stringify(candidate)]).ask, letter, examples, taken), c);
+    const [, , firstReuse, secondReuse] = c.record.relatives;
+    if (firstReuse) {
+      assert.ok(firstReuse.look?.outfit && firstReuse.look.hair);
+      const look = firstReuse.look;
+      delete firstReuse.look;
+      assert.throws(() => validateCase(c, c.id), /duplicate avatar URL.*distinct RPM looks/);
+      firstReuse.look = look;
+    }
+    if (secondReuse) {
+      assert.notDeepEqual(secondReuse.look, firstReuse.look);
+      secondReuse.look = { hair: firstReuse.look!.hair?.toUpperCase(), outfit: firstReuse.look!.outfit };
+      assert.throws(() => validateCase(c, c.id), /duplicate avatar URL.*distinct RPM looks/);
+    }
+  }
+
+  const maleVoiceCount = REALTIME_VOICES.filter(voice => voiceGender(voice) === 'M').length;
+  const relatives = Array.from({ length: maleVoiceCount }, (_, index) => ({
+    ...second, id: `visitor-${index}`, present: false, knowsFactIds: [],
+  }));
+  const { ask, prompts } = fakeAsk([JSON.stringify({
+    ...answer, patient: { ...answer.patient, sex: 'M' }, record: { ...answer.record, relatives },
+  })]);
+  await assert.rejects(generateCase(ask, letter, examples, taken), /Not enough distinct male Realtime voices/);
+  assert.equal(prompts.length, 1, 'voice exhaustion skips the model repair');
 }
 
 {
@@ -142,4 +231,4 @@ await assert.rejects(generateCase(fakeAsk([valid]).ask, 'x'.repeat(8001), exampl
   }
 }
 
-console.log('Case generation passed: letter validation and repair, PMC filtering, provenance and chunk tags, no overwrite.');
+console.log('Case generation passed: family avatars and voices, letter validation and repair, PMC filtering, provenance and chunk tags, no overwrite.');

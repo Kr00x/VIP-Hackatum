@@ -1,0 +1,2 @@
+# Byte-exact data files: generated benchmarks are hashed by tests, so they must not get CRLF on Windows checkouts.
+*.jsonl text eol=lf

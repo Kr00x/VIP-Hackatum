@@ -7,9 +7,11 @@ dist/
 .lanes/
 *.log
 .claude/
+/docs/patient-eval/full/
 
 # Downloaded public datasets (large, licensed separately; see docs/DATA.md)
 data/raw/
 data/cache/
 data/voice-lab/
 .dev.log
+web/public/mediapipe/

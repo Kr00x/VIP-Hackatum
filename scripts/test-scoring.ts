@@ -76,8 +76,37 @@ export function frankInterview(ward: CaseFile): SessionLog {
 }
 
 function testScoring() {
+  const row = (report: ReturnType<typeof heuristicReport>, id: string) => report.rubric!.find(item => item.id === id)!;
   const frank = loadCase('cases/stroke-truck-driver.json');
   const evidenceTia = loadCase('cases/tia-teacher-anxious.json');
+  const smoking = frank.facts.find(f => f.id === 'smoking')!.layPhrase;
+  const drinking = frank.facts.find(f => f.id === 'alcohol')!.layPhrase;
+  const interrupted = empty(frank, 'knock_enter');
+    const observed = empty(frank, 'knock_enter');
+    observed.transcript.push(turn(1000, "You have had a stroke."), turn(1500, smoking + ' ' + drinking, 'patient'));
+    observed.tools.push({ t: 2100, call: { name: 'reveal_fact', args: { factId: 'smoking' } } });
+    const booked = heuristicReport(frank, observed);
+    assert.equal(booked.facts.find(f => f.id === 'alcohol')?.uncovered, false, 'recorded disclosures are authoritative');
+    assert.match(row(booked, 'spikes_warning_shot').evidence ?? '', /no news delivery/i);
+    observed.tools = [{ t: 1000, call: { name: 'bad_news_received', args: { reaction: 'anger' } } }];
+    assert.equal(heuristicReport(frank, observed).facts.some(f => f.uncovered), false, 'a news event also identifies a recorded encounter');
+    observed.tools = [];
+    const legacy = heuristicReport(frank, observed);
+    assert.equal(legacy.facts.find(f => f.id === 'alcohol')?.uncovered, true);
+    assert.doesNotMatch(row(legacy, 'spikes_warning_shot').evidence ?? '', /no news delivery/i);
+  interrupted.transcript.push({ ...turn(1500, smoking + ' —', 'patient'), interrupted: true });
+  assert.equal(heuristicReport(frank, interrupted).facts.find(f => f.id === 'smoking')?.uncovered, false);
+  for (const [text, smoke, alcohol] of [
+    [smoking + ' ' + drinking, true, true], [drinking + ' ' + smoking, true, true],
+    [smoking.replace('thirty', 'three') + ' ' + drinking, false, true],
+    [smoking + ' ' + drinking.replace('Four', 'Two'), true, false],
+    [smoking.replace('thirty', 'three') + ' ' + drinking + ' I have driven trucks for thirty years.', false, true],
+  ] as const) {
+    const log = empty(frank, 'knock_enter');
+    log.transcript.push(turn(1500, text, 'patient'));
+    const facts = heuristicReport(frank, log).facts;
+    assert.deepEqual(['smoking', 'alcohol'].map(id => facts.find(f => f.id === id)?.uncovered), [smoke, alcohol], text);
+  }
   for (const [c, id, line] of [
     [frank, 'onset', frank.facts[0].layPhrase.replace('Yesterday morning', 'This morning')],
     [frank, 'smoking', frank.facts.find(f => f.id === 'smoking')!.layPhrase.replace('thirty', 'three')],
@@ -117,7 +146,6 @@ function testScoring() {
   greeting.phases = [{ t: 1000, phase: 'conversation', location: 'room', relativesPresent: ['linda'] }];
 
   const [full, partial, zero, short] = [good, four, none, greeting].map(log => heuristicReport(frank, log));
-  const row = (report: typeof full, id: string) => report.rubric!.find(item => item.id === id)!;
   assert.equal(full.facts.filter(f => f.uncovered).length, 10);
   assert.equal(full.score.total, 100);
   assert.equal(row(partial, 'critical_facts').credit, 4 / 6);

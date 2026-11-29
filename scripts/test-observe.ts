@@ -37,6 +37,7 @@ try {
       mood: news && studentLine === news ? 'angry' : 'neutral',
       revealed: [{ factId: 'smoking', evidence: smoking.layPhrase }, { factId: medication.id, evidence: line }],
       newsReaction: studentLine === c.badNews!.news ? 'anger' : null,
+      newsEvidence: studentLine === c.badNews!.news ? 'You had a stroke.' : '',
       thought: null,
     };
     return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] });
@@ -51,7 +52,117 @@ try {
     .some(call => call.name === 'bad_news_received'));
   assert.equal(requests, 5);
 
+  const delivered = "I know this isn't what you wanted to hear, but you've had a stroke.";
+  // Opus N1/N2: exercise both observer payloads and the same sentences during a model outage.
+  const noDelivery = [
+    "I know you have been worried about having a stroke like your dad.",
+    "So you had weakness in your arm, and your father died of a stroke.",
+    "You have some symptoms that can be caused by a stroke, so we will run some tests.",
+    "We need to run a scan because you had signs of a stroke.",
+    "Thank you Frank. I understand you had a father who died after a stroke. That must be frightening.",
+    "You must be scared after what happened to your father with his stroke.",
+    "It was your dad who had the stroke.",
+    "Okay, so it was yesterday morning over coffee.",
+    "We believe you need to have more tests before anyone can talk about a stroke.",
+    "I'm going to ask you some questions about stroke. You have time.",
+  ];
+  const deliveries = [
+    "You've had a stroke.",
+    "Frank, I'm afraid I have some difficult news. The scan shows you've had a stroke.",
+    "I'm sorry to tell you, but you've had a stroke, and that means you won't be able to drive for a few months.",
+    "You had a stroke and you shouldn't drive your truck for now.",
+    "I know this isn't what you wanted to hear, but you've had a stroke.",
+    "You've had a stroke, and it's not your fault.",
+    "I won't sugarcoat it: you've had a stroke.",
+    "You had a stroke, so you can not drive for at least three months.",
+    "You've had a stroke. You can't drive your truck for the next few months.",
+    "I don't want to scare you, but the MRI confirmed a stroke.",
+    "The tests confirmed that you had a small stroke, so no driving for the time being.",
+    "Your symptoms were caused by a stroke.",
+    "Unfortunately it was a stroke.",
+    "What happened to you was a stroke, caused by a blood clot from your heart.",
+    "The scan confirms a stroke.",
+    "You will not be able to drive professionally for months.",
+    "We think this was a stroke, not just tiredness.",
+    "It looks like you've had a stroke, if you have questions please ask.",
+  ];
+  for (const studentLine of [...noDelivery, ...deliveries]) {
+    const confirmed = deliveries.includes(studentLine);
+    for (const line of ['', 'That is a lot to take in.']) {
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+        newsDelivered: confirmed, newsReaction: confirmed ? 'shock' : null, newsEvidence: studentLine, revealed: [],
+      }) } }] });
+      assert.equal((await observer(c, { ...input, studentLine, line })).some(call => call.name === 'bad_news_received'), confirmed, studentLine);
+      assert.equal((await fallback(c, { ...input, studentLine, line })).some(call => call.name === 'bad_news_received'), confirmed, studentLine);
+    }
+  }
+  const paraphrase = 'That vessel blockage is what knocked out the movement on your left, do you follow?';
+  for (const line of ['', 'Oh, I see.']) {
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+      newsDelivered: true, newsReaction: 'shock', newsEvidence: 'That vessel blockage is what knocked out the movement on your left', revealed: [],
+    }) } }] });
+    assert.ok((await observer(c, { ...input, studentLine: paraphrase, line })).some(call => call.name === 'bad_news_received'),
+      'a literal, confirmed paraphrase needs no diagnostic keyword or sentence-ending period');
+  }
+
+  // N3: the observer selects facts and quotes. Compare a quantity only inside its own quote.
+  const tia = JSON.parse(readFileSync('cases/tia-teacher-anxious.json', 'utf8')) as CaseFile;
+  const opening = 'Yesterday morning, over coffee, I was fine one minute and then I could barely hold the mug. ' +
+    'Linda said the left side of my mouth went a bit wonky, and my left arm still drifts a little, but I could talk fine. We even argued about coming in.';
+  const openingFacts = [
+    { factId: 'onset', evidence: 'Yesterday morning, over coffee, I was fine one minute and then I could barely hold the mug' },
+    { factId: 'left_arm_weakness', evidence: 'my left arm still drifts a little' },
+    { factId: 'left_facial_droop', evidence: 'Linda said the left side of my mouth went a bit wonky' },
+    { factId: 'speech_intact', evidence: 'I could talk fine' },
+  ];
+  async function bookedFacts(caseFile: CaseFile, line: string, revealed: { factId: string; evidence: string }[]) {
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ revealed }) } }] });
+    const calls = await observer(caseFile, { ...input, line, studentAssessed: true,
+      state: { ...state, trust: 100, allowedFactIds: caseFile.facts.map(f => f.id) } });
+    return calls.flatMap(call => call.name === 'reveal_fact' ? [call.args.factId] : []);
+  }
+  assert.deepEqual(await bookedFacts(c, opening, openingFacts), openingFacts.map(item => item.factId));
+  for (const [caseFile, id, line, quote, accepted] of [
+    [c, 'stopped_blood_thinner', 'I stopped taking the blood thinner several months ago.', 'I stopped taking the blood thinner several months ago.', true],
+    [c, 'stopped_blood_thinner', 'I stopped taking my blood thinner a few months ago.', 'I stopped taking my blood thinner', true],
+    [c, 'stopped_blood_thinner', 'The blood thinner? I stopped taking it a few months back. I felt fine.', 'I stopped taking it a few months back.', true],
+    [tia, 'word_finding', 'I couldn’t find the words, even though I understood.', 'I couldn’t find the words', true],
+    [c, 'father_stroke', 'My dad died of a stroke when he was sixty-two.', 'My dad died of a stroke when he was sixty-two.', true],
+    [c, 'driving_concern', 'I’m worried I can’t drive the truck anymore and lose my job.', 'I’m worried I can’t drive the truck anymore and lose my job.', true],
+    [c, 'driving_concern', "I just need to know if this means I'm off the road for good.", "I'm off the road for good", true],
+    [c, 'smoking', 'Three years driving. As for cigarettes, a pack a day for thirty years.', 'a pack a day for thirty years', true],
+    [c, 'smoking', 'A pack a day for three years. My wife has smoked for thirty years.', 'A pack a day for three years.', false],
+    [c, 'smoking', 'A pack a day for thirty months.', 'for thirty months', false],
+    [c, 'smoking', 'Thirty years driving. Three years smoking.', 'Three years smoking.', false],
+    [c, 'alcohol', 'Two beers a night.', 'Two beers a night.', false],
+    [c, 'alcohol', 'Four beers every morning.', 'Four beers every morning.', false],
+    [c, 'onset', 'This morning at the table.', 'This morning', false],
+    [c, 'speech_intact', 'My speech was slurred.', 'My speech was slurred.', false],
+    [c, 'speech_intact', 'Nobody noticed any slurred speech.', 'Nobody noticed any slurred speech.', true],
+    [tia, 'no_headache', 'I had a headache.', 'I had a headache.', false],
+    [c, 'smoking', smoking.layPhrase, 'an invented quote', false],
+  ] as const) {
+    assert.deepEqual(await bookedFacts(caseFile, line, [{ factId: id, evidence: quote }]), accepted ? [id] : [], line);
+  }
+  for (const answer of [
+    { newsDelivered: false, newsEvidence: "you've had a stroke" },
+    { newsDelivered: true, newsEvidence: 'not a verbatim quote' },
+    { newsDelivered: true, newsEvidence: '' },
+    { newsDelivered: true, newsEvidence: "you've had a stroke" },
+  ]) {
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+    const calls = await observer(c, { ...input, studentLine: delivered, line: '' });
+    assert.equal(calls.some(call => call.name === 'bad_news_received'), answer.newsDelivered && delivered.includes(answer.newsEvidence) &&
+      answer.newsEvidence.length > 0, 'require a positive assessment and a literal diagnosis quote');
+  }
+
   const semantic = createObserver({ ...config, disclosure: 'observer', key: 'test-key' });
+  // A malformed, independent probe field does not turn a negative news verdict into a positive one.
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+    newsDelivered: false, newsEvidence: '', studentTone: { tone: 'neutral', evidence: '' }, pressed: 42,
+  }) } }] });
+  assert.ok(!(await semantic(c, { ...input, studentLine: 'You have had a stroke.', line: '' }))
+    .some(call => call.name === 'bad_news_received'));
   const offline = createObserver({ ...config, disclosure: 'observer' });
   const questions = ['Do you ever pop outside for a light?', 'Would you like me to slow my voice?',
     'How often does that break come around?', 'You can level with me. How much do you get through over a day?'];
@@ -118,7 +229,7 @@ try {
     'direct delivery survives a missing patient response and unavailable observer');
   assert.equal(requests, 5, 'missing key should skip the text backend');
   globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
-    newsDelivered: true, newsEvidence: 'Tell me about your job.', studentTone: { tone: 'neutral', evidence: '' },
+    newsDelivered: false, newsEvidence: 'Tell me about your job.', studentTone: { tone: 'neutral', evidence: '' },
   }) } }] });
   assert.ok(!(await observer(c, { ...input, line: '', studentLine: 'Tell me about your job.' })).some(call => call.name === 'bad_news_received'));
   globalThis.fetch = async () => new Response(null, { status: 503 });
@@ -267,6 +378,10 @@ try {
     if (url === '/api/realtime/session') return new Response('sdp', { headers: { 'X-Patient-Disclosure': 'observer' } });
     const body: Context = JSON.parse(String(init?.body));
     contexts.push(body);
+    if (body.line === smoking.layPhrase) return Response.json([revealSmoking]);
+    if (!body.studentAssessed && /you have had a stroke/i.test(body.studentLine)) {
+      return Response.json([{ name: 'bad_news_received', args: { reaction: 'anger' } }]);
+    }
     return Response.json(body.studentLine && !body.studentAssessed ? [{ name: 'student_probe', args: { factIds: ['smoking'], pressed: false } }] : []);
   };
   await check('automatic turns and response-ID latency', async () => {
@@ -361,6 +476,48 @@ try {
       assert.deepEqual(contexts.filter(x => x.studentLine).map(x => x.studentLine), ['Do you smoke?']);
     } finally { bus.emit('voice:mute', { muted: false }); }
   });
+  await check('mute between sentence end and commit', async () => {
+    await start(); contexts.length = 0;
+    const lines: string[] = [];
+    const off = bus.on('transcript', e => { if (e.speaker === 'student') lines.push(e.text); });
+    const news = 'You have had a stroke.';
+    try {
+      event('input_audio_buffer.speech_started', { item_id: 'said' });
+      event('input_audio_buffer.speech_stopped', { item_id: 'said' });
+      bus.emit('voice:mute', { muted: true });
+      event('input_audio_buffer.committed', { item_id: 'said' });
+      hearing('said', news);
+      event('response.created', { response: { id: 'answered' } });
+      event('input_audio_buffer.committed', { item_id: 'muted-noise' });
+      hearing('muted-noise', 'This should be silent.');
+      await tick();
+      assert.deepEqual(lines, [news]);
+      assert.deepEqual(contexts.filter(q => !q.studentAssessed).map(q => q.studentLine), [news]);
+    } finally { off(); bus.emit('voice:mute', { muted: false }); }
+  });
+  await check('finish before typed response starts', async () => {
+    await start(); contexts.length = 0;
+    const news = "I'm afraid you have had a stroke.";
+    const offset = emitted.length;
+    await connection.sendStudentText('Are you ready?');
+    await connection.sendStudentText(news);
+    let closed = false;
+    const finished = connection.finish().then(() => { closed = true; });
+    try {
+      await tick();
+      assert.equal(closed, false, 'wait for the sent and queued response starts');
+      assert.ok(contexts.some(e => e.studentLine === news), 'assess the last line even without response.created');
+      event('response.created', { response: { id: 'first-typed' } });
+      event('response.done', { response: { id: 'first-typed', status: 'completed' } });
+      event('response.created', { response: { id: 'last-typed' } });
+      await tick();
+      assert.equal(closed, false, 'wait for the active response to finish');
+      event('response.done', { response: { id: 'last-typed', status: 'completed' } });
+      await finished;
+      assert.equal(contexts.filter(e => e.studentLine === news && !e.studentAssessed).length, 1);
+      assert.equal(emitted.slice(offset).filter(c => c.name === 'bad_news_received').length, 1);
+    } finally { connection.stop(); await finished; }
+  });
   await check('unheard fragments cannot unlock facts', async () => {
     await start();
     const offset = emitted.length;
@@ -396,6 +553,113 @@ try {
       assert.ok(recent.includes('Call 112 if symptoms return. Any questions?'));
       assert.ok(contexts.some(e => e.studentLine.includes('Call 112')));
     } finally { off(); }
+  });
+  await check('finish while final completed answer is playing', async () => {
+    await start(); contexts.length = 0;
+    const lines: string[] = [], offset = emitted.length;
+    const captions: string[] = [];
+    const offCaption = bus.on('voice:caption', e => captions.push(e.text));
+    const off = bus.on('transcript', e => { if (e.speaker === 'patient') lines.push(e.text); });
+    try {
+      stopped('spoken'); hearing('spoken', 'How many cigarettes?');
+      event('response.created', { response: { id: 'final-playing' } });
+      audioDone('final-playing', smoking.layPhrase);
+      event('output_audio_buffer.started', { response_id: 'final-playing' });
+      event('response.done', { response: { id: 'final-playing', status: 'completed' } });
+      const finished = connection.finish();
+      await tick();
+      assert.deepEqual(lines, [smoking.layPhrase], 'save the final started, completed answer during the closing window');
+      event('output_audio_buffer.stopped', { response_id: 'final-playing' });
+      await finished;
+      assert.equal(emitted.slice(offset).filter(c => c.name === 'reveal_fact').length, 1);
+      assert.deepEqual(captions, [smoking.layPhrase, '']);
+    } finally { off(); offCaption(); }
+  });
+  await check('posture during speech and automatic start collision', async () => {
+    await start(); contexts.length = 0;
+    event('input_audio_buffer.speech_started', { item_id: 'asked' });
+    connection.injectNonverbal('The doctor crossed their arms.', true);
+    assert.equal(sent.filter(e => e.type === 'response.create').length, 0, 'posture cannot start a reply while the student is speaking');
+    stopped('asked'); hearing('asked', 'Do you smoke?');
+    event('error', { error: { code: 'conversation_already_has_active_response' } });
+    event('response.done', { response: { id: 'occupied', status: 'completed' } });
+    assert.equal(sent.filter(e => e.type === 'response.create').length, 1, 'retry the unstarted student response once');
+    event('response.created', { response: { id: 'asked-response' } });
+    event('response.done', { response: { id: 'asked-response', status: 'completed' } });
+    stopped('following'); hearing('following', 'You have had a stroke.');
+    event('response.created', { response: { id: 'following-response' } });
+    audioDone('following-response', 'A stroke?');
+    event('response.done', { response: { id: 'following-response', status: 'completed' } });
+    await tick();
+    assert.ok(contexts.some(q => q.line === 'A stroke?' && q.studentLine === 'You have had a stroke.'));
+  });
+  await check('interrupted audible caption is logged without booking', async () => {
+    await start(); contexts.length = 0;
+    const captions: string[] = [], interrupted: string[] = [], offset = emitted.length;
+    let now = 100;
+    const clock = mock.method(performance, 'now', () => now);
+    const offCaption = bus.on('voice:caption', e => captions.push(e.text));
+    const offLine = bus.on('transcript', e => { if (e.interrupted) interrupted.push(e.text); });
+    try {
+      stopped('before-noise'); hearing('before-noise', 'How much do you smoke?');
+      event('response.created', { response: { id: 'audible' } });
+      audioDone('audible', smoking.layPhrase);
+      assert.deepEqual(captions, []);
+      event('output_audio_buffer.started', { response_id: 'audible' });
+      assert.deepEqual(captions, [smoking.layPhrase], 'subtitle available during playback');
+      event('response.done', { response: { id: 'audible', status: 'completed' } });
+      now += 5000;
+      event('input_audio_buffer.speech_started', { item_id: 'noise' });
+      event('output_audio_buffer.cleared', { response_id: 'audible' });
+      stopped('noise'); hearing('noise', 'Mhm.');
+      await tick();
+      assert.equal(interrupted.length, 1);
+      assert.deepEqual(captions, [smoking.layPhrase, '']);
+      assert.match(interrupted[0], /—$/);
+      assert.ok(!contexts.some(q => q.line.includes('pack')));
+      assert.ok(!emitted.slice(offset).some(c => c.name === 'reveal_fact'));
+    } finally { offCaption(); offLine(); clock.mock.restore(); }
+  });
+  await check('coalesced automatic start belongs to the latest spoken question', async () => {
+    await start(); contexts.length = 0;
+    stopped('older'); stopped('latest');
+    hearing('latest', 'You have had a stroke.');
+    event('response.created', { response: { id: 'latest-answer' } });
+    // A late commit and ASR for the older fragment must not become the next question.
+    event('input_audio_buffer.committed', { item_id: 'older' });
+    hearing('older', 'That must be frightening.');
+    audioDone('latest-answer', 'A stroke?');
+    event('response.done', { response: { id: 'latest-answer', status: 'completed' } });
+    await tick();
+    assert.ok(contexts.some(q => q.studentLine === 'You have had a stroke.' && q.line === 'A stroke?'));
+    assert.equal(contexts.filter(q => q.studentLine === 'That must be frightening.' && !q.line).length, 1);
+    connection.injectNonverbal('The doctor crossed their arms.', true);
+    assert.equal(sent.filter(e => e.type === 'response.create').length, 1, 'no stale audio turn suppresses the next cue');
+  });
+  await check('final news with stalled observer and response start', async () => {
+    await start();
+    const savedFetch = globalThis.fetch;
+    const news = "I'm afraid you have had a stroke.";
+    const offset = emitted.length;
+    let now = 100, done = false, assessments = 0;
+    const clock = mock.method(performance, 'now', () => now);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      globalThis.fetch = async (_url, init) => {
+        assessments++;
+        return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('closed'))));
+      };
+      await connection.sendStudentText(news);
+      const finished = connection.finish().then(() => { done = true; });
+      await tick();
+      assert.equal(assessments, 1);
+      now += 2499; mock.timers.tick(2499); await tick();
+      assert.equal(done, false);
+      now++; mock.timers.tick(1); await tick();
+      assert.equal(done, true, 'the observer cannot hold the encounter open beyond 2500 ms');
+      await finished;
+      assert.equal(emitted.slice(offset).filter(c => c.name === 'bad_news_received').length, 1);
+    } finally { connection.stop(); mock.timers.reset(); clock.mock.restore(); globalThis.fetch = savedFetch; }
   });
   assert.deepEqual(outcomes, []);
 } finally {

@@ -44,8 +44,7 @@ function deflect(c: CaseFile, turn: number): string {
 }
 
 /**
- * Deterministic safety net for LLM backends: exam requests and bad-news delivery must always trigger their
- * tool calls (the 3D exam animation and the freeze-frame quiz depend on them), even if a small model forgets.
+ * Keep the requested exam animation when the text patient omits its action tool.
  */
 export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest): PatientToolCall[] {
   const latest = messages.at(-1);
@@ -56,7 +55,6 @@ export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest)
   const exam = !state.withdrawn && c.exam.find(item => examRequests[item.test].test(question) &&
     /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
   if (exam) calls.push({ name: 'perform_exam', args: { test: exam.test } });
-  if (c.badNews && explicitNews(c, state, question)) calls.push({ name: 'bad_news_received', args: { reaction: c.badNews.reaction } });
   return calls;
 }
 

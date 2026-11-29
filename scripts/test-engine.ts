@@ -93,6 +93,28 @@ for (const tone of [{ tone: 'neutral', evidence: kind }, { tone: 'empathic', evi
   { tone: 'dismissive', evidence: '  ' }, { tone: 'angry', evidence: kind }]) assert.equal(studentTone(tone, kind), undefined);
 const tia = cases.find(c => c.id === 'tia-teacher-anxious')!;
 for (const [c, id, line] of [
+  [frank, 'stopped_blood_thinner', 'I stopped taking the blood thinner several months ago.'],
+  [frank, 'stopped_blood_thinner', 'I stopped taking my blood thinner a few months ago.'],
+  [frank, 'stopped_blood_thinner', 'I stopped taking my blood thinner a few months back. I felt fine.'],
+  [frank, 'father_stroke', "My dad died of a stroke when he was sixty-two. I'm scared it's the same for me."],
+  [frank, 'driving_concern', "I'm worried I can't drive the truck anymore and lose my job."],
+  [tia, 'word_finding', "I couldn't find the words. I knew what I wanted to say but they wouldn't come out."],
+] as const) {
+  const fact = c.facts.find(f => f.id === id)!;
+  assert.ok(spokenFact(fact, line, line), 'observed: ' + line);
+  assert.ok(spokenFact(fact, line), 'report: ' + line);
+}
+const bloodThinner = frank.facts.find(f => f.id === 'stopped_blood_thinner')!;
+assert.equal(spokenFact(bloodThinner, 'I never stopped taking my blood thinner a few months ago.'), false);
+assert.equal(spokenFact(bloodThinner, "I have missed a few tablets."), false);
+const onsetAndSpeech = 'Yesterday morning, over coffee, I was fine one minute and then I could barely hold the mug. ' +
+  'Linda said the left side of my mouth went a bit wonky, and my left arm still drifts a little, but I could talk fine. We even argued about coming in.';
+for (const [id, quote] of [
+  ['onset', 'Yesterday morning, over coffee, I was fine one minute and then I could barely hold the mug'],
+  ['left_arm_weakness', 'my left arm still drifts a little'], ['left_facial_droop', 'Linda said the left side of my mouth went a bit wonky'],
+  ['speech_intact', 'I could talk fine'],
+]) assert.ok(spokenFact(frank.facts.find(f => f.id === id)!, onsetAndSpeech, quote), 'mixed onset and neurological findings: ' + id);
+for (const [c, id, line] of [
   [tia, 'word_finding', "I knew exactly what the child meant; I just couldn't get the word out."],
   [frank, 'left_arm_weakness', 'Then my left arm went weak and I could barely hold the mug.'],
   [tia, 'episode_onset', 'It was five days ago. One moment I was teaching, and then it came on all at once.'],
@@ -101,6 +123,25 @@ for (const [c, id, line] of [
 }
 assert.ok(explicitNews(frank, state(frank, 45), 'You must not drive your truck until the specialists clear you.'));
 assert.equal(explicitNews(frank, state(frank, 45), "You didn't have a stroke."), false);
+for (const line of [
+  'You must be scared after what happened to your father with his stroke.',
+  'I know you have been worried about having a stroke like your dad.',
+  'So you had weakness in your arm, and your father died of a stroke.',
+  'You have some symptoms that can be caused by a stroke, so we will run some tests.',
+  'It was your dad who had the stroke.',
+  'Your scan shows no stroke.',
+  'The scan shows that you may have had a stroke.',
+]) assert.equal(explicitNews(frank, state(frank, 45), line), false, 'final line is not a delivered diagnosis: ' + line);
+for (const line of [
+  "I know this isn't what you wanted to hear, but you've had a stroke.",
+  "You've had a stroke, and it's not your fault.",
+  'You had a stroke like your father did.',
+  'The scan confirms a stroke.',
+  'Your symptoms were caused by a stroke.',
+]) assert.ok(explicitNews(frank, state(frank, 45), line), 'clear news in a final line: ' + line);
+assert.ok(explicitNews(tia, state(tia, 45), "I'm afraid the episode was most likely a TIA.", 'the episode was most likely a TIA.'),
+  'a verbatim quote may include sentence punctuation and omit a supportive preface');
+for (const c of cases) if (c.badNews) assert.ok(explicitNews(c, state(c, 45), c.badNews.news), c.id);
 const absent = tia.facts.find(f => f.id === 'no_headache')!;
 const config = { model: 'gpt-6-luna', baseUrl: 'https://example.invalid/v1' };
 const originalFetch = globalThis.fetch;
@@ -113,6 +154,19 @@ const off = bus.on('mistake', m => mistakes.push(m.text));
 try {
   for (const key of [undefined, 'offline-fixture']) {
     const observer = createObserver({ ...config, key });
+    const smoking = frank.facts.find(f => f.id === 'smoking')!;
+    const alcohol = frank.facts.find(f => f.id === 'alcohol')!;
+    for (const years of ['thirty', 'three']) {
+      const smoke = smoking.layPhrase.replace('thirty', years);
+      const line = smoke + ' ' + alcohol.layPhrase;
+      globalThis.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+        revealed: [{ factId: smoking.id, evidence: smoke }, { factId: alcohol.id, evidence: alcohol.layPhrase }],
+      }) } }] });
+      const calls = await observer(frank, { state: { ...state(frank, 100), probes: { smoking: 2, alcohol: 2 } },
+        speaker: 'patient', studentAssessed: true, studentLine: 'Do you smoke or drink?', line });
+      assert.deepEqual(calls.filter(call => call.name === 'reveal_fact').map(call => call.args.factId).sort(),
+        years === 'thirty' ? ['alcohol', 'smoking'] : ['alcohol'], 'mixed facts (' + (key ? 'model evidence' : 'fallback') + '): ' + line);
+    }
     for (const [line, shouldBook] of [
       ['I had no headache.', true], ['I had a headache without nausea.', false], ['I never felt sick and had a headache.', false], ['I felt fine but I had a headache.', false], ['I had a headache', false], ['I had a headache during or immediately after the episode.', false],
       ['I never felt sick but I had a headache during or immediately after the episode.', false],
@@ -160,7 +214,8 @@ try {
     assert.ok(!body.messages[0].content.includes(smoking.layPhrase));
     return Response.json({ choices: [{ message: { content: interim } }] });
   };
-  const interimReply = await createTextBackend(config).chat(frank, { caseId: frank.id, state: state(frank, 60),
+  const offlineFacts = createObserver(config);
+  const interimReply = await createTextBackend(config, offlineFacts).chat(frank, { caseId: frank.id, state: state(frank, 60),
     messages: [{ role: 'student', text: 'Do you smoke?' }] });
   assert.deepEqual(interimReply, { source: 'openai', text: interim, toolCalls: [] });
   assert.equal(completed, 2);
@@ -171,6 +226,29 @@ try {
     messages: [{ role: 'student', text: 'Do you smoke?' }] });
   assert.ok(!ordinary.toolCalls.some(c => c.name === 'bad_news_received'), 'an ordinary question cannot deliver case news');
   const onset = frank.facts[0];
+  // The text patient and observer deliberately disagree. Only the independent,
+  // quoted observation can book a fact, even when the patient omitted its tool call.
+  const metaphor = 'Those lorry keys put food on our table.';
+  for (const accepted of [false, true]) {
+    const textLine = accepted ? metaphor : onset.layPhrase;
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      if (request.response_format) {
+        assert.equal(request.model, 'observer-role');
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ revealed: accepted
+          ? [{ factId: 'driving_concern', evidence: metaphor }] : [] }) } }] });
+      }
+      return Response.json({ choices: [{ message: { content: textLine, tool_calls: accepted ? [] : [
+        { id: 'onset', type: 'function', function: { name: 'reveal_fact', arguments: JSON.stringify({ factId: onset.id }) } },
+      ] } }] });
+    };
+    const observer = createObserver({ ...config, key: 'offline', model: 'observer-role' });
+    const backend = createTextBackend(config, observer);
+    const answer = await backend.chat(frank, { caseId: frank.id, state: state(frank, 100),
+      messages: [{ role: 'student', text: 'What worries you?' }] });
+    assert.deepEqual(answer.toolCalls.filter(call => call.name === 'reveal_fact').map(call => call.args.factId),
+      accepted ? ['driving_concern'] : []);
+  }
   for (const spoken of [null, 'I cannot say.', onset.layPhrase]) {
     let attempt = 0;
     globalThis.fetch = async () => {
@@ -180,7 +258,7 @@ try {
       if (spoken === null) throw new DOMException('Timed out', 'TimeoutError');
       return Response.json({ choices: [{ message: { content: spoken } }] });
     };
-    const reply = await createTextBackend(config).chat(frank, { caseId: frank.id, state: state(frank, 60),
+    const reply = await createTextBackend(config, offlineFacts).chat(frank, { caseId: frank.id, state: state(frank, 60),
       messages: [{ role: 'student', text: 'When did it start?' }] });
     assert.equal(reply.toolCalls.some(c => c.name === 'reveal_fact'), spoken === onset.layPhrase, 'only spoken details count: ' + spoken);
   }

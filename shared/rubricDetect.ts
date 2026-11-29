@@ -1,5 +1,5 @@
 import { encounterOf, relativeById } from './encounter';
-import { keywords, overlap, spokenFact } from './disclosure';
+import { explicitNews, keywords, overlap, spokenFact } from './disclosure';
 import { RUBRIC } from './rubric';
 import type { CaseFile, ExamTest, NonverbalSignal, RubricItem, RubricPhase, RubricResult, SessionLog, TranscriptTurn } from './types';
 
@@ -91,9 +91,10 @@ function relativeAddress(text: string, names: string[]): boolean {
 
 /** The fact list, history coverage and critical-facts credit share the same disclosure evidence. */
 export function disclosedFacts(c: CaseFile, log: Partial<SessionLog>) {
-  const disclosed = new Map(byTime(log.tools).flatMap(({ t, call }) =>
+  const tools = byTime(log.tools);
+  const disclosed = new Map(tools.slice().reverse().flatMap(({ t, call }) =>
     call?.name === 'reveal_fact' && call.args ? [[call.args.factId, t] as const] : []));
-  const statements = byTime(log.transcript).filter(turn => (turn.speaker === 'patient' || turn.speaker === 'relative') &&
+  const statements = hasDisclosureEvents(tools) ? [] : byTime(log.transcript).filter(turn => !turn.interrupted && (turn.speaker === 'patient' || turn.speaker === 'relative') &&
     typeof turn.text === 'string' && !notes.test(turn.text));
   return c.facts.map(fact => {
     const spoken = statements.find(turn => spokenFact(fact, turn.text));
@@ -101,6 +102,18 @@ export function disclosedFacts(c: CaseFile, log: Partial<SessionLog>) {
     return { id: fact.id, text: fact.text, critical: fact.critical === true, uncovered: t !== undefined,
       evidence: spoken?.text ?? (t !== undefined ? 'The patient disclosed this fact.' : undefined), t };
   });
+}
+
+function hasDisclosureEvents(tools: SessionLog['tools']): boolean {
+  return tools.some(({ call }) => call?.name === 'reveal_fact' || call?.name === 'bad_news_received');
+}
+
+/** Legacy transcripts may have neither kind of disclosure event. Never infer an extra delivery in an event-backed log. */
+export function newsDelivery(c: CaseFile, tools: SessionLog['tools'], students: TranscriptTurn[]) {
+  if (hasDisclosureEvents(tools)) return tools.find(e => e.call?.name === 'bad_news_received');
+  if (!c.badNews) return;
+  const line = students.find(turn => explicitNews(c, { persona: 'patient', badNewsDelivered: false }, turn.text));
+  if (line) return { t: line.t, call: { name: 'bad_news_received' as const, args: { reaction: c.badNews.reaction } } };
 }
 
 type DetectedResult = RubricResult & { modelReviewEligible?: true };
@@ -135,7 +148,7 @@ export function evaluateRubric(c: CaseFile, log: SessionLog, final = false, fact
   const namesPatient = (text: string) => (clean(text).toLowerCase().match(/[a-z'-]+/g) ?? [])
     .some(word => patientNames.has(word));
   const firstExam = tools.find(event => event.call.name === 'perform_exam');
-  const news = tools.find(event => event.call.name === 'bad_news_received');
+  const news = newsDelivery(c, tools, students);
   const beforeNews = news ? students.filter(turn => turn.t <= news.t) : [];
   const newsTurn = beforeNews.at(-1);
   const afterNews = news ? students.filter(turn => turn.t > news.t) : [];
@@ -148,7 +161,7 @@ export function evaluateRubric(c: CaseFile, log: SessionLog, final = false, fact
     return consent ? consent.args.allowed === 'no' : !relative.authorized;
   });
   const diagnosisWords = new Set([...words(c.diagnosis + ' ' + (c.badNews?.news ?? '')), ...fixedKeywords]);
-  const disclosures = students.filter(turn => {
+  const disclosures = hasDisclosureEvents(tools) ? (newsTurn ? [newsTurn] : []) : students.filter(turn => {
     // "stroke unit" / "stroke team" name a ward or a team, not the diagnosis.
     const plain = turn.text.replace(/\bstroke (?:unit|ward|team|nurse|service|cent(?:re|er)|specialist|consultant)s?\b/gi, '');
     const hit = [...words(plain)].filter(word => diagnosisWords.has(word));

@@ -12,7 +12,7 @@ import { createOpenAI } from './openai';
 import { CaseGenError, generateCase } from './caseGen';
 import { compareNote, noteFor, parseNote } from './note';
 import { heuristicReport } from './report';
-import { createObserver } from './observe';
+import { createObserver, observeSpokenFacts } from './observe';
 import { createTextBackend, probeModel } from './text';
 
 const key = process.env.OPENAI_API_KEY?.trim();
@@ -32,12 +32,12 @@ const [patientModel, observerModel, judgeModel] = enabled ? await Promise.all([
   probeModel('observer', { ...backendConfig, model: process.env.OBSERVER_MODEL?.trim() || textModel }),
   probeModel('judge', { ...backendConfig, model: process.env.JUDGE_MODEL?.trim() || (customBackend ? textModel : 'gpt-6.1-terra') }),
 ]) : ['mock', 'keywords', 'heuristic'];
-const textBackend = enabled ? createTextBackend({ ...backendConfig, model: patientModel }) : undefined;
-const judgeBackend = enabled ? createTextBackend({ ...backendConfig, model: judgeModel }) : undefined;
 const observerStats = { ok: 0, failed: 0 };
 const observe = createObserver({
   ...backendConfig, model: observerModel, anonymous: enabled && Boolean(textBaseUrl && !backendConfig.key),
 }, observerStats);
+const textBackend = enabled ? createTextBackend({ ...backendConfig, model: patientModel }, observe) : undefined;
+const judgeBackend = enabled ? createTextBackend({ ...backendConfig, model: judgeModel }) : undefined;
 const health: Health = {
   openai: Boolean(key),
   realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1',
@@ -254,16 +254,17 @@ app.post('/api/chat', async (req: Request, res) => {
   const preceding = body.messages.slice(0, -1);
   const [previousStudentLine, earlierStudentLine] = preceding.filter(m => m.role === 'student' && !stageNote.test(m.text))
     .slice(-2).reverse().map(m => m.text);
-  const tone = textBackend && latest?.role === 'student' && latest.text.trim() && !stageNote.test(latest.text)
+  const assessment = textBackend && latest?.role === 'student' && latest.text.trim() && !stageNote.test(latest.text)
     ? observe(c, { state: body.state, speaker: body.state.persona, studentLine: latest.text, previousStudentLine, earlierStudentLine,
       recent: recentDialogue(preceding), line: '' })
-    : [];
-  async function sendAnswer(answer: ChatResponse) {
-    for (const call of await tone) {
-      if (call.name !== 'bad_news_received' || !answer.toolCalls.some(c => c.name === call.name)) answer.toolCalls.push(call);
-    }
+    : undefined;
+  const sendAnswer = async (answer: ChatResponse) => {
+    // The scripted patient can also supply dialogue if generation fails during a
+    // model-backed turn. Its own guess cannot replace the observer's news decision.
+    if (textBackend) answer = await observeSpokenFacts(observe, c, body, answer);
+    if (assessment) answer.toolCalls = [...answer.toolCalls.filter(call => call.name !== 'bad_news_received'), ...await assessment];
     res.json(answer);
-  }
+  };
   const scriptedReply = () => mockChat(c, body, textBackend ? disclosure : 'keywords');
   if (relativeWaitRequest(c, body)) return sendAnswer(scriptedReply());
   if (textBackend) {
@@ -271,7 +272,7 @@ app.post('/api/chat', async (req: Request, res) => {
       // A line addressed to a present relative is answered by that relative (own persona prompt + voice).
       const relative = addressedRelative(c, body);
       if (relative) {
-        const reply = await textBackend.chat(c, { ...body, state: { ...body.state, persona: relative.id } });
+        const reply = await textBackend.generateReply(c, { ...body, state: { ...body.state, persona: relative.id } });
         const text = stripStageDirections(reply.text);
         if (text) {
           const mood = [...reply.toolCalls].reverse().find(call => call.name === 'set_mood')?.args.mood;
@@ -290,7 +291,7 @@ app.post('/api/chat', async (req: Request, res) => {
         ...body,
         messages: [...body.messages, { role: 'student' as const, text: `[Director] Answer the doctor's question: you ${consent.args.allowed === 'yes' ? 'are happy for' : 'do NOT want'} ${relativeById(c, consent.args.relative)?.name ?? 'them'} to stay for medical details. Say it in your own words.` }],
       } : body;
-      const answer = await textBackend.chat(c, request);
+      const answer = await textBackend.generateReply(c, request);
       answer.text = stripStageDirections(answer.text);
       if (consent?.name === 'consent') {
         const yesish = /\b(?:stay|fine|okay|ok|of course|sure|welcome|no problem|don't mind)\b/i.test(answer.text);
@@ -351,7 +352,7 @@ app.post('/api/note', async (req: Request, res) => {
   }
   const c = await findCase(body.caseId, res);
   if (!c) return;
-  const transcript = body.transcript.filter((turn): turn is TranscriptTurn => isRecord(turn) &&
+  const transcript = body.transcript.filter((turn): turn is TranscriptTurn => isRecord(turn) && turn.interrupted !== true &&
     typeof turn.text === 'string' && typeof turn.speaker === 'string').slice(-60)
     .map(turn => ({ ...turn, text: turn.text.slice(0, 1000) }));
   const revealedFactIds = Array.isArray(body.revealedFactIds)

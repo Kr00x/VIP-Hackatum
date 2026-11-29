@@ -496,7 +496,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     trackHold('screenStaring', screenStaring, now, tuning.screenStaringDelayMs);
     trackHold('noEyeContact', lookingAway, now, tuning.noEyeContactDelayMs);
 
-    if (eyeContact === true && !makingEyeContact && eyeContactAwards < 3 &&
+    if (patientSpeaking && eyeContact === true && !makingEyeContact && eyeContactAwards < 3 &&
         now - (lastTrustActionAt.get('eyeContact') ?? -Infinity) >= 30_000) {
       applyAction('eyeContact', now);
       eyeContactAwards++;
@@ -563,6 +563,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     }),
     bus.on('transcript', (turn) => {
       log.transcript.push(turn);
+      if (turn.interrupted) return;
       const t = now();
       if (turn.speaker === 'patient' || turn.speaker === 'relative') {
         if (turn.speaker === 'patient' && state.phase === 'outside_door' &&

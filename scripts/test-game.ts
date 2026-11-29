@@ -477,6 +477,7 @@ const frankForGaze = JSON.parse(readFileSync('cases/stroke-truck-driver.json', '
 steady.start(frankForGaze, 'test', 'bed');
 try {
   signal('eye_contact', true);
+  assert.equal(steady.getState().trust, frankForGaze.trust.start, 'N7: no gaze bonus before the patient speaks');
   for (let i = 0; i < 8; i++) {
     now += 5000;
     student('When did that happen?');
@@ -494,6 +495,23 @@ try {
   assert.ok(gaze.length > 0 && gaze.length <= 3);
   assert.ok(gaze.every((e, i) => i === 0 || e.t - gaze[i-1].t >= 30_000));
 } finally { steady.stop(); }
+for (const line of [
+  'Hi, I’m Marco, one of the medical students.',
+  "Hello, I'm Alex Morgan and I'm your student doctor today.",
+  'I am Zoë García, a medical student on the team.',
+  "Hello, I'm Sam. I'm one of the junior doctors.",
+]) {
+  steady.start(frankForGaze, 'test', 'bed');
+  student(line);
+  student(line);
+  assert.equal(steady.getState().trust, frankForGaze.trust.start + tuning.trustDeltas.introduction, line);
+  steady.stop();
+}
+steady.start(frankForGaze, 'test', 'bed');
+student("I'm worried about what one of the medical students said.");
+student("I'm afraid, a medical student will need to explain that.");
+assert.equal(steady.getState().trust, frankForGaze.trust.start);
+steady.stop();
 steady.start(frankForGaze, 'test', 'desk');
 try {
   bus.emit('nonverbal:state', { t: now, source: 'keyboard', mode: 'near', eyeContact: true, faceVisible: true,

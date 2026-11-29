@@ -120,7 +120,7 @@ function relativeDetails(c: CaseFile, relative: Relative, allowed: CaseFact[], s
 }
 
 function historyBlock(c: CaseFile, history?: TranscriptTurn[]): string {
-  const turns = history?.filter(turn => turn.speaker !== 'system' && !/^\[(?:Event|Director)\]/.test(turn.text)).slice(-24);
+  const turns = history?.filter(turn => !turn.interrupted && turn.speaker !== 'system' && !/^\[(?:Event|Director)\]/.test(turn.text)).slice(-24);
   if (!turns?.length) return '';
   return ['What has been said so far in your presence', ...turns.map(turn => {
     const name = turn.speaker === 'student' ? 'Doctor' : turn.speaker === 'patient' ? c.patient.name
@@ -226,7 +226,7 @@ export function buildInstructions(
     `\n${conversationRules}`,
     '\n# Tools',
     realtime ? '- Answer aloud. Use show_cue for the listed cues and body_action for movement.'
-      : '- Speak first and log tools in the same reply. Call set_mood when your feelings change. Use reveal_fact only for full specifics spoken (factId = listed ID or ref). Use think occasionally for private impressions.',
+      : '- Speak first. Call set_mood when your feelings change. Use think occasionally for private impressions.',
     c.record.relatives.length && '- If addressed, a present relative answers via relative_speak alone. Use relative_action for requests to step out, explicit invites back, or comfort.',
     c.record.relatives.length && `- If asked about staying or sharing news, use these preferences. Call consent only if unrecorded: ${JSON.stringify(c.record.relatives.map(r => ({ id: r.id, allowed: (r.patientWantsPresent ?? r.authorized) ? 'yes' : 'no', recorded: s.consent?.[r.id] ?? 'unknown' })))}`,
     `- Use perform_exam for requested tests ${JSON.stringify(c.exam.map(item => item.test))}. Leave findings to the clinician. Stay ${c.setting === 'bed' ? 'in bed' : 'seated'} unless asked to do a listed walking exam. Otherwise decline to stand or walk.`,
@@ -236,7 +236,7 @@ export function buildInstructions(
     absent.length && `- Absent relatives cannot answer: ${JSON.stringify(absent.map(({ id, name, relation }) => ({ id, name, relation })))}`,
     c.badNews
       ? s.badNewsDelivered ? `- The doctor has told you: ${c.badNews.news}`
-        : `- You do not know your diagnosis or test results yet. If the doctor tells you a serious diagnosis or its consequences, react with ${c.badNews.reaction}${realtime ? ' aloud.' : ' and call bad_news_received once.'}`
+        : `- You do not know your diagnosis or test results yet. If the doctor tells you a serious diagnosis or its consequences, react with ${c.badNews.reaction} aloud.`
       : '',
     stageNotes,
     s.nonverbalNote ? `[Nonverbal] ${JSON.stringify(s.nonverbalNote)}` : '',

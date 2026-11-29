@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createOpenAI, realtimeSession } from '../server/openai';
 import { buildInstructions } from '../shared/patientPrompt';
 import { toChatTools } from '../shared/patientTools';
-import type { CaseFile, PatientState } from '../shared/types';
+import type { CaseFile, ChatResponse, PatientState } from '../shared/types';
 
 const c = JSON.parse(readFileSync('cases/stroke-truck-driver.json', 'utf8')) as CaseFile;
 const state = { trust: 45, allowedFactIds: [], relativePresent: false, withdrawn: false, badNewsDelivered: false,
@@ -60,20 +60,43 @@ try {
     role: i % 2 ? 'patient' : 'student', text: 'Spoken line ' + i,
   }));
   let modelHistory: string[] = [];
-  let recent;
+  let recent, patientRecent;
   globalThis.fetch = async (_url, init) => {
     const request = JSON.parse(String(init?.body));
     if (request.tools) modelHistory = request.messages.slice(1).map((m: { content: string }) => m.content);
-    else recent = JSON.parse(request.messages[1].content).recent;
-    const content = request.tools ? 'I am listening.' : JSON.stringify({ askedAbout: [], pressed: false });
+    else {
+      const context = JSON.parse(request.messages[1].content);
+      if (context.line) patientRecent = context.recent;
+      else recent = context.recent;
+    }
+    const content = request.tools ? 'I am listening.' : JSON.stringify({ askedAbout: [], pressed: false, revealed: [] });
     return Response.json({ choices: [{ message: { content } }] });
   };
   let status = 200;
   const response = { status(value: number) { status = value; return this; }, json() {} };
-  await Reflect.apply(chat, undefined, [{ body: { caseId: c.id, state, messages } }, response]);
+  await Reflect.apply(chat, undefined, [{ body: { caseId: c.id, state: { ...state, allowedFactIds: ['onset'] }, messages } }, response]);
   assert.equal(status, 200, 'long conversations remain usable');
   assert.deepEqual(modelHistory, messages.slice(-60).map(m => m.text));
   assert.deepEqual(recent, messages.slice(-5, -1).map(m => ({ speaker: m.role, text: m.text })));
+  assert.deepEqual(patientRecent, messages.slice(-4).map(m => ({ speaker: m.role, text: m.text })));
+  for (const confirmed of [false, true]) {
+    const studentLine = confirmed ? 'The disruption in circulation explains what happened to your left side.' : 'You have had a stroke.';
+    const spoken = 'Those lorry keys put food on our table.';
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      const tool_calls = [{ id: 'self-report', type: 'function', function: { name: 'bad_news_received', arguments: '{"reaction":"anger"}' } }];
+      if (request.tools) return Response.json({ choices: [{ message: { content: spoken, tool_calls } }] });
+      const context = JSON.parse(request.messages[1].content);
+      const verdict = context.line ? { revealed: [{ factId: 'driving_concern', evidence: spoken }] }
+        : { newsDelivered: confirmed, newsEvidence: studentLine, askedAbout: [], pressed: false };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(verdict) } }] });
+    };
+    let calls: ChatResponse['toolCalls'] = [];
+    await Reflect.apply(chat, undefined, [{ body: { caseId: c.id, state: { ...state, allowedFactIds: ['driving_concern'] },
+      messages: [{ role: 'student', text: studentLine }] } }, { json(answer: ChatResponse) { calls = answer.toolCalls; } }]);
+    assert.deepEqual(calls.filter(call => call.name === 'reveal_fact').map(call => call.args.factId), ['driving_concern']);
+    assert.equal(calls.filter(call => call.name === 'bad_news_received').length, Number(confirmed), 'only the observer can book news in /api/chat');
+  }
 } finally {
   routes.mock.restore();
   listen.mock.restore();
@@ -120,8 +143,11 @@ for (const persona of [session, relative]) {
   assert.deepEqual(persona.tools.map((tool: { name: string }) => tool.name).sort(), actionNames);
   assert.doesNotMatch(persona.instructions, /\b(?:set_mood|reveal_fact|think|bad_news_received)\b/);
 }
-for (const name of ['set_mood', 'reveal_fact', 'think', 'bad_news_received']) {
+for (const name of ['set_mood', 'think']) {
   assert.ok(toChatTools().some(tool => tool.function.name === name));
+}
+for (const name of ['reveal_fact', 'bad_news_received']) {
+  assert.ok(!toChatTools().some(tool => tool.function.name === name), name + ' is booked by the observer');
 }
 
 console.log('Latency settings passed: minimal reasoning, high semantic VAD eagerness, 500 output tokens, stable instructions.');

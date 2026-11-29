@@ -2,7 +2,7 @@ import { isRoleBreakingRequest } from './keywords';
 import { relativeById } from '../shared/encounter';
 import { continuedProbeTopic, explicitNews, spokenFact, disclosureTopic, fallbackProbe, fullFactAvailable, probeCandidates, recentDialogue, type DisclosureMode } from '../shared/disclosure';
 import { PATIENT_TOOLS } from '../shared/patientTools';
-import type { BadNewsReaction, CaseFact, CaseFile, Mood, ObserverContextLine, PatientState, PatientToolCall } from '../shared/types';
+import type { BadNewsReaction, CaseFact, CaseFile, ChatRequest, ChatResponse, Mood, ObserverContextLine, PatientState, PatientToolCall } from '../shared/types';
 
 interface Observation {
   state: PatientState;
@@ -26,6 +26,24 @@ function knownFacts(c: CaseFile, { state, speaker }: Observation): CaseFact[] {
 function keywordFallback(facts: CaseFact[], line: string): PatientToolCall[] {
   return facts.filter(fact => spokenFact(fact, line))
     .map(fact => ({ name: 'reveal_fact', args: { factId: fact.id } }));
+}
+
+/** Assess exactly the text that chat returns, including speech produced through a relative's tool. */
+export async function observeSpokenFacts(observe: ReturnType<typeof createObserver>, c: CaseFile, request: ChatRequest, answer: ChatResponse): Promise<ChatResponse> {
+  const { state } = request;
+  const other = answer.toolCalls.filter(call => call.name !== 'reveal_fact');
+  if (!state.allowedFactIds.length) return { ...answer, toolCalls: other };
+  const utterances = other.flatMap(call => call.name === 'relative_speak'
+    ? [{ speaker: call.args.relative, line: call.args.text }] : []);
+  if (answer.text.trim() && answer.text !== '…') utterances.unshift({ speaker: state.persona, line: answer.text });
+  const recent = recentDialogue(request.messages);
+  const assessments = await Promise.all(utterances.map(async utterance => {
+    const calls = await observe(c, { ...utterance, state: { ...state, persona: utterance.speaker },
+      recent, studentAssessed: true, studentLine: '' });
+    return calls.flatMap(call => call.name === 'reveal_fact'
+      ? [utterance.speaker === 'patient' ? call : { ...call, speaker: utterance.speaker }] : []);
+  }));
+  return { ...answer, toolCalls: [...other, ...assessments.flat()] };
 }
 
 export function studentTone(value: unknown, studentLine: string): Extract<PatientToolCall, { name: 'student_tone' }> | undefined {
@@ -72,8 +90,7 @@ export function createObserver(config: { baseUrl: string; key?: string; model: s
       return calls;
     };
     if (!config.key && !config.anonymous) return fallback();
-    const newsPossible = /[^?!.]+[.!](?:\s|$)/.test(input.studentLine) || !input.studentLine.trim().endsWith('?');
-    const news = !input.state.badNewsDelivered && input.state.persona === 'patient' && newsPossible ? c.badNews?.news : undefined;
+    const news = !input.state.badNewsDelivered && input.state.persona === 'patient' && input.studentLine.trim() ? c.badNews?.news : undefined;
     try {
       const url = new URL(config.baseUrl);
       url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`;
@@ -106,7 +123,7 @@ export function createObserver(config: { baseUrl: string; key?: string; model: s
                 probeTopics: probeTopics.map(f => ({ factId: f.id, topic: disclosureTopic(f), category: f.category })) }),
               studentLine: input.studentLine,
               ...(!toneOnly && { speaker: input.speaker, line: input.line,
-                facts: facts.map(({ id, layPhrase, text }) => ({ id, layPhrase, text })) }),
+                facts: bookable.map(({ id, layPhrase, text }) => ({ id, layPhrase, text })) }),
             }) },
           ],
         }),
@@ -120,51 +137,52 @@ export function createObserver(config: { baseUrl: string; key?: string; model: s
       if (!output || typeof output !== 'object') throw new Error('Invalid observer output');
       const tone = !input.studentAssessed && 'studentTone' in output && studentTone(output.studentTone, input.studentLine);
       const calls: PatientToolCall[] = tone ? [tone] : [];
+      let partialError: string | undefined;
+      const reaction = !toneOnly && 'newsReaction' in output && typeof output.newsReaction === 'string' &&
+        reactions.includes(output.newsReaction) ? output.newsReaction as BadNewsReaction : undefined;
+      const confirmed = 'newsDelivered' in output ? output.newsDelivered === true : !!reaction;
+      if (news && confirmed && 'newsEvidence' in output && typeof output.newsEvidence === 'string' &&
+          explicitNews(c, input.state, input.studentLine, output.newsEvidence)) {
+        calls.push({ name: 'bad_news_received', args: { reaction: reaction ?? c.badNews!.reaction } });
+      }
       if (classify) {
-        if (!('askedAbout' in output) || !Array.isArray(output.askedAbout) ||
-          ('pressed' in output && typeof output.pressed !== 'boolean')) throw new Error('Invalid observer probe fields');
-        const asked = new Set(output.askedAbout);
+        const asked = 'askedAbout' in output && Array.isArray(output.askedAbout) ? new Set(output.askedAbout) : undefined;
         const quotes = 'probeEvidence' in output && output.probeEvidence;
-        const relevant = probeTopics.filter(f => asked.has(f.id));
-        if (relevant.length && (!quotes || typeof quotes !== 'object')) throw new Error('Missing verbatim probe evidence');
+        const relevant = probeTopics.filter(f => asked?.has(f.id));
+        if (!asked || ('pressed' in output && typeof output.pressed !== 'boolean') ||
+            (relevant.length && (!quotes || typeof quotes !== 'object'))) {
+          partialError = 'Invalid observer probe fields';
+          const probe = fallbackProbe(c, input.state, input.studentLine, input.previousStudentLine, recent);
+          if (probe) calls.push(probe);
+        }
         const factIds = relevant.length <= 2 && quotes && typeof quotes === 'object'
           ? relevant.filter(f => {
             const quote: unknown = Object.hasOwn(quotes, f.id) ? Reflect.get(quotes, f.id) : undefined;
             return typeof quote === 'string' && quote.trim().length > 0 && input.studentLine.includes(quote);
           }).map(f => f.id) : [];
-        if (factIds.length) calls.push({ name: 'student_probe', args: { factIds, pressed: 'pressed' in output && output.pressed === true } });
+        if (!partialError && factIds.length) calls.push({ name: 'student_probe', args: { factIds, pressed: 'pressed' in output && output.pressed === true } });
       }
-      if (toneOnly) {
-        const quote = 'newsDelivered' in output && output.newsDelivered === true && 'newsEvidence' in output &&
-          typeof output.newsEvidence === 'string' ? output.newsEvidence : undefined;
-        if (news && explicitNews(c, input.state, input.studentLine, quote)) {
-          calls.push({ name: 'bad_news_received', args: { reaction: c.badNews!.reaction } });
-        }
-        stats.ok++;
-        return calls;
-      }
-      if (!('revealed' in output) || !Array.isArray(output.revealed)) {
-        throw new Error('Invalid observer output');
-      }
-      for (const fact of bookable) {
-        if (output.revealed.some(item => item?.factId === fact.id && typeof item.evidence === 'string' &&
-            item.evidence.trim() && input.line.includes(item.evidence) &&
+      if (!toneOnly && 'revealed' in output && Array.isArray(output.revealed)) {
+        const quotes = output.revealed;
+        for (const fact of bookable) if (quotes.some(item => item?.factId === fact.id && typeof item.evidence === 'string' &&
             spokenFact(fact, input.line, item.evidence))) {
           calls.push({ name: 'reveal_fact', args: { factId: fact.id } });
         }
+      } else if (!toneOnly) {
+        partialError = 'Missing observer fact assessment';
+        calls.push(...keywordFallback(bookable, input.line));
       }
-      if (news && explicitNews(c, input.state, input.studentLine,
-          'newsEvidence' in output && typeof output.newsEvidence === 'string' ? output.newsEvidence : undefined) && 'newsReaction' in output &&
-          typeof output.newsReaction === 'string' && reactions.includes(output.newsReaction)) {
-        calls.push({ name: 'bad_news_received', args: { reaction: output.newsReaction as BadNewsReaction } });
-      }
-      if ('mood' in output && typeof output.mood === 'string' && moods.includes(output.mood)) {
+      if (!toneOnly && 'mood' in output && typeof output.mood === 'string' && moods.includes(output.mood)) {
         calls.push({ name: 'set_mood', args: { mood: output.mood as Mood } });
       }
-      if ('thought' in output && typeof output.thought === 'string' && output.thought.trim()) {
+      if (!toneOnly && 'thought' in output && typeof output.thought === 'string' && output.thought.trim()) {
         calls.push({ name: 'think', args: { text: output.thought.trim().slice(0, 160) } });
       }
-      stats.ok++;
+      if (partialError) {
+        stats.failed++;
+        stats.lastError = partialError;
+        console.warn('[observer] ' + partialError + ' · retained valid assessments');
+      } else stats.ok++;
       return calls;
     } catch (error) {
       const reason = error instanceof SyntaxError ? 'Invalid observer JSON' :

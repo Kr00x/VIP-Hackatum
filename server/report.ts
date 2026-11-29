@@ -1,7 +1,7 @@
 import { isEmpathic } from '../shared/empathy';
 import { encounterOf } from '../shared/encounter';
 import { RUBRIC } from '../shared/rubric';
-import { disclosedFacts, evaluateRubric, sumRubric } from '../shared/rubricDetect';
+import { disclosedFacts, evaluateRubric, newsDelivery, sumRubric } from '../shared/rubricDetect';
 import type { CaseFile, NonverbalSignal, Report, SessionLog, TranscriptTurn } from '../shared/types';
 
 const cueResponse = /\b(?:worr\w*|scar\w*|afraid|nervous|anxious|upset|uncomfortable|bother\w*|feel\w*|hesitat\w*|look(?:ed|ing)? away|fidget\w*|sigh\w*|take your time|hard to talk)\b/i;
@@ -100,7 +100,7 @@ export function heuristicReport(c: CaseFile, log?: Partial<SessionLog> | null): 
   const nonverbalScore = points(nonverbal.filter(item => item.verdict === 'good').length,
     nonverbal.filter(item => item.verdict !== 'neutral').length, 50);
   const cueScore = points(cues.filter(cue => cue.noticed).length, cues.length);
-  const newsDelivered = tools.find(event => event.call.name === 'bad_news_received');
+  const newsDelivered = newsDelivery(c, tools, studentTurns);
   const empatheticTurns = studentTurns.filter(turn => isEmpathic(turn.text));
   const empathyScore = newsDelivered
     ? (empatheticTurns.some(turn => turn.t > newsDelivered.t) ? 100 : empatheticTurns.length ? 50 : 0)
@@ -215,7 +215,7 @@ export function gradeMessages(
     startedAt: log.startedAt, endedAt: log.endedAt, entry: log.entry ?? encounterOf(c).entry,
     screenStaringMs: log.screenStaringMs,
     rubric: rubric.filter(row => row.met !== null).map(({ id, met }) => ({ id, met })),
-    transcript: rows(log.transcript).filter(turn => typeof turn.text === 'string' && !directorNote.test(turn.text))
+    transcript: rows(log.transcript).filter(turn => !turn.interrupted && typeof turn.text === 'string' && !directorNote.test(turn.text))
       .map(({ t, speaker, who, text }) => ({ t, speaker, who, text: text.slice(0, 650) })),
     tools: rows(log.tools),
     actions: rows(log.actions),

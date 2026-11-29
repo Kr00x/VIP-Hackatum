@@ -39,9 +39,13 @@ export function spokenInterruption(text: string, patientLine: string): boolean {
     !(' ' + words(patientLine).join(' ') + ' ').includes(' ' + spoken.join(' ') + ' ');
 }
 
+const name = String.raw`(?!(?:sorry|afraid|worried|here|glad|concerned|not|just)\b)\p{L}[\p{L}'’-]*(?:\s+\p{L}[\p{L}'’-]*){0,2}`;
+const clinicalRole = String.raw`(?:a|an|your|one of the)\s+(?:medical students?|student doctors?|(?:junior )?doctors?|physicians?)\b`;
+const namedRole = new RegExp(String.raw`\bi(?: am|['’]m)\s+${name}(?:\s*[,.;—–-]\s*|\s+and\s+)(?:and\s+)?(?:i(?: am|['’]m)\s+)?${clinicalRole}`, 'iu');
+
 export function verbalActions(text: string, scripted = true): TrustAction[] {
   const actions: TrustAction[] = [];
-  if (/\b(my name is|i(?: am|['’]m) (?:your (?:doctor|student doctor)|(?:dr\.?|doctor)\s+\p{L}+)|let me introduce myself)\b/iu.test(text)) {
+  if (namedRole.test(text) || /\b(my name is|i(?: am|['’]m) (?:your (?:doctor|student doctor)|(?:dr\.?|doctor)\s+\p{L}+)|let me introduce myself)\b/iu.test(text)) {
     actions.push('introduction');
   }
   if (scripted && isEmpathic(text)) actions.push('empathy');

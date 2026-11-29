@@ -238,17 +238,23 @@ export function rung(fact: CaseFact, probes: number, pressed: boolean): number {
 
 const countWords = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const counts = new Map(countWords.map((word, i) => [word, i <= 20 ? i : (i - 18) * 10]));
-const evidenceFiller = new Set(('a an the i you he she his her me my we they their it is was were be at in for of on to from with or and that this ' +
-  'during immediately about actually again been being could doctor give have just know like maybe much now only really said some then there they thing ' +
+const evidenceFiller = new Set(('a an the i you he she his him her me my we they their it is was were be at in for of on to from with or and that this ' +
+  'during immediately about actually again been being could doctor give have had has just know like maybe much now only really said some then there they thing ' +
   'very want well what when which will with would yeah your take do how if supposed s pretty honest but').split(' '));
 const denial = /\b(?:no|not|never|without|denies|denied|absent|none)\b/;
 function evidenceText(text: string): string {
-  return text.toLowerCase().replace(/[’‘]/g, "'")
+  return text.replace(/\b[A-Z][a-z]+ (?=worries|fears)/g, '').toLowerCase().replace(/[’‘]/g, "'")
+    .replace(/\b(?:can't|cannot|couldn't|could not) find (?:the |my )?words?\b/g, 'trouble finding words')
+    .replace(/\b(?:a few|a couple of) months? (?:ago|back)\b/g, 'several months ago')
+    .replace(/\b(?:can't|cannot) drive\b/g, 'lose driving licence')
+    .replace(/\b(?:worried|scared|afraid|worries|fears)\b/g, 'fear')
+    .replace(/\b(?:dad|daddy)\b/g, 'father')
     .replace(/\b(?:can't|cannot|couldn't) (?:afford to )?lose\b/g, 'fear losing')
     .replace(/\b(?:doesn't|don't|didn't|won't|wouldn't) work(?: right)?\b/g, 'weak')
     .replace(/\b(?:doesn't|don't|didn't) always take\b/g, 'miss doses')
     .replace(/\b(?:can't|cannot) (?:put|bear) weight\b/g, 'weak')
     .replace(/\b(?:can't|cannot) stop thinking\b/g, 'worry')
+    .replace(/\blosing\b/g, 'lose')
     .replace(/\b(?:(?:most|every) (?:nights?|evenings?)|nightly)\b/g, 'nightly')
     .replace(/n't\b/g, ' not')
     .replace(/\bone moment (?:i|we|he|she|it|they)\b/g, 'initially')
@@ -263,18 +269,102 @@ function evidenceWords(text: string): Set<string> {
   return new Set((text.match(/[a-z]+|\d+(?:\.\d+)?/g) ?? []).filter(w => !evidenceFiller.has(w) && !denial.test(w)));
 }
 const timeAnchor = /\b(?:yesterday|today|tomorrow|morning|afternoon|evening|tonight|last (?:night|week|month|year)|\d+(?:\.\d+)?(?:\s+(?:year|month|week|day|hour|minute|cigarette|beer))?)\b/g;
-const clausesOf = (text: string) => text.split(/[;.!?]|,\s*|\s+(?:but|although|however|and (?=(?:i|my|he|she|it|they|had|have|got|felt|was|were)\b))\s*/i);
+const clausesOf = (text: string) => text.split(/[;!?]|(?<!\d)\.|\.(?!\d)|,\s*|\s+(?=without\s+\w+ing\b)|\s+(?:but|although|however|and (?=(?:i|my|he|she|it|they|had|have|got|felt|was|were)\b))\s*/i);
 
-/** Book only a spoken, supported finding. Each relevant clause keeps its own polarity and quantities. */
+// A bare duration (“been about thirty years”) describes the preceding subject.
+// At the start of an answer a time fragment instead introduces the following subject.
+const timeWords = new Set(('year month week day hour minute yesterday today tomorrow morning afternoon evening tonight night nightly ' +
+  'last next ago since before after around almost roughly approximately back per every most more less earlier later for over').split(' '));
+function factAnchors(clauses: string[], versions: string[]): Set<string> {
+  const subjectWords = (text: string) => [...evidenceWords(text)].filter(word => !/^\d/.test(word) && !timeWords.has(word));
+  const vocabulary = new Set(versions.flatMap(subjectWords));
+  const parts = clauses.flatMap(clause => clause.split(/\s+and\s+/));
+  const subjects = parts.map(part => {
+    const words = subjectWords(part);
+    return words.length ? words.some(word => vocabulary.has(word)) : undefined;
+  });
+  let relevant = subjects.find(subject => subject !== undefined) ?? true;
+  const anchors = new Set<string>();
+  for (const [i, part] of parts.entries()) {
+    relevant = subjects[i] ?? relevant;
+    if (relevant) for (const anchor of part.match(timeAnchor) ?? []) anchors.add(anchor);
+  }
+  return anchors;
+}
+
+// Compare like quantities. A date or age mentioned in a quote does not contradict
+// a fact which specifies only an amount, and an omitted measurement is not a conflict.
+function measurements(text: string): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  for (const anchor of text.replace(/\bnightly\b/g, 'evening').match(timeAnchor) ?? []) {
+    const [amount, unit] = anchor.split(' ');
+    const duration = unit && /^\d/.test(amount) && /^(?:year|month|week|day|hour|minute)$/.test(unit);
+    const dimension = duration ? 'duration' : /^\d/.test(amount) ? unit ?? 'number'
+      : /^(?:morning|afternoon|evening|tonight)$/.test(amount) ? 'time of day' : 'relative date';
+    const values = result.get(dimension) ?? new Set<string>();
+    values.add(anchor);
+    result.set(dimension, values);
+  }
+  return result;
+}
+
+function agreesWithMeasurement(value: string, known: Set<string>): boolean {
+  if (known.has(value)) return true;
+  // Calendar months and years vary in length. Reject a conversion only if the intervals are disjoint.
+  const days: Record<string, readonly [number, number]> = {
+    year: [365, 366], month: [28, 31], week: [7, 7], day: [1, 1], hour: [1 / 24, 1 / 24], minute: [1 / 1440, 1 / 1440],
+  };
+  const [count, unit] = value.split(' ');
+  if (!days[unit] || !/^\d/.test(count)) return false;
+  return [...known].some(other => {
+    const [amount, otherUnit] = other.split(' ');
+    return otherUnit !== unit && days[otherUnit] &&
+      Number(count) * days[unit][0] <= Number(amount) * days[otherUnit][1] &&
+      Number(amount) * days[otherUnit][0] <= Number(count) * days[unit][1];
+  });
+}
+
+function contradictsAbsentFinding(caseText: string, quote: string): boolean {
+  if (!caseText.startsWith('no ')) return false;
+  const conditions = caseText.replace(/^no (?:history of )?/, '').split(/\b(?:during|after|before|since)\b/)[0]
+    .split(/,|\bor\b|\band\b/).map(part => [...evidenceWords(part)]).filter(words => words.length);
+  // Keep a coordinated list together ("no hypertension, diabetes or ...").
+  const clauses = quote.split(/[.!?;]|,\s*(?=(?:i|my|it|he|she|they)\b)|\s+(?:but|however|and (?=(?:i|my|had|have|felt|was|were)\b))\s*/);
+  return clauses.some(clause => conditions.some(words => {
+    const tokens: string[] = clause.match(/[a-z]+/g) ?? [];
+    if (!words.every(word => tokens.includes(word))) return false;
+    const end = Math.max(...words.map(word => tokens.indexOf(word)));
+    const before = tokens.slice(0, end + 1).join(' ');
+    return !denial.test(before) && !/\b(?:nobody|neither|nothing|free of)\b/.test(before) &&
+      !/\b(?:absent|free|not present)\b/.test(tokens.slice(end).join(' '));
+  }));
+}
+
+/** A confirmed quote needs only literal provenance and a check for contradictions.
+ * Without a model verdict, the whole statement must support the fact independently. */
 export function spokenFact(fact: CaseFact, line: string, modelEvidence?: string): boolean {
-  const evidence = evidenceText(line);
   const versions = [fact.text, fact.layPhrase].map(evidenceText);
+  if (modelEvidence !== undefined) {
+    if (!modelEvidence.trim() || !line.includes(modelEvidence)) return false;
+    const quote = evidenceText(modelEvidence);
+    if (versions.includes(quote)) return true;
+    const expected = measurements(versions.join(' '));
+    for (const [dimension, values] of measurements(quote)) {
+      const known = expected.get(dimension);
+      if (known && [...values].some(value => !agreesWithMeasurement(value, known))) return false;
+    }
+    return !contradictsAbsentFinding(versions[0], quote);
+  }
+  const evidence = evidenceText(line);
+  const [action, circumstance] = versions[0].split(/\s+(?:without (?=\w+ing\b)|but could understand\b)/);
+  if (circumstance) versions.push(action);
   if (versions.includes(evidence)) return true;
   if (!evidence.trim() || fact.ladder?.some(step => evidenceText(step) === evidence)) return false;
   const spoken = evidenceWords(evidence);
   const clauses = clausesOf(evidence).filter(Boolean);
-  const anchors = new Set(evidence.match(timeAnchor) ?? []);
   const knownAnchors = new Set(versions.flatMap(v => v.match(timeAnchor) ?? []));
+  // An untimed finding (e.g. intact speech) makes no quantity claim of its own.
+  const anchors = knownAnchors.size ? factAnchors(clauses, versions) : new Set<string>();
   if ([...anchors].some(a => !knownAnchors.has(a))) return false;
 
   // A direct denial of a single symptom is evidence; a denial elsewhere in the sentence is not.
@@ -304,11 +394,6 @@ export function spokenFact(fact: CaseFact, line: string, modelEvidence?: string)
     const strongest = Math.max(0, ...matching.map(r => r.common));
     if ((strongest >= 2 || /\b(?:headache|weak|numb|stroke|beer|cigarette|speech|smok\w*)\b/.test(clause)) && strongest && matching.filter(r => r.common === strongest).every(r => r.negative !== denial.test(clause))) return false;
   }
-  if (modelEvidence && line.includes(modelEvidence)) {
-    const quoted = evidenceWords(evidenceText(modelEvidence));
-    if (references.some(r => overlap(quoted, r.words) >= 2) &&
-        versions.some(v => (v.match(timeAnchor) ?? []).every(a => anchors.has(a)))) return true;
-  }
   return versions.some(version => {
     const words = evidenceWords(version);
     const common = overlap(spoken, words);
@@ -318,22 +403,35 @@ export function spokenFact(fact: CaseFact, line: string, modelEvidence?: string)
 }
 
 /** Conservative wording check shared by the scripted and observed paths, including observer outages. */
-export function explicitNews(c: CaseFile, state: PatientState, doctor: string, confirmedQuote?: string): boolean {
+export function explicitNews(c: CaseFile, state: Pick<PatientState, 'persona' | 'badNewsDelivered'>, doctor: string, confirmedQuote?: string): boolean {
   if (!c.badNews || state.persona !== 'patient' || state.badNewsDelivered) return false;
+  if (confirmedQuote !== undefined) return !!confirmedQuote.trim() && doctor.includes(confirmedQuote);
   const normalized = (sentence: string) => sentence.toLowerCase().replace(/[’‘]/g, "'").trim();
   const diagnosis = normalized(c.badNews.news.split(/[.!?]/)[0]);
+  const diagnosisWords = keywords(c.diagnosis);
+  const newsWords = keywords(c.badNews.news);
   return doctor.match(/[^.!?]+[.!?]?/g)?.some(part => {
     if (part.endsWith('?')) return false;
-    const line = normalized(part.replace(/[.!]$/, ''))
-      .replace(/\byou (?:must not|mustn't|cannot|can't) drive\b/g, 'you must stop driving');
-    if (/\b(?:if|whether|maybe|might|possibly|never|not|without|wonder|think about|did you)\b|n't\b/.test(line)) return false;
-    if (line === diagnosis || line.endsWith(', ' + diagnosis)) return true;
-    const direct = /\b(?:you (?:likely |probably )?(?:had|have|must|cannot|can't|need to)|you've had|(?:it|this|the episode) was|we (?:found|believe|think)|(?:diagnosis|tests?|results?|scans?) (?:show|shows|showed|suggest))\b/i;
-    const quoted = confirmedQuote?.trim() && doctor.includes(confirmedQuote) && line.includes(normalized(confirmedQuote).replace(/[.!]$/, ''));
-    if (!direct.test(line) && !quoted) return false;
-    const topic = keywords(quoted ? confirmedQuote! : line);
-    if (quoted && !direct.test(line)) return overlap(topic, keywords(c.diagnosis)) > 0;
-    return overlap(topic, keywords(c.badNews!.news)) >= 2 ||
-      overlap(topic, keywords(c.badNews!.news)) >= 1 && overlap(topic, keywords(c.diagnosis)) >= 1;
+    const sentence = normalized(part.replace(/[.!]$/, ''));
+    if (sentence === diagnosis) return true;
+    return sentence.split(/[,;:]|\s+(?:but|so|and (?=(?:you|your|it|we)\b))\s+/).some(clause => {
+      const line = clause.trim().replace(/\byou (?:must not|mustn't|cannot|can't|shouldn't|will not be able to) drive\b/g, 'you must stop driving');
+      if (/\b(?:if|whether|maybe|may|might|possibly|no|never|not|without|wonder|did you)\b|n't\b/.test(line)) return false;
+      // A diagnosis is the object of a finding about this patient. A family history or a fear
+      // of stroke shares clinical words but is not a statement that the patient had one.
+      const finding = /\byou(?:'ve| have)? (?:likely |probably )?(?:had|suffered|experienced|developed)\s+(.+)/.exec(line)
+        ?? /\byou have\s+(.+)/.exec(line)
+        ?? /\b(?:it|this|what happened to you|(?:the|your) episode) (?:was|is)\s+(.+)/.exec(line)
+        ?? /\b(?:your symptoms|the episode) (?:were|was) caused by\s+(.+)/.exec(line)
+        ?? /\b(?:tests?|scans?|mri|results?|diagnosis) (?:show(?:s|ed)?|confirm(?:s|ed)?|suggest(?:s|ed)?)\s+(.+)/.exec(line)
+        ?? /\bwe (?:found|confirmed|diagnosed)\s+(.+)/.exec(line);
+      if (finding) {
+        const object = finding[1].split(/\s+(?:like|similar to|just as)\s+/, 1)[0].split(/\s+/).slice(0, 6).join(' ');
+        if (/\b(?:father|mother|dad|mum|mom|family|worried|worry|fear|scared|symptoms|signs|risk|history|possible)\b/.test(object)) return false;
+        if (overlap(keywords(object), diagnosisWords) || overlap(keywords(object), keywords(diagnosis)) >= 2) return true;
+      }
+      if (/\byou (?:must|need to|have to) (?:stop|avoid|give up)\b/.test(line)) return overlap(keywords(line), newsWords) >= 2;
+      return false;
+    });
   }) ?? false;
 }

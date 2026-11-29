@@ -362,6 +362,7 @@ export interface ObserverContextLine {
 export const CHAT_HISTORY_LIMIT = 60;
 
 export interface TranscriptTurn {
+  interrupted?: boolean; // Last visible subtitle of interrupted playback; not disclosure evidence.
   turnId?: string; // identifies the student's line across asynchronous observations
   t: number;
   speaker: 'student' | 'patient' | 'relative' | 'system';
@@ -461,6 +462,7 @@ export interface Health {
 
 export interface AppEvents {
   'voice:latency': { ms: number };
+  'voice:caption': { responseId: string; speaker: 'patient' | 'relative'; who?: string; text: string };
   'voice:mute': { muted: boolean };
   'voice:status': { state: 'connecting' | 'live' | 'muted' | 'reconnecting' | 'text' | 'closed'; detail?: string };
   'patient:configuration': { scripted: boolean; disclosure: import('./disclosure').DisclosureMode };

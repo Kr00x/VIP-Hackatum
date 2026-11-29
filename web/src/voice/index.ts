@@ -171,6 +171,7 @@ interface RealtimeSession {
   awaitingResponse: boolean;
   inputTurns: Map<string, StudentTurn>;
   previousStudentLine: StudentLine;
+  lastStudentTurn?: StudentTurn;
   recent: ObserverContextLine[];
   audioTurns: StudentTurn[];
   requestEventId?: string;
@@ -183,6 +184,7 @@ interface RealtimeSession {
   activeReply?: SpokenReply;
   replies: Map<string, SpokenReply>;
   playingId?: string;
+  captionId?: string;
   observationSequence: number;
   latestMood: Map<string, number>;
   observedBadNews: boolean;
@@ -192,7 +194,7 @@ type StudentLine = { text?: string; ready: Promise<string>; previous?: StudentLi
 type StudentTurn = {
   id: string; line: StudentLine; previous: StudentLine;
   recent: ObserverContextLine[];
-  complete?: (line: string) => void; timedOut?: boolean; assessed?: boolean;
+  complete?: (line: string) => void; timedOut?: boolean; assessed?: boolean; assessmentComplete?: boolean; superseded?: boolean;
   audible?: boolean;
   pendingProbe?: Extract<PatientToolCall, { name: 'student_probe' }>;
   stoppedAt?: number; stoppedWallTime?: number; latencyMeasured?: boolean; responseStarted?: boolean;
@@ -206,6 +208,7 @@ interface SpokenReply {
   completed: boolean;
   played: boolean;
   playbackStarted?: number;
+  caption?: string;
 }
 
 type ResponseRequest = {
@@ -294,6 +297,7 @@ export function createRealtimeConnection(): PatientConnection {
     const turn = { id, line, previous, recent: session.recent };
     line.previous = previous;
     session.previousStudentLine = line;
+    session.lastStudentTurn = turn;
     // Reserve the spoken position now; ASR may supply its text after a later turn starts.
     session.recent = [...session.recent.slice(-3), { speaker: 'student', get text() { return line.text ?? ''; } }];
     return turn;
@@ -326,12 +330,24 @@ export function createRealtimeConnection(): PatientConnection {
     return observe(session, reply, speaker, line).finally(() => { session.observing--; });
   }
 
+  function assessStudentLine(session: RealtimeSession, turn: StudentTurn | undefined): void {
+    if (!turn?.line.text || turn.assessed || session.mutedInputs.has(turn.id)) return;
+    void observeLine(session, { turn, state: turn.promptState ?? session.promptState, lines: [], relatives: [],
+      completed: false, played: false }, session.persona, '');
+  }
+
+  function recordExplicitNews(session: RealtimeSession, studentLine: string, turn?: StudentTurn): void {
+    if (session.observedBadNews || !explicitNews(session.caseFile, session.state, studentLine)) return;
+    session.observedBadNews = true;
+    emitTool({ name: 'bad_news_received', args: { reaction: session.caseFile.badNews!.reaction }, turnId: turn?.id });
+  }
+
   async function observe(session: RealtimeSession, reply: SpokenReply, speaker: string, line: string): Promise<void> {
     const state = reply.state;
     const sequence = ++session.observationSequence;
     const turn = reply.turn;
     const studentLine = turn?.line.text ?? await turn?.line.ready ?? '';
-    const previousStudentLine = turn?.previous.text ?? await turn?.previous.ready ?? '';
+    const previousStudentLine = turn?.previous.text ?? (session.finishing ? '' : await turn?.previous.ready) ?? '';
     const recent = recentDialogue(turn?.recent ?? session.recent);
     const studentAssessed = Boolean(turn?.assessed || (session.disclosure === 'observer' && line));
     if (!line && studentAssessed) return;
@@ -372,14 +388,13 @@ export function createRealtimeConnection(): PatientConnection {
     } catch (error) {
       if (current !== session) return;
       console.warn('Could not observe Realtime dialogue', error);
-      if (!session.observedBadNews && explicitNews(session.caseFile, session.state, studentLine)) {
-        session.observedBadNews = true;
-        emitTool({ name: 'bad_news_received', args: { reaction: session.caseFile.badNews!.reaction }, turnId: turn?.id });
-      }
+      recordExplicitNews(session, studentLine, turn);
       if (reply.turn && session.disclosure === 'observer' && !studentAssessed) {
         const probe = fallbackProbe(session.caseFile, state, studentLine, previousStudentLine, recent);
         if (probe) publishProbe(reply.turn, probe, speaker);
       }
+    } finally {
+      if (turn && studentLine && !studentAssessed) turn.assessmentComplete = true;
     }
   }
 
@@ -396,7 +411,15 @@ export function createRealtimeConnection(): PatientConnection {
   function discardReply(session: RealtimeSession, id: string): void {
     const reply = session.replies.get(id);
     session.replies.delete(id);
-    if (reply?.playbackStarted !== undefined && performance.now() - reply.playbackStarted >= 1500) acknowledgePlayback(reply);
+    if (reply?.playbackStarted !== undefined && performance.now() - reply.playbackStarted >= 1500) {
+      acknowledgePlayback(reply);
+      if (reply.caption && !session.droppedResponses.has(id)) {
+        const speaker = session.persona === 'patient' ? 'patient' : 'relative';
+        bus.emit('transcript', { t: Date.now(), speaker, ...(speaker === 'relative' && { who: session.persona }),
+          text: reply.caption.trimEnd() + ' —', interrupted: true });
+      }
+    }
+    updateCaption(session, id, reply, '');
     // The student's words were heard even if the patient's answer was cut off.
     if (reply?.turn && session.disclosure !== 'observer') void observeLine(session, reply, session.persona, '');
   }
@@ -404,7 +427,8 @@ export function createRealtimeConnection(): PatientConnection {
   // Generation and WebRTC playback finish independently, in either order.
   function publishReply(session: RealtimeSession, id: string): void {
     const reply = session.replies.get(id);
-    if (!reply?.completed || (reply.lines.length > 0 && !reply.played)) return;
+    if (!reply?.completed || (reply.lines.length > 0 && !reply.played && !(session.finishing && reply.playbackStarted !== undefined))) return;
+    if (session.finishing) acknowledgePlayback(reply);
     session.replies.delete(id);
     for (const line of reply.lines) {
       const { role, who } = modelMessage(session.persona, line);
@@ -422,7 +446,31 @@ export function createRealtimeConnection(): PatientConnection {
 
   function sendEvent(session: RealtimeSession, text: string, respond: boolean): void {
     send(session, { type: 'conversation.item.create', item: textItem('system', text) });
-    if (respond) requestResponse(session);
+    // The next automatic reply already has the cue. A second start would compete with VAD.
+    if (respond && !session.studentSpeaking && !session.audioTurns.length) requestResponse(session);
+  }
+
+  function updateCaption(session: RealtimeSession, id: string, reply: SpokenReply | undefined, text: string): void {
+    if (text) {
+      if (!reply || reply.playbackStarted === undefined || reply.played || text === reply.caption) return;
+      session.captionId = id;
+    } else {
+      if (session.captionId !== id) return;
+      session.captionId = undefined;
+    }
+    if (reply) reply.caption = text;
+    const speaker = session.persona === 'patient' ? 'patient' : 'relative';
+    bus.emit('voice:caption', { responseId: id, speaker, ...(speaker === 'relative' && { who: session.persona }), text });
+  }
+
+  function latestAudioTurn(session: RealtimeSession): StudentTurn | undefined {
+    const waiting = session.audioTurns.splice(0);
+    const latest = waiting.pop();
+    for (const older of waiting) {
+      older.superseded = true;
+      assessStudentLine(session, older);
+    }
+    return latest;
   }
 
   function dropCharacterBreak(session: RealtimeSession, responseId: string, text: string, streaming: boolean): boolean {
@@ -432,6 +480,7 @@ export function createRealtimeConnection(): PatientConnection {
     const t = Date.now();
     const interrupt = streaming && responseId !== session.recoveryResponseId && t - lastTripwireAt >= tripwireCooldownMs;
     session.droppedResponses.set(responseId, interrupt ? 'interrupted' : 'dropped');
+    updateCaption(session, responseId, session.replies.get(responseId), '');
     session.transcriptBuffers.delete(responseId);
     bus.emit('patient:character-break', { t, text });
     if (!interrupt) return true;
@@ -453,6 +502,11 @@ export function createRealtimeConnection(): PatientConnection {
   function close(session: RealtimeSession, reason?: Error): void {
     if (current !== session) return;
     current = undefined;
+    if (session.captionId) updateCaption(session, session.captionId, session.replies.get(session.captionId), '');
+    const last = session.lastStudentTurn;
+    if (session.finishing && last?.line.text && !last.assessmentComplete && !session.mutedInputs.has(last.id)) {
+      recordExplicitNews(session, last.line.text, last);
+    }
     clearTimeout(session.startTimer);
     session.abort.abort(reason);
     session.unmuteListener?.();
@@ -467,13 +521,18 @@ export function createRealtimeConnection(): PatientConnection {
 
   function handleEvent(session: RealtimeSession, event: RealtimeEvent): void {
     const inputEvent = /^input_audio_buffer\.(?:speech_started|speech_stopped|committed)$/.test(event.type);
-    if (inputEvent && microphoneMuted && event.item_id) session.mutedInputs.add(event.item_id);
-    if ((inputEvent && microphoneMuted) || (event.item_id && session.mutedInputs.has(event.item_id))) return;
+    const finishedBeforeMute = event.type === 'input_audio_buffer.committed' && event.item_id !== undefined &&
+      session.inputTurns.get(event.item_id)?.stoppedAt !== undefined;
+    if (inputEvent && microphoneMuted && !finishedBeforeMute) {
+      if (event.item_id) session.mutedInputs.add(event.item_id);
+      return;
+    }
+    if (event.item_id && session.mutedInputs.has(event.item_id)) return;
     switch (event.type) {
       case 'input_audio_buffer.committed':
         if (event.item_id) {
           const turn = audioTurn(session, event.item_id);
-          if (!turn.responseStarted && !session.audioTurns.includes(turn)) session.audioTurns.push(turn);
+          if (!turn.responseStarted && !turn.superseded && !session.audioTurns.includes(turn)) session.audioTurns.push(turn);
           session.awaitingResponse = true;
         }
         break;
@@ -483,10 +542,7 @@ export function createRealtimeConnection(): PatientConnection {
         if (turn?.line.text !== undefined) break;
         turn?.complete?.(line);
         transcript('student', line, undefined, event.item_id, turn?.stoppedWallTime);
-        if (turn?.timedOut && line && !turn.assessed) {
-          void observeLine(session, { turn, state: turn.promptState ?? session.promptState, lines: [], relatives: [],
-            completed: false, played: false }, session.persona, '');
-        }
+        if (turn?.timedOut || turn?.superseded || session.finishing) assessStudentLine(session, turn);
         break;
       }
       case 'response.output_audio_transcript.delta':
@@ -494,7 +550,10 @@ export function createRealtimeConnection(): PatientConnection {
         const id = event.response_id;
         if (!id || !event.delta || session.droppedResponses.has(id)) break;
         const text = (session.transcriptBuffers.get(id) ?? '') + event.delta;
-        if (!dropCharacterBreak(session, id, text, true)) session.transcriptBuffers.set(id, text);
+        if (!dropCharacterBreak(session, id, text, true)) {
+          session.transcriptBuffers.set(id, text);
+          updateCaption(session, id, session.replies.get(id), text);
+        }
         break;
       }
       case 'response.output_audio_transcript.done':
@@ -504,13 +563,14 @@ export function createRealtimeConnection(): PatientConnection {
         if (!id || !text || dropCharacterBreak(session, id, text, false)) break;
         session.audioResponses.add(id);
         session.replies.get(id)?.lines.push(text);
+        updateCaption(session, id, session.replies.get(id), text);
         break;
       }
       case 'response.created': {
         session.responseActive = true;
         session.recoveryResponseId = event.response?.metadata?.character_recovery === 'true' ? event.response.id : undefined;
         const manual = session.sentRequest && (event.response?.metadata?.client_request_id === session.requestEventId || !session.audioTurns.length);
-        const turn = manual ? session.sentRequest?.studentTurn : session.audioTurns.shift();
+        const turn = manual ? session.sentRequest?.studentTurn : latestAudioTurn(session);
         session.activeReply = { turn, state: turn?.promptState ?? session.promptState, lines: [], relatives: [],
           completed: false, played: false };
         if (event.response?.id) session.replies.set(event.response.id, session.activeReply);
@@ -541,7 +601,7 @@ export function createRealtimeConnection(): PatientConnection {
           const turn = audioTurn(session, event.item_id);
           turn.stoppedAt ??= performance.now();
           turn.stoppedWallTime ??= Date.now();
-          if (!turn.responseStarted && !session.audioTurns.includes(turn)) session.audioTurns.push(turn);
+          if (!turn.responseStarted && !turn.superseded && !session.audioTurns.includes(turn)) session.audioTurns.push(turn);
           session.awaitingResponse = true;
         }
         bus.emit('student:speaking', { speaking: session.studentSpeaking, turnId: event.item_id, patientLine });
@@ -558,6 +618,10 @@ export function createRealtimeConnection(): PatientConnection {
           const turn = id ? session.replies.get(id)?.turn : undefined;
           const reply = id ? session.replies.get(id) : undefined;
           if (reply) reply.playbackStarted ??= performance.now();
+          if (id) {
+            updateCaption(session, id, reply, reply?.lines.join(' ') || session.transcriptBuffers.get(id) || '');
+            if (session.finishing) publishReply(session, id);
+          }
           if (turn?.stoppedAt !== undefined && !turn.latencyMeasured) {
             turn.latencyMeasured = true;
             bus.emit('voice:latency', { ms: Math.round(performance.now() - turn.stoppedAt) });
@@ -567,6 +631,7 @@ export function createRealtimeConnection(): PatientConnection {
           if (event.type === 'output_audio_buffer.cleared') discardReply(session, id);
           else {
             const reply = session.replies.get(id);
+            updateCaption(session, id, reply, '');
             if (reply) { reply.played = true; acknowledgePlayback(reply); }
             publishReply(session, id);
           }
@@ -639,6 +704,13 @@ export function createRealtimeConnection(): PatientConnection {
           console.warn('Realtime already has an active response', event.error);
           session.responseActive = true;
           if (session.sentRequest) session.pendingResponses.unshift(session.sentRequest);
+          else {
+            const missed = latestAudioTurn(session);
+            if (missed) {
+              missed.responseStarted = true; // its delayed commit must not be queued again
+              session.pendingResponses.unshift({ studentTurn: missed, retried: true });
+            }
+          }
           session.sentRequest = undefined;
           break;
         }
@@ -662,11 +734,12 @@ export function createRealtimeConnection(): PatientConnection {
     kind: 'realtime',
     async start(caseFile, state, opts) {
       connection.stop();
+      const history = opts?.history?.filter(turn => !turn.interrupted) ?? [];
       const session: RealtimeSession = {
-        caseFile, state, persona: state.persona ?? 'patient', history: opts?.history?.slice() ?? [],
+        caseFile, state, persona: state.persona ?? 'patient', history,
         promptState: state, disclosure: 'observer', replies: new Map(), audioTurns: [], observing: 0, mutedInputs: new Set(),
-        previousStudentLine: { ready: Promise.resolve([...(opts?.history ?? [])].reverse().find(t => t.speaker === 'student')?.text ?? '') },
-        recent: recentDialogue(opts?.history ?? []),
+        previousStudentLine: { ready: Promise.resolve([...history].reverse().find(t => t.speaker === 'student')?.text ?? '') },
+        recent: recentDialogue(history),
         abort: new AbortController(), ready: false,
         studentSpeaking: false, patientSpeaking: false, responseActive: false, queuedEvents: [],
         audioResponses: new Set(), transcriptBuffers: new Map(), droppedResponses: new Map(), toolFollowups: new Set(),
@@ -680,7 +753,7 @@ export function createRealtimeConnection(): PatientConnection {
         if (!session.ready) return;
         if (muted) {
           if (session.activeInputId) session.mutedInputs.add(session.activeInputId);
-          // A committed sentence can still receive its ASR result after muting.
+          // A finished sentence can still receive its commit and ASR result after muting.
           session.audioTurns = session.audioTurns.filter(input => !session.mutedInputs.has(input.id));
           session.pendingResponses = session.pendingResponses.filter(req => !req.studentTurn || !session.mutedInputs.has(req.studentTurn.id));
         }
@@ -821,10 +894,13 @@ export function createRealtimeConnection(): PatientConnection {
       session.finishing = true;
       session.mic?.getAudioTracks().forEach(track => { track.enabled = false; });
       const deadline = performance.now() + 2500;
+      assessStudentLine(session, session.lastStudentTurn);
+      for (const id of session.replies.keys()) publishReply(session, id);
       while (current === session && performance.now() < deadline &&
-          (session.observing || session.replies.size || session.studentSpeaking || session.audioTurns.length ||
+          (session.observing || session.sentRequest || session.pendingResponses.length || session.responseActive ||
+          session.replies.size || session.playingId || session.studentSpeaking || session.audioTurns.length ||
           [...session.inputTurns.values()].some(turn => turn.line.text === undefined && !session.mutedInputs.has(turn.id)))) {
-        await new Promise<void>(resolve => setTimeout(resolve, 25));
+        await new Promise<void>(resolve => setTimeout(resolve, Math.min(25, deadline - performance.now())));
       }
       close(session);
     },
@@ -901,6 +977,7 @@ export function createTextConnection(): PatientConnection {
           if (call.name === 'relative_speak') {
             session.messages.push({ role: 'relative', who: call.args.relative, text: call.args.text });
           }
+          if (call.name === 'reveal_fact' && tool.name === 'reveal_fact' && tool.speaker) call.speaker = tool.speaker;
           emitTool(call.name === 'bad_news_received' && turnId ? { ...call, turnId } : call);
         }
         speak(session, reply.text);
@@ -920,7 +997,7 @@ export function createTextConnection(): PatientConnection {
     kind: 'text',
     async start(caseFile, state, opts) {
       connection.stop();
-      const history = opts?.history ?? [];
+      const history = opts?.history?.filter(turn => !turn.interrupted) ?? [];
       const messages: ChatMessage[] = [];
       for (const { speaker, who, text } of history) {
         if (speaker !== 'system') messages.push({ role: speaker, who, text });

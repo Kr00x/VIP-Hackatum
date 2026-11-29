@@ -1,5 +1,5 @@
 import { relativeById } from '../shared/encounter';
-import { explicitNews, spokenFact, fullFactAvailable, type DisclosureMode } from '../shared/disclosure';
+import { fullFactAvailable, type DisclosureMode } from '../shared/disclosure';
 import { buildInstructions, resolveToolCall } from '../shared/patientPrompt';
 import { PATIENT_TOOLS, toChatTools } from '../shared/patientTools';
 import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall, Report, SessionLog } from '../shared/types';
@@ -8,6 +8,7 @@ import { retrieveChunks } from './rag';
 import { roleBreaks, roleConfusion, stageNote, stripStageDirections } from './keywords';
 import { openingGreeting, relativeInvitation } from './mock';
 import { withNetworkRetry } from './openai';
+import { createObserver, observeSpokenFacts } from './observe';
 import { retrieveGuidelines } from './guidelines';
 import { RUBRIC } from '../shared/rubric';
 import { applies } from '../shared/rubricDetect';
@@ -44,7 +45,7 @@ export async function probeModel(role: string, config: TextConfig): Promise<stri
   }
 }
 
-export function createTextBackend(config: TextConfig) {
+export function createTextBackend(config: TextConfig, observer?: ReturnType<typeof createObserver>) {
   let provider: string | undefined;
   try {
     const url = new URL(config.baseUrl);
@@ -52,6 +53,10 @@ export function createTextBackend(config: TextConfig) {
   } catch {
     // Leave an invalid URL to the request fallback so the server can still start.
   }
+  const observe = observer ?? createObserver({ ...config,
+    key: config.key || (provider === 'api.openai.com' ? process.env.OPENAI_API_KEY?.trim() : undefined),
+    anonymous: Boolean(provider && provider !== 'api.openai.com'),
+  });
 
   async function complete(body: object, timeoutMs = 30_000) {
     const url = new URL(config.baseUrl);
@@ -83,6 +88,71 @@ export function createTextBackend(config: TextConfig) {
     return { text, calls: Array.isArray(message.tool_calls) ? message.tool_calls : [] };
   }
 
+  async function generateReply(c: CaseFile, request: ChatRequest): Promise<ChatResponse> {
+    const opening = openingGreeting(c, request);
+    if (opening) return { text: opening, toolCalls: [], source: 'openai' };
+    const { state } = request;
+    const tools = toChatTools(state.persona);
+    const question = [...request.messages].reverse().find(message => message.role === 'student' && !stageNote.test(message.text))?.text;
+    const chunks = request.rag === true && state.persona === 'patient' && question
+      ? await retrieveChunks(c, state, question) : [];
+    const messages = [
+      { role: 'system', content: buildInstructions(c, state, undefined, chunks, { disclosure: config.disclosure }) },
+      ...request.messages.map(message => {
+        if (stageNote.test(message.text)) return { role: 'system', content: message.text };
+        if (message.role === 'relative') {
+          const name = relativeById(c, message.who ?? '')?.name ?? 'Relative';
+          return { role: 'assistant', content: `(${name} said: ${JSON.stringify(message.text)})` };
+        }
+        return { role: message.role === 'student' ? 'user' : 'assistant', content: message.text };
+      }),
+    ];
+    if (!request.messages.length) messages.push({ role: 'user', content: 'Begin in character if you can speak here.' });
+    const { text, calls } = await complete({ messages, tools });
+    const invitedId = relativeInvitation(c, request)?.id;
+    const toolCalls: PatientToolCall[] = [];
+    const accepted = new Set<unknown>();
+    for (const call of calls) {
+      // Cue refs ("cue1") stand in for withheld fact IDs in the prompt; map them back here.
+      const raw = parseCall(call);
+      const parsed = raw && resolveToolCall(c, raw);
+      if (parsed?.name === 'relative_speak') parsed.args.text = stripStageDirections(parsed.args.text);
+      if (parsed && canEmit(parsed, c, state, toolCalls, config.disclosure ?? 'observer', invitedId)) {
+        toolCalls.push(parsed);
+        accepted.add(call);
+      }
+    }
+    if (!text && toolCalls.some(call => call.name === 'relative_speak')) {
+      return { text: '', toolCalls, source: 'openai' };
+    }
+    let spoken = text;
+    if (!spoken && calls.length) {
+      // Small models often answer with tool calls only. Send the tool results back and ask for the spoken line.
+      try {
+        const followUp = await complete({
+          messages: [
+            ...messages,
+            { role: 'assistant', content: '', tool_calls: calls },
+            ...calls.map((call: unknown, i: number) => ({
+              role: 'tool',
+              tool_call_id: isRecord(call) && typeof call.id === 'string' ? call.id : `call_${i}`,
+              content: JSON.stringify({ ok: accepted.has(call) }),
+            })),
+          ],
+          tools,
+          tool_choice: 'none',
+        }, 20_000);
+        spoken = followUp.text;
+      } catch {
+        // Keep the filler below.
+      }
+    }
+    if (!spoken && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
+    if (!spoken) spoken = toolCalls.some(call => call.name === 'perform_exam') ? 'Like this?' : '…';
+    if (spoken.search(roleBreaks) >= 0) return { text: roleConfusion, toolCalls: [], source: 'openai' };
+    return { text: stripStageDirections(spoken), toolCalls, source: 'openai' };
+  }
+
   return {
     label: provider && provider !== 'api.openai.com' ? `${config.model} (${provider})` : config.model,
 
@@ -92,71 +162,9 @@ export function createTextBackend(config: TextConfig) {
         opts.timeoutMs ?? 30_000);
       return text;
     },
-
+    generateReply,
     async chat(c: CaseFile, request: ChatRequest): Promise<ChatResponse> {
-      const opening = openingGreeting(c, request);
-      if (opening) return { text: opening, toolCalls: [], source: 'openai' };
-      const { state } = request;
-      const tools = toChatTools(state.persona);
-      const question = [...request.messages].reverse().find(message => message.role === 'student' && !stageNote.test(message.text))?.text;
-      const chunks = request.rag === true && state.persona === 'patient' && question
-        ? await retrieveChunks(c, state, question) : [];
-      const messages = [
-        { role: 'system', content: buildInstructions(c, state, undefined, chunks, { disclosure: config.disclosure }) },
-        ...request.messages.map(message => {
-          if (stageNote.test(message.text)) return { role: 'system', content: message.text };
-          if (message.role === 'relative') {
-            const name = relativeById(c, message.who ?? '')?.name ?? 'Relative';
-            return { role: 'assistant', content: `(${name} said: ${JSON.stringify(message.text)})` };
-          }
-          return { role: message.role === 'student' ? 'user' : 'assistant', content: message.text };
-        }),
-      ];
-      if (!request.messages.length) messages.push({ role: 'user', content: 'Begin in character if you can speak here.' });
-      const { text, calls } = await complete({ messages, tools });
-      const invitedId = relativeInvitation(c, request)?.id;
-      const toolCalls: PatientToolCall[] = [];
-      const accepted = new Set<unknown>();
-      for (const call of calls) {
-        // Cue refs ("cue1") stand in for withheld fact IDs in the prompt; map them back here.
-        const raw = parseCall(call);
-        const parsed = raw && resolveToolCall(c, raw);
-        if (parsed?.name === 'bad_news_received' && !explicitNews(c, state, question ?? '')) continue;
-        if (parsed?.name === 'relative_speak') parsed.args.text = stripStageDirections(parsed.args.text);
-        if (parsed && canEmit(parsed, c, state, toolCalls, config.disclosure ?? 'observer', invitedId)) {
-          toolCalls.push(parsed);
-          accepted.add(call);
-        }
-      }
-      const supportedTools = (line: string) => toolCalls.filter(call => call.name !== 'reveal_fact' ||
-        c.facts.some(fact => fact.id === call.args.factId && spokenFact(fact, line)));
-      if (!text && toolCalls.some(call => call.name === 'relative_speak')) return { text: '', toolCalls: supportedTools(''), source: 'openai' };
-      let spoken = text;
-      if (!spoken && calls.length) {
-        // Small models often answer with tool calls only. Send the tool results back and ask for the spoken line.
-        try {
-          const followUp = await complete({
-            messages: [
-              ...messages,
-              { role: 'assistant', content: '', tool_calls: calls },
-              ...calls.map((call: unknown, i: number) => ({
-                role: 'tool',
-                tool_call_id: isRecord(call) && typeof call.id === 'string' ? call.id : `call_${i}`,
-                content: JSON.stringify({ ok: accepted.has(call) }),
-              })),
-            ],
-            tools,
-            tool_choice: 'none',
-          }, 20_000);
-          spoken = followUp.text;
-        } catch {
-          // Keep the filler below.
-        }
-      }
-      if (!spoken && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
-      if (!spoken) spoken = toolCalls.some(call => call.name === 'perform_exam') ? 'Like this?' : '…';
-      if (spoken.search(roleBreaks) >= 0) return { text: roleConfusion, toolCalls: [], source: 'openai' };
-      return { text: spoken, toolCalls: supportedTools(stripStageDirections(spoken)), source: 'openai' };
+      return observeSpokenFacts(observe, c, request, await generateReply(c, request));
     },
 
     async grade(c: CaseFile, log: SessionLog, baseline: Report): Promise<Report> {
@@ -250,8 +258,7 @@ function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previo
       return c.exam.some(finding => finding.test === test);
     }
     case 'bad_news_received':
-      return !state.badNewsDelivered && c.badNews?.reaction === call.args.reaction &&
-        !previous.some(item => item.name === 'bad_news_received');
+      return false; // Only the parallel observer assesses the doctor's words.
     default:
       return true;
   }

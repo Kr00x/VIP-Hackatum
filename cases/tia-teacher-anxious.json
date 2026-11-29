@@ -24,6 +24,16 @@
     "age": 58,
     "sex": "F",
     "occupation": "Primary-school teacher",
+    "lifeStory": [
+      "Margaret was born on 22 June 1968.",
+      "She lives in a small semi-detached house with a garden in Richmond.",
+      "She is divorced and shares the house with her cat, Pickle.",
+      "She teaches a class of seven- and eight-year-olds at a primary school ten minutes' walk from her house.",
+      "Her grown-up daughter, Emily, lives an hour away and phones most evenings.",
+      "Her GP is Dr Priya Nair, who sent her to this clinic.",
+      "She keeps a notebook of the birds that visit her garden.",
+      "She came to the clinic on the bus by herself, and Emily wants a call as soon as the appointment is over."
+    ],
     "personality": "Anxious and chatty. She over-explains small details and asks questions while trying to make sense of what happened.",
     "speechStyle": "Quick conversational sentences with little asides and worried follow-up questions.",
     "avatar": { "url": "/avatars/margaret.glb", "body": "F" },
@@ -77,7 +87,7 @@
     {
       "id": "hypertension",
       "category": "history",
-      "text": "Has a history of hypertension.",
+      "text": "Has a history of hypertension for a few years.",
       "layPhrase": "My GP says my blood pressure's high. It's been a few years now, I think.",
       "disclose": { "type": "on_ask" }
     },

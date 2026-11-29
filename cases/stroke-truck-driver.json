@@ -25,6 +25,16 @@
     "age": 62,
     "sex": "M",
     "occupation": "Long-haul truck driver",
+    "lifeStory": [
+      "Frank was born on 3 May 1964.",
+      "He lives in a small terraced house on the edge of Millbrook.",
+      "He lives with his wife Linda, who works part-time in a bakery.",
+      "He has driven for the same haulage firm since his late twenties and takes pride in deliveries that turn up on time.",
+      "He has a grown-up son, Tom; they have lost touch, and Frank is polite about him but keeps his own business private.",
+      "His family doctor is Dr Susan Whitaker in Millbrook.",
+      "He collects road maps and keeps one from every region he has driven through.",
+      "Linda brought him to the hospital yesterday; his truck is parked at the depot and his boss is waiting to hear about his next run."
+    ],
     "personality": "Dry humour, downplays symptoms, and prides himself on being dependable at work.",
     "speechStyle": "Short, plain sentences. Answers serious questions with a quick joke when he's uncomfortable.",
     "avatar": { "url": "/avatars/frank.glb", "body": "M" },
@@ -87,7 +97,7 @@
       "category": "social",
       "text": "Smokes 20 cigarettes a day and has done so for 30 years.",
       "layPhrase": "A pack a day. Been about thirty years now, give or take.",
-      "ladder": ["Not really. Now and then.", "A few a day, maybe. Not many."],
+      "ladder": ["Now and then.", "A few a day, maybe more. I don't really count."],
       "disclose": { "type": "on_ask" }
     },
     {
@@ -95,7 +105,7 @@
       "category": "social",
       "text": "Drinks about four beers every evening.",
       "layPhrase": "Four beers most nights. Yeah, pretty much every night, if I'm honest.",
-      "ladder": ["I'll have a beer to unwind sometimes.", "I usually have something after work. Depends on the evening."],
+      "ladder": ["I'll have a beer to unwind.", "I usually have something after work. I don't really keep track."],
       "disclose": { "type": "trust", "min": 70 }
     },
     {

@@ -70,11 +70,22 @@
     "name": "Hannah Collins",
     "age": 39,
     "sex": "F",
-    "occupation": "Unknown",
+    "occupation": "Library assistant",
+    "lifeStory": [
+      "Hannah was born on 8 April 1987.",
+      "She lives in a cottage with a garden on a quiet lane in the small market town of Ashford.",
+      "She lives with her husband, Ben, who is a carpenter.",
+      "She works weekday mornings at the town library, where she is usually the one answering other people's questions.",
+      "Her family doctor is Dr Grace Okafor, whose small surgery is round the corner from the library.",
+      "On Sundays she bakes bread at home with the radio on.",
+      "Ben had been away for a few days helping his sister Ruth move house, and Hannah has been told that the two of them found her at home.",
+      "Ben has gone home to pack her a bag and is waiting for her to ring."
+    ],
     "personality": "Calm and cooperative, but a bit embarrassed about being confused and needing repeated questions.",
     "speechStyle": "Polite, brief, and slightly self-conscious. Answers clearly when prompted but may apologise for being slow to respond.",
     "avatar": {
-      "url": "/avatars/julia.glb",
+      "url": "/avatars/woman30.glb",
+      "look": "hannah",
       "body": "F"
     },
     "voice": "sage",
@@ -139,8 +150,8 @@
       "id": "smoking",
       "category": "social",
       "text": "Has an 18 pack-year smoking history.",
-      "layPhrase": "I smoked for years—about 18 pack-years altogether.",
-      "ladder": ["I did smoke a little back then.", "It went on for longer than I usually like to admit."],
+      "layPhrase": "I've smoked over the years. All told, it comes to about a pack a day for 18 years.",
+      "ladder": ["I have smoked a bit, yes. I'm not proud of it.", "It adds up to more than I usually like to admit."],
       "disclose": {
         "type": "on_ask"
       }
@@ -177,7 +188,7 @@
       "id": "family_ttp",
       "category": "family",
       "text": "Brother was diagnosed with thrombotic thrombocytopenic purpura.",
-      "layPhrase": "My brother had something called thrombotic thrombocytopenic purpura.",
+      "layPhrase": "My brother had a rare blood condition, something called TTP.",
       "disclose": {
         "type": "trust",
         "min": 70
@@ -220,7 +231,7 @@
     },
     {
       "test": "follow_finger",
-      "finding": "There is a left homonymous hemianopsia.",
+      "finding": "No gaze palsy is reported. Visual fields, checked separately, show a left homonymous hemianopsia.",
       "deficit": "none"
     },
     {
@@ -240,7 +251,7 @@
   ],
   "badNews": {
     "severe": true,
-    "news": "The tests suggest strokes affecting both sides of the brain's blood supply, with a new stroke on the right and older strokes on the left. The large arteries in the neck on both sides are blocked, so the brain is relying on smaller collateral vessels.",
+    "news": "The tests suggest you have had strokes on both sides of your brain, with a new stroke on the right and older strokes on the left. The large arteries on both sides of your neck are blocked, so your brain is relying on smaller backup vessels.",
     "reaction": "silence",
     "question": "The patient falls quiet after hearing this. How should you interpret that reaction?",
     "options": [

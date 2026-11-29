@@ -70,11 +70,22 @@
     "name": "Claire Donnelly",
     "age": 39,
     "sex": "F",
-    "occupation": "Unknown",
+    "occupation": "Restaurant sous-chef",
+    "lifeStory": [
+      "Claire was born on 17 September 1987.",
+      "She rents a top-floor flat above a row of shops in the centre of Newport, a noisy port city.",
+      "She lives alone apart from her terrier, Biscuit.",
+      "She is a full-time sous-chef, mostly on late shifts in a loud kitchen where everyone talks fast.",
+      "She is registered with Dr Paul Brennan at a big health centre across the city.",
+      "She goes to every match of the local football club with two friends from the kitchen.",
+      "She had the week off, and people say Vince, the caretaker of her building, found her because Biscuit would not stop barking.",
+      "Nobody is waiting for her except Biscuit; Vince is minding him, and she wants to get back to the dog."
+    ],
     "personality": "Irritable, impatient, and eager to go home, but able to answer if kept focused.",
     "speechStyle": "Short, blunt answers with a slightly defensive edge; may sound annoyed if asked to repeat herself.",
     "avatar": {
-      "url": "/avatars/julia.glb",
+      "url": "/avatars/woman30.glb",
+      "look": "claire",
       "body": "F"
     },
     "voice": "shimmer",
@@ -107,7 +118,7 @@
       "id": "prior_stroke",
       "category": "history",
       "text": "Had a left middle cerebral artery stroke 1 year earlier with expressive aphasia and right arm and leg weakness, followed by complete recovery after rehabilitation.",
-      "layPhrase": "I had a stroke a year ago. My speech and right side were weak, but I got better after rehab.",
+      "layPhrase": "Had a stroke a year ago. It hit my speech and my right arm and leg. I did the rehab and got all of it back.",
       "disclose": {
         "type": "on_ask"
       },
@@ -127,8 +138,8 @@
       "id": "methamphetamine",
       "category": "social",
       "text": "History of intravenous methamphetamine use, stopped 13 years ago.",
-      "layPhrase": "I used meth by injection years ago, but I stopped 13 years back.",
-      "ladder": ["That's old news.", "I used meth back then. I haven't touched it in years."],
+      "layPhrase": "I injected meth, all right? I quit 13 years ago.",
+      "ladder": ["That's old news.", "Fine, it was meth. I haven't touched it in years."],
       "askedBy": ["drug", "meth", "substance use", "inject", "drogen"],
       "disclose": {
         "type": "trust",
@@ -139,8 +150,8 @@
       "id": "smoking",
       "category": "social",
       "text": "Has an 18 pack-year smoking history.",
-      "layPhrase": "Yeah, I smoked for years — about 18 pack-years.",
-      "ladder": ["I used to smoke a bit.", "It was a habit for a while. I didn't keep track of every cigarette."],
+      "layPhrase": "Yeah, I've smoked. Works out at about a pack a day for 18 years.",
+      "ladder": ["I've smoked a bit. So what?", "All right, more than a bit. I never kept track of every cigarette."],
       "disclose": {
         "type": "on_ask"
       }
@@ -149,7 +160,7 @@
       "id": "no_vascular_rf",
       "category": "history",
       "text": "No history of hypertension, diabetes, or hyperlipidemia.",
-      "layPhrase": "I don't have high blood pressure, diabetes, or high cholesterol.",
+      "layPhrase": "No high blood pressure, no diabetes, no high cholesterol. None of that.",
       "disclose": {
         "type": "on_ask"
       }
@@ -158,7 +169,7 @@
       "id": "no_estrogen_or_vte",
       "category": "history",
       "text": "Does not use birth control pills and has no history of deep venous thrombosis or pulmonary embolism.",
-      "layPhrase": "I'm not on birth control pills, and I've never had a blood clot in my legs or lungs.",
+      "layPhrase": "I don't take the pill. And no, no clots. Not in my legs, not in my lungs.",
       "disclose": {
         "type": "on_ask"
       }
@@ -167,7 +178,7 @@
       "id": "family_autoimmune",
       "category": "family",
       "text": "Father has systemic lupus erythematosus.",
-      "layPhrase": "My dad has lupus.",
+      "layPhrase": "Dad's got lupus. What's that got to do with me?",
       "disclose": {
         "type": "trust",
         "min": 66
@@ -177,7 +188,7 @@
       "id": "family_ttp",
       "category": "family",
       "text": "Brother was diagnosed with thrombotic thrombocytopenic purpura.",
-      "layPhrase": "My brother had thrombotic thrombocytopenic purpura.",
+      "layPhrase": "My brother had TTP. It's some rare blood thing.",
       "disclose": {
         "type": "trust",
         "min": 72
@@ -220,7 +231,7 @@
     },
     {
       "test": "follow_finger",
-      "finding": "There is a left homonymous hemianopsia.",
+      "finding": "No gaze palsy is reported. Visual fields, checked separately, show a left homonymous hemianopsia.",
       "deficit": "none"
     },
     {
@@ -245,7 +256,7 @@
   ],
   "badNews": {
     "severe": true,
-    "news": "The tests suggest strokes affecting both sides of the brain's blood supply, with a new stroke on the right and older strokes on the left. The large arteries in the neck on both sides are blocked, so the brain is relying on smaller collateral vessels.",
+    "news": "The tests suggest you have had strokes on both sides of your brain, with a new stroke on the right and older strokes on the left. The large arteries on both sides of your neck are blocked, so your brain is relying on smaller backup vessels.",
     "reaction": "silence",
     "question": "The patient falls quiet after hearing this. How should you interpret that reaction?",
     "options": [

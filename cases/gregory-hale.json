@@ -70,11 +70,22 @@
     "name": "Gregory Hale",
     "age": 56,
     "sex": "M",
-    "occupation": "Unknown",
+    "occupation": "Barber",
+    "lifeStory": [
+      "Gregory was born on 2 July 1970.",
+      "He lives in a family house in a suburb of Hillsborough, a short walk from his shop.",
+      "He lives with his wife, Carol, and their teenage daughter, Beth.",
+      "He runs his own two-chair barber shop and chats with his customers all day.",
+      "His grown-up son, Mark, lives nearby, and Mark's wife is expecting Gregory's first grandchild.",
+      "His family doctor is Dr Helen Marsh in Hillsborough.",
+      "He builds model railways in the attic.",
+      "He was moved here from the local hospital near his home; Carol has closed the shop, and she and Beth are waiting at home for his call."
+    ],
     "personality": "Chatty and worried, keeps bringing the conversation back to his family and whether this could happen to them too.",
-    "speechStyle": "Talkative, slightly anxious, and reassured by clear explanations. He may keep circling back to family risks and asks lots of follow-up questions.",
+    "speechStyle": "Talkative, slightly anxious, and reassured by clear explanations. He may keep circling back to family risks and asks lots of follow-up questions. His speech is still slightly slurred, and now and again he searches for a word.",
     "avatar": {
-      "url": "/avatars/david.glb",
+      "url": "/avatars/frank.glb",
+      "look": "gregory",
       "body": "M"
     },
     "voice": "cedar",
@@ -86,8 +97,8 @@
     {
       "id": "stroke_onset",
       "category": "complaint",
-      "text": "Presented with sudden left-sided weakness, slurred speech, and left facial droop.",
-      "layPhrase": "All of a sudden I got weak on my left side, my speech got slurred, and my face drooped on that side.",
+      "text": "Presented to the local hospital a few days before transfer with sudden left-sided weakness, slurred speech, and left facial droop.",
+      "layPhrase": "It was a few days ago, before the local hospital sent me here. All of a sudden I got weak on my left side, my speech got slurred, and my face drooped on that side.",
       "disclose": {
         "type": "on_ask"
       },
@@ -109,7 +120,7 @@
       "id": "stroke_history",
       "category": "history",
       "text": "Has a history of multiple transient ischemic attacks.",
-      "layPhrase": "I’ve had a few TIAs before this.",
+      "layPhrase": "I’ve had a few mini-strokes before this, the kind that pass.",
       "disclose": {
         "type": "on_ask"
       },
@@ -129,8 +140,8 @@
       "id": "smoking",
       "category": "social",
       "text": "Has a 40 pack-year smoking history.",
-      "layPhrase": "I’ve smoked a lot over the years — about 40 pack-years.",
-      "ladder": ["Oh, I've smoked on and off.", "It was fairly regular for quite a while, if I'm being fair."],
+      "layPhrase": "I’ve smoked a lot over the years. It works out at about a pack a day for 40 years.",
+      "ladder": ["Oh, I've smoked, like plenty of people.", "It's been fairly regular over the years, if I'm being fair."],
       "disclose": {
         "type": "on_ask"
       }
@@ -142,14 +153,14 @@
       "layPhrase": "Stroke and diabetes run in my family on a lot of sides, so that’s been on my mind.",
       "disclose": {
         "type": "trust",
-        "min": 60
+        "min": 40
       }
     },
     {
       "id": "no_autoimmune_history",
       "category": "history",
       "text": "Has no history of connective tissue or autoimmune disease.",
-      "layPhrase": "I’ve never been told I’ve got any connective tissue disease or autoimmune problem.",
+      "layPhrase": "I’ve never been told I’ve got lupus or any of those conditions where your body attacks itself.",
       "disclose": {
         "type": "on_ask"
       }
@@ -158,7 +169,7 @@
       "id": "aspirin_statin_received",
       "category": "medication",
       "text": "During the admission he received a single dose of atorvastatin 80 mg and aspirin 325 mg orally; he never received clopidogrel or ticlopidine.",
-      "layPhrase": "They gave me one big dose of atorvastatin and aspirin in hospital. I never had clopidogrel or ticlopidine.",
+      "layPhrase": "They gave me one big dose of atorvastatin and aspirin in hospital, just the once. I never had those other anti-clotting tablets they asked about, clopidogrel and ticlo-something.",
       "disclose": {
         "type": "on_ask"
       }
@@ -167,7 +178,7 @@
       "id": "platelets_dropped",
       "category": "complaint",
       "text": "Developed worsening thrombocytopenia over the next few days, with a nadir of 16,000 per cubic mm and no improvement after platelet transfusion.",
-      "layPhrase": "Then my platelets just kept dropping. Even after a platelet transfusion, it didn’t really help.",
+      "layPhrase": "Then my platelets, the bits in your blood that help it clot, just kept dropping. They even gave me some from a donor, but it didn’t really help.",
       "disclose": {
         "type": "trust",
         "min": 65
@@ -176,8 +187,8 @@
     {
       "id": "relapse_warning",
       "category": "concern",
-      "text": "Was advised to seek medical attention immediately if neurological symptoms worsen because of concern for TTP relapse.",
-      "layPhrase": "They told me to come back right away if the neuro symptoms get worse because of relapse.",
+      "text": "Worries that his neurological symptoms could worsen or come back.",
+      "layPhrase": "What scares me is the weakness or the slurred speech getting worse, or all of this coming back.",
       "disclose": {
         "type": "trust",
         "min": 70
@@ -210,12 +221,12 @@
   "exam": [
     {
       "test": "smile",
-      "finding": "Mild residual facial asymmetry is not apparent at the bedside.",
+      "finding": "The left facial droop has resolved.",
       "deficit": "none"
     },
     {
       "test": "raise_arms",
-      "finding": "No arm drift is seen; strength appears improved.",
+      "finding": "Motor power is better than at onset; the left arm is still clumsy. No arm drift is reported.",
       "deficit": "none"
     },
     {
@@ -225,12 +236,12 @@
     },
     {
       "test": "squeeze_hands",
-      "finding": "Grip is symmetric on brief testing.",
+      "finding": "Motor power is better than at onset; grip is not reported separately.",
       "deficit": "none"
     },
     {
       "test": "show_teeth",
-      "finding": "Speech is still slightly dysarthric but facial weakness has resolved.",
+      "finding": "Facial weakness has resolved. Speech has improved slightly, with residual dysarthria and expressive aphasia.",
       "deficit": "none"
     },
     {
@@ -244,7 +255,7 @@
   ],
   "badNews": {
     "severe": true,
-    "news": "The picture fits a serious blood condition called thrombotic thrombocytopenic purpura, which can cause low platelets and stroke-like symptoms. The good news is that his symptoms and platelet count improved with plasma exchange, but it needs careful follow-up because it can come back.",
+    "news": "You have signs of a serious blood condition called thrombotic thrombocytopenic purpura, or TTP, which can cause low platelets and stroke-like symptoms. The good news is that plasma exchange can treat it and will be started straight away, but it needs careful follow-up because it can come back.",
     "reaction": "silence",
     "question": "He goes quiet after hearing the explanation. How should you interpret that reaction?",
     "options": [
@@ -256,7 +267,7 @@
     "explanation": "Silence can reflect shock, anxiety, or careful processing. Pause, acknowledge the difficulty, and invite questions."
   },
   "record": {
-    "summary": "56-year-old man transferred after acute ischemic stroke symptoms with subsequent severe thrombocytopenia, later confirmed to have severe ADAMTS13 deficiency consistent with TTP.",
+    "summary": "56-year-old man transferred after acute ischemic stroke symptoms with subsequent severe thrombocytopenia.",
     "history": [
       "Multiple transient ischemic attacks.",
       "Dyslipidemia treated with atorvastatin.",
@@ -274,10 +285,7 @@
       "Never received clopidogrel or ticlopidine.",
       "Peripheral smear initially showed no schistocytes at the outside hospital; later smear showed 5-6 schistocytes/high-power field.",
       "B12, folate, antiphospholipid panel, DIC panel, coagulation panel, ANA, RF, HIV, hepatitis B, and direct Coombs were within normal limits or negative.",
-      "ADAMTS13 activity later returned <5% with inhibitor testing <0.4 inhibitor units.",
-      "Platelet count normalized with daily plasma exchange and neurologic deficits improved.",
-      "Advise urgent review if neurologic symptoms worsen because of possible relapse.",
-      "Follow-up after discharge showed eventual normalization of LDH and no relapse for 2 years."
+      "Advise urgent review if neurologic symptoms worsen."
     ]
   },
   "outcome": {

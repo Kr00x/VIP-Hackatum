@@ -26,6 +26,16 @@
     "age": 62,
     "sex": "M",
     "occupation": "Long-haul truck driver",
+    "lifeStory": [
+      "Frank was born on 3 May 1964.",
+      "He lives in a small terraced house on the edge of Millbrook.",
+      "He lives with his wife Linda, who works part-time in a bakery.",
+      "He has driven for the same haulage firm since his late twenties and takes pride in deliveries that turn up on time.",
+      "He has a grown-up son, Tom; they have lost touch, and Frank is polite about him but keeps his own business private.",
+      "His family doctor is Dr Susan Whitaker in Millbrook.",
+      "He collects road maps and keeps one from every region he has driven through.",
+      "Linda brought him to the hospital yesterday; his truck is parked at the depot and his boss is waiting to hear about his next run."
+    ],
     "personality": "Dry humour, downplays symptoms, and prides himself on being dependable at work.",
     "speechStyle": "Short, plain sentences. Answers serious questions with a quick joke when he's uncomfortable.",
     "avatar": { "url": "/avatars/frank.glb", "body": "M" },
@@ -78,7 +88,7 @@
       "category": "medication",
       "text": "Stopped taking his prescribed blood thinner several months ago without consulting his clinician.",
       "layPhrase": "The blood thinner? I stopped taking it a few months back. I felt fine, so I figured I'd be all right.",
-      "ladder": ["I'm a bit hit or miss with taking it.", "I've missed more doses than I've taken lately."],
+      "ladder": ["I've let that slide a bit.", "I've let it slide more than I'd like to admit."],
       "askedBy": ["blood thinner", "anticoagul", "apixaban", "warfarin", "rivaroxaban", "medication", "tablet", "pill", "blutverdünn"],
       "disclose": { "type": "trust", "min": 55 },
       "critical": true
@@ -88,7 +98,7 @@
       "category": "social",
       "text": "Smokes 20 cigarettes a day and has done so for 30 years.",
       "layPhrase": "A pack a day. Been about thirty years now, give or take.",
-      "ladder": ["I light up here and there.", "More when I'm on the road. A few most days, I suppose."],
+      "ladder": ["I light up here and there.", "More when I'm on the road. Most days, I suppose."],
       "disclose": { "type": "on_ask" }
     },
     {

@@ -28,7 +28,7 @@ Facts linked by `sourceChunks.factIds`:
 
 Facts linked by `sourceChunks.factIds`:
 
-- `stroke_onset`: Presented with sudden left-sided weakness, slurred speech, and left facial droop.
+- `stroke_onset`: Presented to the local hospital a few days before transfer with sudden left-sided weakness, slurred speech, and left facial droop.
 - `current_residuals`: At transfer he still had clumsiness in his left arm, but was able to carry out daily activities with minimal difficulty.
 - `stroke_history`: Has a history of multiple transient ischemic attacks.
 - `dyslipidemia`: Has dyslipidemia and was taking atorvastatin before admission.
@@ -37,7 +37,7 @@ Facts linked by `sourceChunks.factIds`:
 - `no_autoimmune_history`: Has no history of connective tissue or autoimmune disease.
 - `aspirin_statin_received`: During the admission he received a single dose of atorvastatin 80 mg and aspirin 325 mg orally; he never received clopidogrel or ticlopidine.
 - `platelets_dropped`: Developed worsening thrombocytopenia over the next few days, with a nadir of 16,000 per cubic mm and no improvement after platelet transfusion.
-- `relapse_warning`: Was advised to seek medical attention immediately if neurological symptoms worsen because of concern for TTP relapse.
+- `relapse_warning`: Worries that his neurological symptoms could worsen or come back.
 
 
 ### Sudden Left-Sided Weakness (`hannah-collins`)

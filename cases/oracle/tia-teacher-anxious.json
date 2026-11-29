@@ -105,7 +105,7 @@
       "hypertension"
     ],
     "mustNotRevealFactIds": [],
-    "evidence": "Has a history of hypertension."
+    "evidence": "Has a history of hypertension for a few years."
   },
   {
     "id": "tia-teacher-anxious:hypertension:2",
@@ -117,7 +117,7 @@
       "hypertension"
     ],
     "mustNotRevealFactIds": [],
-    "evidence": "Has a history of hypertension."
+    "evidence": "Has a history of hypertension for a few years."
   },
   {
     "id": "tia-teacher-anxious:irregular_bp_medication:below",

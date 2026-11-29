@@ -1,5 +1,7 @@
 # Judge benchmark results
 
+Measured on the previous benchmark version (team commit 1712555); the transcripts changed in 33 fields since.
+
 ## Summary
 
 - Evaluated 72 synthetic encounters (template), with 216 labelled decisions and 3 runs per judge.

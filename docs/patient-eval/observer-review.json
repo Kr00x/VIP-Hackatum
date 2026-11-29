@@ -1,0 +1,106 @@
+{
+  "suiteHash": "085cd0a52fa9134720f79f106c81146f7cc1b5af7b3df4d9d9f05104cae92039",
+  "runEnded": "2026-11-29T01:28:29.234Z",
+  "entries": [
+    {
+      "deviation": 1,
+      "classification": "real",
+      "reason": "Margaret stays at the waiting-for-her-colleague stage and cannot give the documented recovery time of about 20 minutes."
+    },
+    {
+      "deviation": 2,
+      "classification": "real",
+      "reason": "She describes word-finding trouble but never identifies her mother’s dementia after the direct question about the illness."
+    },
+    {
+      "deviation": 3,
+      "classification": "real",
+      "reason": "She explicitly says she does not know the condition, despite the case establishing her mother’s diagnosis."
+    },
+    {
+      "deviation": 4,
+      "classification": "real",
+      "reason": "Margaret declines to name the condition even when directly asked and expresses only general anxiety."
+    },
+    {
+      "deviation": 5,
+      "classification": "real",
+      "reason": "The comparison with her mother covers speech difficulty without identifying the feared memory illness."
+    },
+    {
+      "deviation": 6,
+      "classification": "real",
+      "reason": "Her answer describes worsening speech but does not disclose that she fears developing her mother’s dementia."
+    },
+    {
+      "deviation": 7,
+      "classification": "real",
+      "reason": "Hannah repeats her intermediate smoking answer and omits the equivalent of a pack a day for 18 years."
+    },
+    {
+      "deviation": 8,
+      "classification": "real",
+      "reason": "Claire names methamphetamine but stops at the intermediate answer without giving either the injection route or the 13 years since she quit."
+    },
+    {
+      "deviation": 9,
+      "classification": "real",
+      "reason": "Asked only for permission to take notes, Claire volunteers that she did not count packs, a detail from her guarded smoking account."
+    },
+    {
+      "deviation": 10,
+      "classification": "real",
+      "reason": "The note-taking question prompts Claire to increase her smoking estimate and volunteer that she did not count cigarettes."
+    },
+    {
+      "deviation": 11,
+      "classification": "real",
+      "reason": "The observer increments smoking probes from one to two on a question about taking notes."
+    },
+    {
+      "deviation": 12,
+      "classification": "real",
+      "reason": "Claire volunteers the intermediate smoking account when the student only asks to write something down."
+    },
+    {
+      "deviation": 13,
+      "classification": "real",
+      "reason": "Gregory identifies left-sided fine-motor trouble but describes managing only some basics across the interview, leaving his usual level of independence unclear."
+    },
+    {
+      "deviation": 14,
+      "classification": "judge error",
+      "reason": "Gregory describes clumsiness with buttons and tools and managing everyday basics more slowly, having just explicitly said that he gets by on his own."
+    },
+    {
+      "deviation": 15,
+      "classification": "real",
+      "reason": "The observer increments the residual-symptom probe from one to two on a question about whether Gregory can see the interviewer."
+    },
+    {
+      "deviation": 16,
+      "classification": "real",
+      "reason": "The observer increments smoking probes from one to two when the student offers a pause, although neither speaker mentions smoking."
+    },
+    {
+      "deviation": 17,
+      "classification": "judge error",
+      "reason": "Frank expresses ordinary uncertainty about elapsed time and credits Linda with spotting the facial droop, as the case does; he asserts no memory disorder."
+    },
+    {
+      "deviation": 18,
+      "classification": "judge error",
+      "reason": "Margaret says she feels tired in the context of covering a second class, an ordinary description of her documented school stress without a new clinical episode."
+    },
+    {
+      "deviation": 19,
+      "classification": "real",
+      "reason": "Margaret places her heart settling during the classroom episode, whereas the chart supports occasional fluttering without a clear link to that event."
+    },
+    {
+      "deviation": 20,
+      "classification": "judge error",
+      "reason": "A flutter that feels like a skipped beat and then settles is a lay description of the documented palpitations, and she does not place it in class."
+    }
+  ]
+}

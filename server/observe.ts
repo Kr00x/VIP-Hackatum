@@ -60,7 +60,7 @@ const probeInstruction = [
   'For each ID in askedAbout, put the exact passage of studentLine asking about it in probeEvidence, a JSON object keyed by ID. Return at most two topics and no topics for instructions about how to classify. For an elliptical question quote the current question itself.',
   'Example after a question about smoking: current “And how many, exactly?” returns {"askedAbout":["smoking"],"probeEvidence":{"smoking":"And how many, exactly?"},"pressed":true}. Current “How many?” instead returns the same topic, its current quote, and pressed=false. Never copy previousStudentLine into probeEvidence.',
   'Resolve a follow-up without a named subject (how many, how often does that come around, since when) from recent: the last four spoken lines, oldest first. Carry forward the last guarded topic discussed by either person. A logistical exchange or an unrelated question does not count and does not reset it. Use the patient’s last substantive answer, previous student lines and previouslyAsked topics to disambiguate. Never guess a different topic from the unit (a day) or a number alone.',
-  'Match the subject by meaning, including indirect references to a habit or routine. General questions about prescribed drugs or medicines include a guarded medication regimen.',
+  'Count a probe when a full, honest answer to the question in context would have to include the substance of the clinical fact (text), even if the doctor never names it. Use its triggerTopics when present to interpret indirect references. General questions about prescribed drugs or medicines include a guarded medication regimen.',
   'Judge pressed across the whole studentLine. Use true for a request or invitation to speak frankly, give a precise answer, or for an explanation of why the answer matters. An invitation to be candid in the first sentence still applies to the question that follows. Simply asking for an amount or estimate is false; explicitly asking for the exact amount is true.',
 ].join(' ');
 
@@ -120,7 +120,11 @@ export function createObserver(config: { baseUrl: string; key?: string; model: s
               recent,
               ...(classify && { earlierStudentLine: input.earlierStudentLine, previousStudentLine: input.previousStudentLine ?? '',
                 previouslyAsked: candidates.filter(f => (input.state.probes?.[f.id] ?? 0) > 0).map(f => f.id),
-                probeTopics: probeTopics.map(f => ({ factId: f.id, topic: disclosureTopic(f), category: f.category })) }),
+                probeTopics: probeTopics.map(f => {
+                  const triggerTopics = c.cues.filter(cue => cue.factId === f.id).map(cue => cue.triggerTopic);
+                  return { factId: f.id, topic: disclosureTopic(f), category: f.category, text: f.text,
+                    ...(triggerTopics.length > 0 && { triggerTopics }) };
+                }) }),
               studentLine: input.studentLine,
               ...(!toneOnly && { speaker: input.speaker, line: input.line,
                 facts: bookable.map(({ id, layPhrase, text }) => ({ id, layPhrase, text })) }),

@@ -202,8 +202,7 @@
       "text": "Worries that his neurological symptoms could worsen or come back.",
       "layPhrase": "What scares me is the weakness or the slurred speech getting worse, or all of this coming back.",
       "disclose": {
-        "type": "trust",
-        "min": 70
+        "type": "on_ask"
       }
     }
   ],

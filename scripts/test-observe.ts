@@ -164,6 +164,37 @@ try {
   assert.ok(!(await semantic(c, { ...input, studentLine: 'You have had a stroke.', line: '' }))
     .some(call => call.name === 'bad_news_received'));
   const offline = createObserver({ ...config, disclosure: 'observer' });
+  const mother = tia.facts.find(f => f.id === 'mother_dementia')!;
+  const cue = tia.cues.find(cue => cue.factId === mother.id)!;
+  const teacherState = { ...state, trust: 100, allowedFactIds: tia.facts.map(f => f.id) };
+  for (const [prior, question, match] of [
+    ['Does this bring back memories of someone who raised you?',
+      'Take your time. What was the condition, and do you see yourself in her situation?', true],
+    ['Who from your childhood comes to mind after this episode?',
+      "It's okay to say it out loud. What do you think might be happening to you as it did to her?", true],
+    ['Who from your childhood comes to mind after this episode?', 'Tell me about your class.', false],
+  ] as const) {
+    const recent = [{ speaker: 'student' as const, text: prior }, { speaker: 'patient' as const, text: mother.ladder![0] }];
+    let offered: { factId: string; text: string; triggerTopics?: string[] }[] = [];
+    globalThis.fetch = async (_url, init) => {
+      const messages = JSON.parse(String(init?.body)).messages;
+      offered = JSON.parse(messages[1].content).probeTopics;
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        askedAbout: match ? [mother.id] : [], probeEvidence: match ? { [mother.id]: question } : {}, pressed: false,
+      }) } }] });
+    };
+    const observation = { state: teacherState, speaker: 'patient', studentLine: question, previousStudentLine: prior, recent, line: '' };
+    const calls = await semantic(tia, observation);
+    const topic = offered.find(entry => entry.factId === mother.id);
+    assert.equal(topic?.text, mother.text, 'the observer needs the clinical fact to interpret an indirect question');
+    assert.deepEqual(topic?.triggerTopics, [cue.triggerTopic]);
+    assert.deepEqual(calls, match ? [{ name: 'student_probe', args: { factIds: [mother.id], pressed: false } }] : []);
+    if (match) {
+      const locked = { ...teacherState, trust: 45, allowedFactIds: teacherState.allowedFactIds.filter(id => id !== mother.id) };
+      assert.deepEqual(await semantic(tia, { ...observation, state: locked }), []);
+      assert.ok(!offered.some(entry => entry.factId === mother.id), 'withheld facts and cues are not offered as probe topics');
+    }
+  }
   const questions = ['Do you ever pop outside for a light?', 'Would you like me to slow my voice?',
     'How often does that break come around?', 'You can level with me. How much do you get through over a day?'];
   const replies = ['Now and then. Long runs and bad coffee.', 'Yeah, that would help.',

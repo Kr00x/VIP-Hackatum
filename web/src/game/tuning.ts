@@ -9,8 +9,6 @@ export const tuning = {
   reactionCooldownMs: 20_000,
   hintCooldownMs: 8_000,
   quizDelayMs: 3_000,
-  goodPracticeTrust: 2, // trust for each rubric item done well (live)
-  goodPracticeTrustCap: 20, // at most this much trust from good practice per encounter
   mistakeCooldownMs: 10_000, // Training: the same mistake shows its red box at most once per 10 s
   trustDeltas: {
     atDoor: -8,
@@ -23,6 +21,7 @@ export const tuning = {
     smile: 2,
     nod: 2,
     empathy: 7,
+    dismissive: -6,
     introduction: 5,
     interruption: -7,
     screenStaring: -6,

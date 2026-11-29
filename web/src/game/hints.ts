@@ -11,6 +11,7 @@ const behaviorHints: Partial<Record<TrustAction, Hint>> = {
   armsCrossed: { kind: 'warn', text: 'Try uncrossing your arms.' },
   turnedAway: { kind: 'warn', text: 'Turn back toward the patient.' },
   interruption: { kind: 'warn', text: 'Let the patient finish before you speak.' },
+  dismissive: { kind: 'warn', text: 'Acknowledge the concern and give the patient time to explain.' },
   screenStaring: { kind: 'warn', text: 'Look up from the record while the patient speaks.' },
 };
 

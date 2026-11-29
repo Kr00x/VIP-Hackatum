@@ -1,4 +1,4 @@
-import type { CaseFact, CaseFile } from './types';
+import type { CaseFact, CaseFile, ObserverContextLine, PatientState, PatientToolCall } from './types';
 
 const stopWords = new Set(`about after again also and any are been before being but can could did does doing for from had has have her here him his how into just like much not now off once only our out over patient said she since some tell than that the their them then there these they thing think this those through too under use very was were what when where whether which while who will with would you your`.split(' '));
 
@@ -104,27 +104,101 @@ export function disclosureTopic(fact: CaseFact): string {
   }
 }
 
-function stableHash(value: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
-  return hash >>> 0;
-}
-
 export function disclosureStyles(c: CaseFile): ReadonlyMap<string, DisclosureStyle> {
   const primary = c.facts.find(fact => fact.category === 'complaint');
-  const opening = keywords(c.openingLine);
-  const candidates = c.facts.flatMap(fact => {
-    if (fact === primary || fact.style === 'direct' ||
-        (fact.category === 'complaint' && [...keywords(fact.id)].some(topic => topicNames.has(topic) && opening.has(topic)))) return [];
-    const typical = typicalHiddenTopic(fact);
-    const priority = fact.style === 'vague' ? 5 : fact.ladder?.length ? 4 :
-      fact.critical && typical ? 3 : fact.critical ? 2 : typical ? 1 : 0;
-    return [{ fact, priority, hash: stableHash(`${c.id}:${fact.id}`) }];
-  }).sort((a, b) => b.priority - a.priority || Number(!!b.fact.critical) - Number(!!a.fact.critical) ||
-    b.hash - a.hash || (a.fact.id < b.fact.id ? -1 : 1));
-  const budget = Math.max(Number(c.facts.length >= 3), Math.round(c.facts.length * 0.2));
-  const hidden = new Set(candidates.slice(0, budget).map(({ fact }) => fact.id));
-  return new Map(c.facts.map(fact => [fact.id, hidden.has(fact.id) ? (fact.ladder?.length ? 'ladder' : 'vague') : 'direct']));
+  const styles = new Map<string, DisclosureStyle>();
+  for (const fact of c.facts) {
+    const direct = fact === primary || fact.style === 'direct';
+    styles.set(fact.id, direct ? 'direct' : fact.ladder?.length ? 'ladder' : fact.style ?? 'direct');
+  }
+  if (![...styles.values()].some(style => style !== 'direct')) {
+    const typical = c.facts.filter(fact => fact !== primary && fact.style !== 'direct' && typicalHiddenTopic(fact));
+    for (const fact of typical.slice(0, 2)) styles.set(fact.id, 'vague');
+  }
+  return styles;
+}
+
+export type DisclosureMode = 'observer' | 'meaning' | 'keywords';
+export function disclosureMode(value?: string | null): DisclosureMode {
+  return value === 'keywords' || value === 'meaning' ? value : 'observer';
+}
+
+export function fullFactAvailable(c: CaseFile, s: PatientState, id: string, mode: DisclosureMode): boolean {
+  if (!s.allowedFactIds.includes(id)) return false;
+  const style = disclosureStyles(c).get(id);
+  if (!style) return false;
+  if (mode === 'meaning' || style === 'direct' || s.revealedFactIds?.includes(id)) return true;
+  return (s.probes?.[id] ?? 0) >= (mode === 'keywords' && style === 'vague' ? 1 : 2);
+}
+
+export function probeCandidates(c: CaseFile, state: PatientState, speaker = state.persona): CaseFact[] {
+  const styles = disclosureStyles(c);
+  const knows = speaker === 'patient' ? undefined : c.record.relatives.find(r => r.id === speaker)?.knowsFactIds ?? [];
+  return c.facts.filter(f => state.allowedFactIds.includes(f.id) && styles.get(f.id) !== 'direct' &&
+    !state.revealedFactIds?.includes(f.id) && (!knows || knows.includes(f.id)));
+}
+
+/** Four spoken lines before the current question, in conversational order. */
+export function recentDialogue(lines: readonly ({ speaker: string; text: string } | { role: string; text: string })[]): ObserverContextLine[] {
+  const recent: ObserverContextLine[] = [];
+  for (let i = lines.length - 1; i >= 0 && recent.length < 4; i--) {
+    const line = lines[i];
+    const speaker = 'speaker' in line ? line.speaker : line.role;
+    if ((speaker === 'patient' || speaker === 'student') && line.text.trim() &&
+        !/^\s*\[(?:Event|Director|Nonverbal)\]/i.test(line.text)) recent.unshift({ speaker, text: line.text });
+  }
+  return recent;
+}
+
+function namedProbeFacts(c: CaseFile, text: string): string[] {
+  return probeFacts(c, text.replace(/\b(?:out|outside) for a light\b/gi, 'smoke'));
+}
+
+/** A named subject in the new question takes precedence over the topic of a previous turn. */
+export function continuedProbeTopic(c: CaseFile, candidates: CaseFact[], studentLine: string, recent: readonly ObserverContextLine[]):
+  { factId: string; source: 'named' | 'ladder' } | undefined {
+  if (!recent.length || namedProbeFacts(c, studentLine).length) return;
+  // “How many?” may continue a topic; “How many chairs do we need?” names its own subject.
+  const quantity = /\bhow (?:many|much|often|long)\b\s*(.*)/i.exec(studentLine);
+  const continuation = quantity
+    ? /^(?:[?.,!]|$|(?:exactly|ago|of (?:those|them|it)|does (?:that|it)|do you get through|would you say|is that|has (?:that|it)|(?:a|per) (?:day|week|month))\b)/i.test(quantity[1])
+    : contextualProbe.test(studentLine) || pressure(studentLine) || /\bthese days\?/i.test(studentLine);
+  if (!continuation) return;
+  for (const entry of [...recent].reverse()) {
+    const named = namedProbeFacts(c, entry.text);
+    const matched = candidates.filter(f => named.includes(f.id));
+    if (matched.length) return matched.length === 1 ? { factId: matched[0].id, source: 'named' } : undefined;
+    if (entry.speaker !== 'patient') continue;
+    const wording = evidenceText(entry.text);
+    const rungs = candidates.filter(f => f.ladder?.some(r => {
+      const clause = evidenceText(r).split(/[.!?]/)[0].trim();
+      return clause.split(/\s+/).length >= 3 && keywords(clause).size >= 2 && wording.includes(clause);
+    }));
+    if (rungs.length) return rungs.length === 1 ? { factId: rungs[0].id, source: 'ladder' } : undefined;
+  }
+}
+
+export function fallbackProbe(c: CaseFile, state: PatientState, studentLine: string, previousLine = '', recent: readonly ObserverContextLine[] = []):
+  Extract<PatientToolCall, { name: 'student_probe' }> | undefined {
+  const candidates = probeCandidates(c, state);
+  const named = namedProbeFacts(c, studentLine);
+  const factIds = candidates.filter(f => named.includes(f.id)).map(f => f.id);
+  const prior = recent.length ? recent : [{ speaker: 'student' as const, text: previousLine }];
+  const continued = !named.length && continuedProbeTopic(c, candidates, studentLine, prior);
+  if (continued) factIds.push(continued.factId);
+  if (factIds.length > 0 && factIds.length <= 2) return { name: 'student_probe', args: {
+    factIds, pressed: pressure(studentLine) || /\byou can level with me\b/i.test(studentLine),
+  } };
+}
+
+export function allowedFactIds(facts: CaseFact[], trust: number, relativePresent: boolean): string[] {
+  return facts.filter(({ disclose }) => {
+    switch (disclose.type) {
+      case 'on_ask': return true;
+      case 'trust': return trust >= disclose.min;
+      case 'relative_absent': return !relativePresent;
+    }
+  }).map(({ id }) => id);
 }
 
 export function pressure(studentText: string): boolean {
@@ -160,4 +234,106 @@ export function rung(fact: CaseFact, probes: number, pressed: boolean): number {
   const count = probes + (pressed ? 2 : 0);
   if (!length || count >= 2) return length;
   return count === 1 ? length - 1 : 0;
+}
+
+const countWords = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const counts = new Map(countWords.map((word, i) => [word, i <= 20 ? i : (i - 18) * 10]));
+const evidenceFiller = new Set(('a an the i you he she his her me my we they their it is was were be at in for of on to from with or and that this ' +
+  'during immediately about actually again been being could doctor give have just know like maybe much now only really said some then there they thing ' +
+  'very want well what when which will with would yeah your take do how if supposed s pretty honest but').split(' '));
+const denial = /\b(?:no|not|never|without|denies|denied|absent|none)\b/;
+function evidenceText(text: string): string {
+  return text.toLowerCase().replace(/[’‘]/g, "'")
+    .replace(/\b(?:can't|cannot|couldn't) (?:afford to )?lose\b/g, 'fear losing')
+    .replace(/\b(?:doesn't|don't|didn't|won't|wouldn't) work(?: right)?\b/g, 'weak')
+    .replace(/\b(?:doesn't|don't|didn't) always take\b/g, 'miss doses')
+    .replace(/\b(?:can't|cannot) (?:put|bear) weight\b/g, 'weak')
+    .replace(/\b(?:can't|cannot) stop thinking\b/g, 'worry')
+    .replace(/\b(?:(?:most|every) (?:nights?|evenings?)|nightly)\b/g, 'nightly')
+    .replace(/n't\b/g, ' not')
+    .replace(/\bone moment (?:i|we|he|she|it|they)\b/g, 'initially')
+    .replace(/\bthis (morning|afternoon|evening)\b/g, 'today $1')
+    .replace(/\b(?:a |one )pack\b/g, '20 cigarettes')
+    .replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -](one|two|three|four|five|six|seven|eight|nine)\b/g,
+      (_, tens: string, unit: string) => String(counts.get(tens)! + counts.get(unit)!))
+    .replace(/\b[a-z]+\b/g, word => counts.has(word) ? String(counts.get(word)) : word)
+    .replace(/\b(year|month|week|day|hour|minute|cigarette|beer)s\b/g, '$1');
+}
+function evidenceWords(text: string): Set<string> {
+  return new Set((text.match(/[a-z]+|\d+(?:\.\d+)?/g) ?? []).filter(w => !evidenceFiller.has(w) && !denial.test(w)));
+}
+const timeAnchor = /\b(?:yesterday|today|tomorrow|morning|afternoon|evening|tonight|last (?:night|week|month|year)|\d+(?:\.\d+)?(?:\s+(?:year|month|week|day|hour|minute|cigarette|beer))?)\b/g;
+const clausesOf = (text: string) => text.split(/[;.!?]|,\s*|\s+(?:but|although|however|and (?=(?:i|my|he|she|it|they|had|have|got|felt|was|were)\b))\s*/i);
+
+/** Book only a spoken, supported finding. Each relevant clause keeps its own polarity and quantities. */
+export function spokenFact(fact: CaseFact, line: string, modelEvidence?: string): boolean {
+  const evidence = evidenceText(line);
+  const versions = [fact.text, fact.layPhrase].map(evidenceText);
+  if (versions.includes(evidence)) return true;
+  if (!evidence.trim() || fact.ladder?.some(step => evidenceText(step) === evidence)) return false;
+  const spoken = evidenceWords(evidence);
+  const clauses = clausesOf(evidence).filter(Boolean);
+  const anchors = new Set(evidence.match(timeAnchor) ?? []);
+  const knownAnchors = new Set(versions.flatMap(v => v.match(timeAnchor) ?? []));
+  if ([...anchors].some(a => !knownAnchors.has(a))) return false;
+
+  // A direct denial of a single symptom is evidence; a denial elsewhere in the sentence is not.
+  const absentFinding = /^no ([a-z]+) (?:during|after|before|since|at)\b/.exec(versions[0])?.[1];
+  if (absentFinding) {
+    const related = clauses.filter(clause => evidenceWords(clause).has(absentFinding));
+    const denied = new RegExp('\\b(?:no|denies|denied|without|(?:not|never)(?: had| have| felt| got| experienced)?)\\s+(?:any |a |an )?' +
+      absentFinding + '\\b|\\b' + absentFinding + '\\s+(?:was|is) (?:absent|not present)\\b');
+    if (related.length) return related.every(clause => denied.test(clause));
+  }
+  // Cross-check an admitted dosing lapse and its context against both case phrasings.
+  const lapses = /\b(?:miss(?:ing|ed)? doses|irregularly)\b/;
+  if (clauses.some(clause => lapses.test(clause)) && !clauses.some(clause => lapses.test(clause) && denial.test(clause)) &&
+      lapses.test(versions[0]) && clausesOf(versions[1]).some(clause => {
+    const context = evidenceWords(clause);
+    return context.size >= 4 && [...context].every(word => spoken.has(word));
+  })) return true;
+
+  // Check each finding where it is mentioned, before considering overlap across the answer.
+  const references = versions.flatMap(v => clausesOf(v)).map(clause => ({
+    words: evidenceWords(clause), negative: denial.test(clause),
+  }));
+  for (const clause of clauses) {
+    const words = evidenceWords(clause);
+    const matching = references.map(r => ({ ...r, common: overlap(words, r.words) })).filter(r => r.common > 0);
+    // A single incidental word such as “point” or “lie” does not reverse a different finding.
+    const strongest = Math.max(0, ...matching.map(r => r.common));
+    if ((strongest >= 2 || /\b(?:headache|weak|numb|stroke|beer|cigarette|speech|smok\w*)\b/.test(clause)) && strongest && matching.filter(r => r.common === strongest).every(r => r.negative !== denial.test(clause))) return false;
+  }
+  if (modelEvidence && line.includes(modelEvidence)) {
+    const quoted = evidenceWords(evidenceText(modelEvidence));
+    if (references.some(r => overlap(quoted, r.words) >= 2) &&
+        versions.some(v => (v.match(timeAnchor) ?? []).every(a => anchors.has(a)))) return true;
+  }
+  return versions.some(version => {
+    const words = evidenceWords(version);
+    const common = overlap(spoken, words);
+    return common >= Math.min(2, words.size) && words.size > 0 && common >= words.size * 0.75 &&
+      (version.match(timeAnchor) ?? []).every(a => anchors.has(a));
+  });
+}
+
+/** Conservative wording check shared by the scripted and observed paths, including observer outages. */
+export function explicitNews(c: CaseFile, state: PatientState, doctor: string, confirmedQuote?: string): boolean {
+  if (!c.badNews || state.persona !== 'patient' || state.badNewsDelivered) return false;
+  const normalized = (sentence: string) => sentence.toLowerCase().replace(/[’‘]/g, "'").trim();
+  const diagnosis = normalized(c.badNews.news.split(/[.!?]/)[0]);
+  return doctor.match(/[^.!?]+[.!?]?/g)?.some(part => {
+    if (part.endsWith('?')) return false;
+    const line = normalized(part.replace(/[.!]$/, ''))
+      .replace(/\byou (?:must not|mustn't|cannot|can't) drive\b/g, 'you must stop driving');
+    if (/\b(?:if|whether|maybe|might|possibly|never|not|without|wonder|think about|did you)\b|n't\b/.test(line)) return false;
+    if (line === diagnosis || line.endsWith(', ' + diagnosis)) return true;
+    const direct = /\b(?:you (?:likely |probably )?(?:had|have|must|cannot|can't|need to)|you've had|(?:it|this|the episode) was|we (?:found|believe|think)|(?:diagnosis|tests?|results?|scans?) (?:show|shows|showed|suggest))\b/i;
+    const quoted = confirmedQuote?.trim() && doctor.includes(confirmedQuote) && line.includes(normalized(confirmedQuote).replace(/[.!]$/, ''));
+    if (!direct.test(line) && !quoted) return false;
+    const topic = keywords(quoted ? confirmedQuote! : line);
+    if (quoted && !direct.test(line)) return overlap(topic, keywords(c.diagnosis)) > 0;
+    return overlap(topic, keywords(c.badNews!.news)) >= 2 ||
+      overlap(topic, keywords(c.badNews!.news)) >= 1 && overlap(topic, keywords(c.diagnosis)) >= 1;
+  }) ?? false;
 }

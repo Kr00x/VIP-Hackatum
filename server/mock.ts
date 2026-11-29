@@ -1,4 +1,5 @@
 import { relativeById } from '../shared/encounter';
+import { explicitNews, disclosureStyles, rung, type DisclosureMode } from '../shared/disclosure';
 import type { CaseFact, CaseFile, ChatRequest, ChatResponse, ExamTest, Mood, PatientToolCall, Relative } from '../shared/types';
 import { isRoleBreakingRequest, keywords, overlap, roleConfusion, stageNote } from './keywords';
 
@@ -55,17 +56,7 @@ export function requiredToolCalls(c: CaseFile, { state, messages }: ChatRequest)
   const exam = !state.withdrawn && c.exam.find(item => examRequests[item.test].test(question) &&
     /\b(?:can|could|would|please|let’s|let's|try|show|want you to|need you to)\b|^(?:smile|raise|lift|hold|follow|squeeze|walk|take)\b/i.test(question));
   if (exam) calls.push({ name: 'perform_exam', args: { test: exam.test } });
-  if (c.badNews && !state.badNewsDelivered && !question.endsWith('?')) {
-    const query = keywords(question);
-    const news = keywords(c.badNews.news);
-    const diagnosis = keywords(c.diagnosis);
-    const directDelivery = /\b(?:you (?:likely |probably )?(?:had|have|need|must|can’t|can't|cannot|will need)|you(?:’|')ve had|(?:it|this|the episode) was|we (?:found|believe|think|need)|the (?:diagnosis|results?|scans?) (?:show|shows|showed))\b/i.test(question);
-    const matchesNews = overlap(query, news) >= Math.min(2, Math.max(1, news.size));
-    const matchesDiagnosis = overlap(query, news) > 0 && overlap(query, diagnosis) > 0;
-    if (directDelivery && (matchesNews || matchesDiagnosis)) {
-      calls.push({ name: 'bad_news_received', args: { reaction: c.badNews.reaction } });
-    }
-  }
+  if (c.badNews && explicitNews(c, state, question)) calls.push({ name: 'bad_news_received', args: { reaction: c.badNews.reaction } });
   return calls;
 }
 
@@ -180,7 +171,7 @@ function understated(fact: CaseFact): string[] {
   }
 }
 
-export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
+export function mockChat(c: CaseFile, request: ChatRequest, mode: DisclosureMode = 'keywords'): ChatResponse {
   const { state, messages } = request;
   const studentTurns = messages.filter(message => message.role === 'student' && !stageNote.test(message.text));
   const latest = messages.at(-1);
@@ -255,19 +246,11 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
   }
   if (needsMobilityClearance(c, request)) return reply(mobilityReply);
 
-  const query = keywords(question);
-  if (c.badNews && !state.badNewsDelivered && !question.endsWith('?')) {
-    const news = keywords(c.badNews.news);
-    const diagnosis = keywords(c.diagnosis);
-    const directDelivery = /\b(?:you (?:likely |probably )?(?:had|have|need|must|can’t|can't|cannot|will need)|you(?:’|')ve had|(?:it|this|the episode) was|we (?:found|believe|think|need)|the (?:diagnosis|results?))\b/i.test(question);
-    const matchesNews = overlap(query, news) >= Math.min(2, Math.max(1, news.size));
-    const matchesDiagnosis = overlap(query, news) > 0 && overlap(query, diagnosis) > 0;
-    if (directDelivery && (matchesNews || matchesDiagnosis)) {
-      const { reaction } = c.badNews;
-      toolCalls.push({ name: 'bad_news_received', args: { reaction } });
-      toolCalls.push({ name: 'set_mood', args: { mood: reactions[reaction].mood } });
-      return reply(reactions[reaction].text);
-    }
+  if (c.badNews && explicitNews(c, state, question)) {
+    const { reaction } = c.badNews;
+    toolCalls.push({ name: 'bad_news_received', args: { reaction } });
+    toolCalls.push({ name: 'set_mood', args: { mood: reactions[reaction].mood } });
+    return reply(reactions[reaction].text);
   }
 
   if (studentTurns.length > 0 && studentTurns.length % 3 === 0) {
@@ -291,6 +274,16 @@ export function mockChat(c: CaseFile, request: ChatRequest): ChatResponse {
   const best = shortFollowUp.test(question) && previous ? previous : matchFact(c, question, state.allowedFactIds);
   if (best && state.allowedFactIds.includes(best.fact.id)) {
     const { fact } = best;
+    if (state.revealedFactIds?.includes(fact.id)) return reply(fact.layPhrase);
+    if (state.probes || mode === 'observer') {
+      const style = disclosureStyles(c).get(fact.id);
+      const count = state.probes?.[fact.id] ?? 0;
+      const interim = style === 'ladder' ? fact.ladder?.[rung(fact, count, false)] :
+        style === 'vague' && count < (mode === 'observer' ? 2 : 1) ? understated(fact)[count] : undefined;
+      if (interim) return reply(interim);
+      toolCalls.push({ name: 'reveal_fact', args: { factId: fact.id } });
+      return reply(fact.layPhrase);
+    }
     if (asksForDetail.test(question) && previous?.fact.id === fact.id) {
       if (patientReplies.has(fact.layPhrase)) return reply('That’s about as much detail as I can give.');
       toolCalls.push({ name: 'reveal_fact', args: { factId: fact.id } });

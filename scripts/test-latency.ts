@@ -1,4 +1,6 @@
 // Latency settings of the realtime voice session. Run: npx tsx scripts/test-latency.ts
+import express from 'express';
+import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createOpenAI, realtimeSession } from '../server/openai';
@@ -33,8 +35,54 @@ async function sessionSent(env: Record<string, string | undefined>) {
   return JSON.parse(String(body?.get('session')));
 }
 
+// Exercise server startup without opening a port or making network calls.
+const envNames = ['OPENAI_API_KEY', 'TEXT_API_KEY', 'TEXT_MODEL', 'OBSERVER_MODEL', 'JUDGE_MODEL', 'TEXT_BASE_URL'];
+const savedEnv = envNames.map(name => process.env[name]);
+let localAttempts = 0;
+const savedFetch = globalThis.fetch;
+const listen = mock.method(express.application, 'listen', () => {});
+const routes = mock.method(express.application, 'post');
+try {
+  for (const name of envNames) delete process.env[name];
+  process.env.TEXT_BASE_URL = 'http://localhost:11434/v1';
+  process.env.TEXT_MODEL = 'qwen3.5:9b';
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), 'http://localhost:11434/v1/chat/completions');
+    assert.equal(new Headers(init?.headers).has('Authorization'), false);
+    if (JSON.parse(String(init?.body)).model === process.env.TEXT_MODEL) localAttempts++;
+    return Response.json({ choices: [{ message: { content: 'OK' } }] });
+  };
+  await import('../server/index');
+  assert.ok(localAttempts >= 2, 'anonymous local patient and observer both active');
+  const chat = routes.mock.calls.find(call => call.arguments[0] === '/api/chat')?.arguments[1];
+  assert.ok(typeof chat === 'function');
+  const messages = Array.from({ length: 91 }, (_, i) => ({
+    role: i % 2 ? 'patient' : 'student', text: 'Spoken line ' + i,
+  }));
+  let modelHistory: string[] = [];
+  let recent;
+  globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    if (request.tools) modelHistory = request.messages.slice(1).map((m: { content: string }) => m.content);
+    else recent = JSON.parse(request.messages[1].content).recent;
+    const content = request.tools ? 'I am listening.' : JSON.stringify({ askedAbout: [], pressed: false });
+    return Response.json({ choices: [{ message: { content } }] });
+  };
+  let status = 200;
+  const response = { status(value: number) { status = value; return this; }, json() {} };
+  await Reflect.apply(chat, undefined, [{ body: { caseId: c.id, state, messages } }, response]);
+  assert.equal(status, 200, 'long conversations remain usable');
+  assert.deepEqual(modelHistory, messages.slice(-60).map(m => m.text));
+  assert.deepEqual(recent, messages.slice(-5, -1).map(m => ({ speaker: m.role, text: m.text })));
+} finally {
+  routes.mock.restore();
+  listen.mock.restore();
+  globalThis.fetch = savedFetch;
+  envNames.forEach((key, i) => { if (savedEnv[i] === undefined) delete process.env[key]; else process.env[key] = savedEnv[i]; });
+}
+
 // Defaults favor quick turns and brief responses.
-const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI_TURN_EAGERNESS: undefined, PATIENT_RAG: undefined });
+const session = await sessionSent({ OPENAI_REALTIME_REASONING: undefined, OPENAI_TURN_EAGERNESS: undefined, PATIENT_RAG: undefined, OPENAI_NOISE_REDUCTION: undefined });
 assert.deepEqual(session.reasoning, { effort: 'minimal' }, 'reasoning effort should default to minimal');
 assert.equal(session.audio.input.turn_detection.type, 'semantic_vad');
 assert.equal(session.audio.input.turn_detection.eagerness, 'high');
@@ -44,12 +92,29 @@ assert.equal(session.instructions, buildInstructions(c, state, undefined, [], re
 assert.equal(session.instructions, buildInstructions(c, { ...state, trust: state.trust + 1 }, [], [], realtime),
   'a trust change without any disclosure change should leave the instructions stable');
 
+for (const mode of ['observer', 'meaning', 'keywords']) {
+  // Older browser clients requested coordination. Even those offers must get automatic responses.
+  const settings = Reflect.apply(realtimeSession, undefined, [c, state, [], 'test', 'test', { PATIENT_DISCLOSURE: mode }, true]);
+  assert.equal(settings.audio.input.turn_detection.create_response, true, mode);
+}
+for (const noise of ['near_field', 'far_field', 'off']) {
+  const configured = await sessionSent({ OPENAI_NOISE_REDUCTION: noise });
+  assert.deepEqual(configured.audio.input.noise_reduction, noise === 'off' ? null : { type: noise }, noise);
+}
+
 // Both can be tuned from .env without code changes.
 const tuned = await sessionSent({ OPENAI_REALTIME_REASONING: 'low', OPENAI_TURN_EAGERNESS: 'low' });
 assert.deepEqual(tuned.reasoning, { effort: 'low' });
 assert.equal(tuned.audio.input.turn_detection.eagerness, 'low');
 
 const relative = realtimeSession(c, { ...state, persona: 'linda' }, [], 'gpt-realtime-2.1', 'gpt-4o-mini-transcribe');
+const smoking = { ...state, allowedFactIds: ['smoking'] };
+const keywords = realtimeSession(c, smoking, [], 'test', 'test', { PATIENT_DISCLOSURE: 'keywords' });
+assert.equal(keywords.instructions, buildInstructions(c, smoking, [], [], { realtime: true, disclosure: 'keywords' }));
+assert.notEqual(keywords.instructions, buildInstructions(c, smoking, [], [], { realtime: true, disclosure: 'meaning' }));
+assert.equal(session.audio.input.transcription.language, 'en');
+assert.deepEqual(session.audio.input.noise_reduction, { type: 'near_field' });
+assert.ok(!toChatTools().some(tool => tool.function.name === 'student_probe'));
 const actionNames = ['body_action', 'consent', 'perform_exam', 'relative_action', 'relative_speak', 'show_cue'];
 for (const persona of [session, relative]) {
   assert.deepEqual(persona.tools.map((tool: { name: string }) => tool.name).sort(), actionNames);

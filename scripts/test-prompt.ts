@@ -7,7 +7,6 @@ import { validateCase } from '../shared/caseValidate';
 import { disclosureStyles } from '../shared/disclosure';
 import { FEMALE_VOICES, MALE_VOICES, REALTIME_VOICES, voiceFor, voiceGender } from '../shared/voices';
 import { allowedFactIds } from '../web/src/game/disclosure';
-import { createServer } from 'node:http';
 import { createTextBackend } from '../server/text';
 import { mockChat } from '../server/mock';
 import { parseTool } from '../web/src/voice/index';
@@ -84,7 +83,8 @@ for (const c of cases) {
   const prompt = buildInstructions(c, state);
   assert.ok(!prompt.includes(c.openingLine), `${c.id}: greeting should not be a standing instruction`);
   assert.deepEqual(prompt.match(/^# .+$/gm), [
-    '# Role and Objective', '# Personality and Tone', '# Voice', '# What you know',
+    '# Role and Objective', '# Personality and Tone', '# Voice',
+    ...(c.patient.lifeStory?.length ? ['# About you (everyday facts you share freely when asked)'] : []), '# What you know',
     '# Variety', '# Staying in role', '# Unclear audio', '# Tools', '# Situation',
   ]);
   assert.match(prompt, /# Variety\n- Never repeat a sentence you already said or reuse your opening line/);
@@ -111,14 +111,14 @@ for (const c of cases) {
 
   // 2. Trust opens the first reply. Ladder facts also need enough probes for the full reply.
   const trusting = stateAt(c, 100);
-  const open = buildInstructions(c, trusting);
+  const open = buildInstructions(c, trusting, [], [], { disclosure: 'keywords' });
   const styles = disclosureStyles(c);
   for (const fact of hidden.filter(fact => fact.disclose.type === 'trust')) {
     const style = styles.get(fact.id);
     if (style !== 'direct') {
       if (style === 'ladder') assert.ok(open.includes(fact.ladder![0]));
       assert.ok(!open.includes(fact.layPhrase));
-      const probed = buildInstructions(c, { ...trusting, probes: { [fact.id]: style === 'ladder' ? 2 : 1 } });
+      const probed = buildInstructions(c, { ...trusting, probes: { [fact.id]: style === 'ladder' ? 2 : 1 } }, [], [], { disclosure: 'keywords' });
       assert.ok(probed.includes(fact.layPhrase));
     } else {
       assert.ok(open.includes(fact.layPhrase), `${c.id}: ${fact.id} should be available at full trust`);
@@ -146,19 +146,15 @@ for (const c of cases) {
 {
   const c = cases[0];
   const hiddenCue = c.cues.findIndex(cue => !stateAt(c, c.trust.start).allowedFactIds.includes(cue.factId));
-  const fake = createServer((_req, res) => {
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ choices: [{ message: { content: 'Hm, well…', tool_calls: [{ type: 'function', function: {
-      name: 'show_cue', arguments: JSON.stringify({ cue: c.cues[hiddenCue].cue, factId: `cue${hiddenCue + 1}` }) } }] } }] }));
-  });
-  await new Promise<void>(done => fake.listen(0, '127.0.0.1', done));
-  const port = (fake.address() as { port: number }).port;
-  const backend = createTextBackend({ baseUrl: `http://127.0.0.1:${port}/v1`, key: 'test', model: 'fake' });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: 'Hm, well…', tool_calls: [{ type: 'function', function: {
+    name: 'show_cue', arguments: JSON.stringify({ cue: c.cues[hiddenCue].cue, factId: `cue${hiddenCue + 1}` }) } }] } }] });
+  const backend = createTextBackend({ baseUrl: 'https://example.invalid/v1', key: 'test', model: 'fake' });
   const request = { caseId: c.id, state: stateAt(c, c.trust.start), messages: [] } satisfies ChatRequest;
   assert.equal((await backend.chat(c, request)).text, c.openingLine);
   const reply = await backend.chat(c, { ...request, messages: [
     { role: 'patient', text: c.openingLine },
-    { role: 'student', text: 'Have you been taking your tablets?' }] }).finally(() => fake.close());
+    { role: 'student', text: 'Have you been taking your tablets?' }] }).finally(() => { globalThis.fetch = originalFetch; });
   assert.deepEqual(reply.toolCalls, [{ name: 'show_cue', args: { cue: c.cues[hiddenCue].cue, factId: c.cues[hiddenCue].factId } }],
     'server should resolve the cue ref to the real fact ID');
 }
@@ -207,3 +203,25 @@ for (const c of cases) {
 }
 
 console.log('Prompt and mock passed: voice delivery, mood and trust bands, voice compatibility, and fact disclosure.');
+const occupationCase = JSON.parse(readFileSync('cases/stroke-truck-driver.json', 'utf8')) as CaseFile;
+for (const c of cases) {
+  const initial = stateAt(c, 45);
+  const prompt = buildInstructions(c, initial);
+  assert.match(prompt, /sensations, limitations or treatments/);
+  assert.match(prompt, /never.*always/i);
+  if (!c.badNews) continue;
+  assert.ok(!prompt.includes(c.badNews.news));
+  const reconnected = buildInstructions(c, { ...initial, badNewsDelivered: true }, []);
+  assert.ok(reconnected.includes('The doctor has told you: ' + c.badNews.news));
+}
+const firstSmokingPrompt = buildInstructions(occupationCase, stateAt(occupationCase, 60), [], [], { realtime: true, disclosure: 'observer' });
+assert.match(firstSmokingPrompt, /never rule out an unlisted amount, frequency or duration/i);
+for (const [occupation, expected] of [['Long-haul truck driver', 'a long-haul truck driver'], ['Library assistant', 'a library assistant'], ['Architect', 'an architect'], ['University lecturer', 'a university lecturer']]) {
+  occupationCase.patient.occupation = occupation;
+  assert.ok(buildInstructions(occupationCase, stateAt(occupationCase, 45)).split('\n')[1].includes(expected), occupation);
+}
+for (const id of ['gregory-hale', 'claire-donnelly']) {
+  const c = cases.find(c => c.id === id)!;
+  const guarded = buildInstructions(c, stateAt(c, 15)).split('\n').find(line => line.startsWith('- Guarded topics:'));
+  assert.ok(guarded && !/your symptoms|your past health/.test(guarded), id);
+}

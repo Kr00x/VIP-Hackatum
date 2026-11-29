@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { validateCase } from '../shared/caseValidate';
-import { disclosureStyles, pressure, probeFacts, rung, typicalHiddenTopic } from '../shared/disclosure';
+import { disclosureStyles, pressure, probeFacts, rung } from '../shared/disclosure';
 import { buildInstructions, resolveToolCall, shareableChunks } from '../shared/patientPrompt';
 import type { CaseFile, PatientState } from '../shared/types';
 import { bus } from '../web/src/bus';
@@ -33,14 +33,16 @@ const game = createGame();
 let latest: PatientState | undefined;
 const off = bus.on('patient:state', state => { latest = state; });
 const ask = (text: string) => bus.emit('transcript', { speaker: 'student', t: Date.now(), text });
-const knowledge = (caseFile: CaseFile, state: PatientState) => buildInstructions(caseFile, state)
+const keywordPrompt = (caseFile: CaseFile, state: PatientState) => buildInstructions(caseFile, state, undefined, [], { disclosure: 'keywords' });
+const knowledge = (caseFile: CaseFile, state: PatientState) => keywordPrompt(caseFile, state)
   .split('\n\n').find(part => part.startsWith('# What you know'))!;
 
 try {
   game.start(c, 'test', c.setting);
+  bus.emit('patient:configuration', { scripted: false, disclosure: 'keywords' });
   const zero = knowledge(c, game.getState());
   assert.ok(zero.includes(first) && !zero.includes(second));
-  assert.ok(!buildInstructions(c, game.getState()).includes(smoking.layPhrase), 'collateral must also be gated');
+  assert.ok(!keywordPrompt(c, game.getState()).includes(smoking.layPhrase), 'collateral must also be gated');
 
   ask('Do you smoke?');
   assert.equal(latest?.probes?.smoking, 1);
@@ -86,7 +88,7 @@ try {
 
   const collateral = { ...open, persona: 'linda', phase: 'aside' } satisfies PatientState;
   assert.ok(buildInstructions(c, collateral).includes(first));
-  assert.ok(!buildInstructions(c, collateral).includes(smoking.layPhrase));
+  assert.ok(!keywordPrompt(c, collateral).includes(smoking.layPhrase));
   const grounded = { ...c, sourceChunks: [{ id: 'smoking-source', text: smoking.text, factIds: ['smoking'] }] };
   assert.deepEqual(shareableChunks(grounded, open), []);
   assert.ok(!buildInstructions(grounded, open, undefined, grounded.sourceChunks).includes(smoking.text));
@@ -104,9 +106,10 @@ try {
   assert.match(knowledge(plain, open), /Vague topics: how you take your medicines, your smoking/);
   for (const fact of [smoking, bloodThinner]) {
     assert.equal(disclosureStyles(plain).get(fact.id), 'vague');
-    const before = buildInstructions(plain, open);
+    const before = keywordPrompt(plain, open);
     assert.ok(!before.includes(fact.text) && !before.includes(fact.layPhrase));
-    assert.ok(buildInstructions(plain, { ...open, probes: firstProbes }).includes(fact.layPhrase));
+    assert.ok(keywordPrompt(plain, { ...open, probes: firstProbes }).includes(fact.layPhrase));
+    assert.ok(!buildInstructions(plain, { ...open, probes: firstProbes }).includes(fact.layPhrase));
   }
   console.log(`Stroke truck driver with explicit vague styles, probes 0\n${knowledge(plain, open)}`);
   console.log(`\nStroke truck driver with explicit vague styles, one probe each\n${knowledge(plain, { ...open, probes: firstProbes })}\n`);
@@ -119,33 +122,25 @@ try {
   assert.ok(knowledge(overrides, open).includes(smoking.layPhrase));
   assert.ok(!knowledge(overrides, open).includes(first));
 
-  let total = 0;
-  let hidden = 0;
   for (const file of readdirSync('cases').filter(file => file.endsWith('.json'))) {
     const example = JSON.parse(readFileSync(`cases/${file}`, 'utf8')) as CaseFile;
     const styles = disclosureStyles(example);
     assert.deepEqual(styles, disclosureStyles(example));
     const state = { ...open, allowedFactIds: example.facts.map(fact => fact.id) };
-    const prompt = buildInstructions(example, state);
-    const count = [...styles.values()].filter(style => style !== 'direct').length;
-    assert.ok(count >= 1 && count <= Math.ceil(example.facts.length * 0.25), example.id);
+    const prompt = keywordPrompt(example, state);
     assert.equal(styles.get(example.facts.find(fact => fact.category === 'complaint')!.id), 'direct');
     for (const fact of example.facts) {
       if (styles.get(fact.id) === 'direct') {
         assert.ok(prompt.includes(fact.layPhrase), fact.id);
       } else {
-        assert.ok(fact.critical || typicalHiddenTopic(fact), fact.id);
         assert.ok(!prompt.includes(fact.layPhrase) && !prompt.includes(fact.text), fact.id);
       }
     }
     assert.equal(styles.get('left_facial_droop') ?? 'direct', 'direct');
-    total += example.facts.length;
-    hidden += count;
     console.log(`${example.id}: ${(['direct', 'vague', 'ladder'] as const)
       .map(style => `${style}: ${[...styles].filter(([, value]) => value === style).map(([id]) => id).join(', ') || 'none'}`)
       .join(' | ')}`);
   }
-  assert.ok(hidden / total >= 0.15 && hidden / total <= 0.25, `${hidden} of ${total} facts are hidden`);
 } finally {
   game.stop();
   off();

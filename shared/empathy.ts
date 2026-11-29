@@ -1,4 +1,4 @@
-// One definition of "empathic sentence" for live trust (web/src/game/trust.ts) and the report (server/report.ts).
+// Wording heuristic for the scripted patient and deterministic report checks.
 // A sentence with an empathy phrase does not count when it dismisses the patient ("You must be exaggerating").
 
 const EMPATHY = /\b(?:i understand|i can see|i hear you|that sounds|must be|sorry|take your time|i(?:['’]m| am) here)\b/i;

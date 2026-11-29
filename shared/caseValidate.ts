@@ -134,6 +134,13 @@ export function validateCase(value: unknown, id: string): asserts value is CaseF
   const patient = object(caseFile.patient, 'patient');
   strings(patient, 'patient', 'name', 'occupation', 'personality', 'speechStyle');
   oneOf(patient.voice, 'patient.voice', REALTIME_VOICES);
+  if (patient.lifeStory !== undefined) {
+    for (const [i, line] of array(patient.lifeStory, 'patient.lifeStory').entries()) {
+      const path = `patient.lifeStory[${i}]`;
+      nonemptyString(line, path);
+      check(line.length <= 240 && !/[\r\n]/.test(line), path, 'expected a short, single-line sentence');
+    }
+  }
   check(typeof patient.age === 'number' && Number.isFinite(patient.age) && patient.age > 0, 'patient.age', 'expected a positive age');
   oneOf(patient.sex, 'patient.sex', ['M', 'F']);
   const patientVoiceGender = voiceGender(patient.voice as string | undefined);

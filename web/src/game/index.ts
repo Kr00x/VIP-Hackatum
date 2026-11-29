@@ -8,8 +8,9 @@ import { evaluateRubric, isOutOfCharacter } from '../../../shared/rubricDetect';
 import { KEEP_ITEMS, liveChecklist } from '../../../shared/liveChecklist';
 import { bus } from '../bus';
 import { allowedFactIds, recordProbes } from './disclosure';
+import { probeCandidates } from '../../../shared/disclosure';
 import { selectHint } from './hints';
-import { clampTrust, updateTrust, verbalActions, type TrustAction } from './trust';
+import { clampTrust, spokenInterruption, updateTrust, verbalActions, type TrustAction } from './trust';
 import { tuning } from './tuning';
 
 /** The freeze-frame multiple-choice pop-up after severe bad news. Off: it broke the flow of the conversation. */
@@ -52,8 +53,6 @@ const speakAlone = /\b(?:speak|talk) (?:to|with) (.+?) alone\b/;
 const directInvitation = /^(?:(?:please|you can|could you|would you)\s+)?(?:come (?:back |on )?in\b|come back[\s,]*$|join us\b)|^would you like to join us\b/;
 const bringInside = /^(?:(?:please|could you|can you|would you)\s+)?bring (.+?) (?:back in|in|back)\s*(?:now|please)?\s*$/;
 const closing = /\b(any (other )?questions|we(['’]| wi)ll (see|follow)|take care|goodbye|bye for now)\b/i;
-// Items with their own trust action (introduction, eye level, eye contact): no second trust bonus for them.
-const ownTrustAction = new Set(['introduce_name_role', 'eye_level', 'eye_contact']);
 
 function withPatient(phase: Phase): boolean {
   return phase === 'conversation' || phase === 'closing';
@@ -71,13 +70,21 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   );
   const trust = clampTrust(c.trust.start);
   const withdrawalThreshold = c.outcome.withdrawsIfTrustBelow;
-  const probes: Record<string, number> = Object.create(null);
+  const memories = new Map<string, { probes: Record<string, number>; revealedFactIds: string[] }>();
+  function memory(persona: string) {
+    let value = memories.get(persona);
+    if (!value) {
+      value = { probes: Object.create(null), revealedFactIds: [] };
+      memories.set(persona, value);
+    }
+    return value;
+  }
   const state: PatientState = {
     ...start,
     consent,
     trust,
     allowedFactIds: allowedFactIds(c.facts, trust, start.relativesPresent.length > 0),
-    probes,
+    ...memory(start.persona),
     relativePresent: start.relativesPresent.length > 0,
     badNewsDelivered: false,
     withdrawn: false,
@@ -101,7 +108,13 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   let studentSpeaking = false;
   let eyeContact: boolean | undefined;
   let trackingEyeContact: boolean | undefined;
+  let keyboardSource = false;
+  let keyboardGazeChanged = false;
+  let keyboardPostureChanged = false;
+  const gestureAwards = new Map<TrustAction, number>();
   let makingEyeContact = false;
+  let eyeContactAwards = 0;
+  let speechStartedAt = 0;
   let screenStaring = false;
   let lastSampleAt = startedAt;
   let lastReactionAt = -Infinity;
@@ -121,13 +134,20 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   let previousProbePersona = state.persona;
   const rubricHints = new Set<string>();
   const lastMistakeAt = new Map<string, number>();
-  let goodPracticeBonus = 0;
+  let configuration: AppEvents['patient:configuration'] = { scripted: false, disclosure: 'observer' };
+  const assessedTurns = new Set<TranscriptTurn>();
+  const probedTurns = new Set<TranscriptTurn>();
+  const interruptionCandidates = new Map<string, string>();
+  let empathyCount = 0;
+  const rewardedEmpathy = new Set<string>();
+  let muted = false;
 
   function getState(): PatientState {
     return {
       ...state,
       allowedFactIds: [...state.allowedFactIds],
-      probes: { ...probes },
+      revealedFactIds: [...state.revealedFactIds ?? []],
+      probes: { ...state.probes },
       relativesPresent: [...state.relativesPresent],
       consent: { ...state.consent },
       ...(state.relativeMoods && { relativeMoods: { ...state.relativeMoods } }),
@@ -149,6 +169,7 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   >> = {}): void {
     const previousPersona = state.persona;
     Object.assign(state, changes, { phase });
+    Object.assign(state, memory(state.persona));
     state.relativePresent = state.relativesPresent.length > 0;
     state.allowedFactIds = allowedFactIds(c.facts, state.trust, state.relativePresent);
     publishPhase(t);
@@ -370,7 +391,6 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     for (const result of log.rubric) {
       const before = previous.get(result.id);
       if (before !== result.met) bus.emit('rubric:update', result);
-      if (result.met === true && before !== true) rewardGoodPractice(result.id, t);
       if (mode !== 'training' || result.met !== false || rubricHints.has(result.id)) continue;
       const item = RUBRIC.find(({ id }) => id === result.id);
       if (!item) continue;
@@ -379,25 +399,6 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       emitMistake(result.id, `${KEEP_ITEMS.has(item.id) ? 'Rule broken' : 'Missed'}: ${item.label}`, item.hint, t);
     }
     bus.emit('checklist:update', liveChecklist(c, log, log.rubric));
-  }
-
-  // Getting things right builds trust: +2 per rubric item done (not rules kept, not AI-judged items), capped.
-  function rewardGoodPractice(id: string, t: number): void {
-    const item = RUBRIC.find((entry) => entry.id === id);
-    if (!active || !item || item.detect === 'llm' || KEEP_ITEMS.has(id) || ownTrustAction.has(id)) return;
-    const delta = Math.min(tuning.goodPracticeTrust, tuning.goodPracticeTrustCap - goodPracticeBonus);
-    if (delta <= 0) return;
-    goodPracticeBonus += delta;
-    const next = clampTrust(state.trust + delta);
-    if (next === state.trust) return;
-    const change = { value: next, delta: next - state.trust, reason: `Good practice: ${item.label}` };
-    state.trust = next;
-    state.allowedFactIds = allowedFactIds(c.facts, state.trust, state.relativePresent);
-    log.trust.push({ t, value: next, reason: change.reason });
-    const pose = updateWithdrawal();
-    bus.emit('trust:change', { ...change, trigger: { kind: 'checklist' } });
-    bus.emit('patient:state', getState());
-    if (pose) announceWithdrawal(pose, t);
   }
 
   function emitMistake(key: string, text: string, tip: string | undefined, t: number): void {
@@ -418,11 +419,21 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     flushRubric(now());
   }
 
-  function applyAction(action: TrustAction, now: number, studentText?: string): void {
+  function applyAction(action: TrustAction, now: number, studentText?: string, observed = false, evidence = studentText): void {
     if (!active) return;
-    const elapsed = now - (lastTrustActionAt.get(action) ?? -Infinity);
-    const change = updateTrust(state.trust, action, elapsed);
+    const elapsed = observed ? Infinity : now - (lastTrustActionAt.get(action) ?? -Infinity);
+    const gesture = action === 'eyeLevel' || action === 'nod' || action === 'smile';
+    const awards = gestureAwards.get(action) ?? 0;
+    if (gesture && awards >= 2) return;
+    const change = updateTrust(state.trust, action, elapsed, empathyCount, gesture && awards === 1 ? 2 : 1);
     if (!change) return;
+    if (action === 'empathy') {
+      const wording = [studentText, evidence].map(text => (text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '');
+      if (wording.some(words => rewardedEmpathy.has(words))) return;
+      for (const words of wording) rewardedEmpathy.add(words);
+      empathyCount++;
+    }
+    if (gesture) gestureAwards.set(action, awards + 1);
     lastTrustActionAt.set(action, now);
 
     const trustChanged = change.delta !== 0;
@@ -485,9 +496,12 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     trackHold('screenStaring', screenStaring, now, tuning.screenStaringDelayMs);
     trackHold('noEyeContact', lookingAway, now, tuning.noEyeContactDelayMs);
 
-    const hadEyeContact = makingEyeContact;
-    makingEyeContact = eyeContact === true && patientSpeaking;
-    if (makingEyeContact && !hadEyeContact) applyAction('eyeContact', now);
+    if (eyeContact === true && !makingEyeContact && eyeContactAwards < 3 &&
+        now - (lastTrustActionAt.get('eyeContact') ?? -Infinity) >= 30_000) {
+      applyAction('eyeContact', now);
+      eyeContactAwards++;
+    }
+    if (eyeContact !== undefined) makingEyeContact = eyeContact;
   }
 
   function changeConditions(change: (now: number) => void): void {
@@ -499,12 +513,25 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
   }
 
   const subscriptions = [
+    bus.on('patient:configuration', value => { configuration = value; }),
+    bus.on('voice:latency', ({ ms }) => { if (Number.isFinite(ms) && ms >= 0) (log.voiceLatencyMs ??= []).push(ms); }),
+    bus.on('voice:mute', e => {
+      muted = e.muted;
+      if (muted) interruptionCandidates.clear();
+    }),
     bus.on('nonverbal:state', (reading) => changeConditions(() => {
-      trackingEyeContact = (reading.mode === 'near' && reading.faceVisible) ||
-        (reading.source === 'keyboard' && reading.mode !== 'none');
+      keyboardSource = reading.source === 'keyboard';
+      if (keyboardSource) {
+        keyboardGazeChanged ||= !reading.eyeContact;
+        keyboardPostureChanged ||= reading.posture !== (setting === 'desk' ? 'seated' : 'standing');
+      }
+      trackingEyeContact = (!keyboardSource && reading.mode === 'near' && reading.faceVisible) ||
+        (keyboardSource && keyboardGazeChanged && reading.mode !== 'none');
       eyeContact = trackingEyeContact ? reading.eyeContact : undefined;
     })),
     bus.on('nonverbal:signal', (event) => {
+      if (keyboardSource && ((event.signal === 'eye_contact' && !keyboardGazeChanged) ||
+          (event.signal === 'eye_level' && !keyboardPostureChanged))) return;
       changeConditions((t) => {
         log.signals.push(event);
         const wasOn = activeSignals.has(event.signal);
@@ -519,11 +546,14 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
       });
       requestRubric();
     }),
-    bus.on('patient:speaking', ({ speaking }) => changeConditions(() => { patientSpeaking = speaking; })),
-    bus.on('student:speaking', ({ speaking }) => changeConditions((now) => {
-      const interrupted = speaking && !studentSpeaking && patientSpeaking;
+    bus.on('patient:speaking', ({ speaking }) => changeConditions(t => {
+      if (speaking && !patientSpeaking) speechStartedAt = t;
+      patientSpeaking = speaking;
+    })),
+    bus.on('student:speaking', ({ speaking, turnId, patientLine }) => changeConditions(t => {
+      const interrupted = speaking && !studentSpeaking && patientSpeaking && t - speechStartedAt >= 1500;
       studentSpeaking = speaking;
-      if (interrupted) applyAction('interruption', now);
+      if (interrupted && !muted) interruptionCandidates.set(turnId ?? '', patientLine ?? '');
     })),
     bus.on('record:toggle', ({ open }) => changeConditions(() => { recordOpen = open; })),
     bus.on('student:action', ({ action }) => handleStudentAction(action, now())),
@@ -546,19 +576,33 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
           }
         }
       } else if (turn.speaker === 'student' && !/^\s*\[(Event|Director)\]/i.test(turn.text)) {
-        previousProbes = recordProbes(c, probes, turn.text,
-          previousProbePersona === state.persona ? previousProbes : []);
-        previousProbePersona = state.persona;
-        if (previousProbes.length) {
-          if (mode === 'training') bus.emit('logic:question', { text: turn.text });
-          bus.emit('patient:state', getState());
+        const echo = interruptionCandidates.get(turn.turnId ?? '');
+        if (echo !== undefined) {
+          interruptionCandidates.delete(turn.turnId ?? '');
+          if (!muted && spokenInterruption(turn.text, echo)) {
+            const before = state.trust;
+            applyAction('interruption', t);
+            if (state.trust !== before) assessedTurns.add(turn);
+          }
         }
-        for (const action of verbalActions(turn.text)) {
+        if (configuration.scripted || configuration.disclosure === 'keywords') {
+          previousProbes = recordProbes(c, memory(state.persona).probes, turn.text,
+            previousProbePersona === state.persona ? previousProbes : []);
+          previousProbePersona = state.persona;
+          if (previousProbes.length) {
+            if (mode === 'training') bus.emit('logic:question', { text: turn.text });
+            bus.emit('patient:state', getState());
+          }
+        }
+        for (const action of verbalActions(turn.text, configuration.scripted)) {
+          if (assessedTurns.has(turn)) break;
           if (action === 'introduction') {
             if (introduced) continue;
             introduced = true;
           }
           applyAction(action, t, turn.text);
+          assessedTurns.add(turn);
+          break;
         }
         handleSpeechIntent(turn.text, t);
       }
@@ -566,7 +610,36 @@ function startSession(c: CaseFile, mode: AppMode, setting: Setting, deps: Requir
     }),
     bus.on('patient:tool', (call) => {
       const t = now();
-      log.tools.push({ t, call });
+      if (call.name === 'student_tone' || call.name === 'student_probe') {
+        const turn = [...log.transcript].reverse().find(turn => turn.speaker === 'student' &&
+          (call.turnId === undefined || turn.turnId === call.turnId));
+        if (!turn) return;
+        if (call.name === 'student_tone') {
+          if (assessedTurns.has(turn) || !call.args.evidence.trim() || !turn.text.includes(call.args.evidence)) return;
+          assessedTurns.add(turn);
+          applyAction(call.args.tone === 'empathic' ? 'empathy' : 'dismissive', t, turn.text, true, call.args.evidence);
+        } else {
+          if (configuration.scripted || configuration.disclosure !== 'observer' || probedTurns.has(turn)) return;
+          probedTurns.add(turn);
+          const persona = call.speaker ?? state.persona;
+          const { probes, revealedFactIds } = memory(persona);
+          if (new Set(call.args.factIds).size > 2) return;
+          const matching = probeCandidates(c, { ...state, revealedFactIds }, persona).filter(f => call.args.factIds.includes(f.id));
+          if (!matching.length) return;
+          for (const f of matching) probes[f.id] = (probes[f.id] ?? 0) + (call.args.pressed ? 2 : 1);
+          if (mode === 'training') bus.emit('logic:question', { text: turn.text });
+          bus.emit('patient:state', getState());
+        }
+      }
+      if (call.name === 'reveal_fact' && state.allowedFactIds.includes(call.args.factId)) {
+        const known = memory(call.speaker ?? state.persona).revealedFactIds;
+        if (!known.includes(call.args.factId)) {
+          known.push(call.args.factId);
+          bus.emit('patient:state', getState());
+        }
+      }
+      const delivery = call.name === 'bad_news_received' && call.turnId ? log.transcript.find(turn => turn.turnId === call.turnId) : undefined;
+      log.tools.push({ t: delivery?.t ?? t, call });
       if (call.name === 'relative_action') handleRelativeTool(call, t);
       if (call.name === 'consent' && relativeById(c, call.args.relative) &&
           consent[call.args.relative] !== call.args.allowed) {

@@ -1,4 +1,5 @@
 import { relativeById } from '../shared/encounter';
+import { explicitNews, spokenFact, fullFactAvailable, type DisclosureMode } from '../shared/disclosure';
 import { buildInstructions, resolveToolCall } from '../shared/patientPrompt';
 import { PATIENT_TOOLS, toChatTools } from '../shared/patientTools';
 import type { CaseFile, ChatRequest, ChatResponse, PatientState, PatientToolCall, Report, SessionLog } from '../shared/types';
@@ -14,7 +15,36 @@ import { applies } from '../shared/rubricDetect';
 export type AskMessage = { role: 'system' | 'user'; content: string };
 export type TextAsk = (messages: AskMessage[], opts?: { json?: boolean; timeoutMs?: number }) => Promise<string>;
 
-export function createTextBackend(config: { baseUrl: string; key?: string; model: string }) {
+export interface TextConfig { baseUrl: string; key?: string; model: string; disclosure?: DisclosureMode }
+
+/** One bounded request per role. A probe never retries or prints provider payloads. */
+export async function probeModel(role: string, config: TextConfig): Promise<string> {
+  let unavailable = false;
+  try {
+    const url = new URL(config.baseUrl.replace(/\/+$/, '') + '/chat/completions');
+    const response = await fetch(url, {
+      method: 'POST', signal: AbortSignal.timeout(5000),
+      headers: { 'Content-Type': 'application/json', ...(config.key && { Authorization: `Bearer ${config.key}` }) },
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: 'Reply OK.' }],
+        max_completion_tokens: 16, ...(/^(gpt-6|gpt-5\.4)/.test(config.model) && { reasoning_effort: 'none' }) }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      unavailable = [400, 403, 404].includes(response.status);
+      throw new Error(`HTTP ${response.status}`);
+    }
+    await response.json();
+    console.info(`[models] ${role}: ${config.model}`);
+    return config.model;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'probe failed';
+    const fallback = unavailable && URL.parse(config.baseUrl)?.hostname === 'api.openai.com' ? 'gpt-5.4-mini' : config.model;
+    console.warn(`[models] ${role}: ${config.model} probe failed (${reason}); using ${fallback}`);
+    return fallback;
+  }
+}
+
+export function createTextBackend(config: TextConfig) {
   let provider: string | undefined;
   try {
     const url = new URL(config.baseUrl);
@@ -29,7 +59,9 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
     const headers = new Headers({ 'Content-Type': 'application/json' });
     const key = config.key?.trim() || (url.hostname === 'api.openai.com' ? process.env.OPENAI_API_KEY?.trim() : undefined);
     if (key) headers.set('Authorization', `Bearer ${key}`);
-    const effort = process.env.TEXT_REASONING_EFFORT?.trim() || (url.hostname === 'api.openai.com' ? undefined : 'none');
+    const toolChat = 'tools' in body && /^gpt-6(?:\.\d+)?-(?:luna|terra)(?:-|$)/.test(config.model);
+    const effort = toolChat ? 'none' : process.env.TEXT_REASONING_EFFORT?.trim() ||
+      (/^gpt-6/.test(config.model) || url.hostname !== 'api.openai.com' ? 'none' : undefined);
     const response = await withNetworkRetry(() => fetch(url, {
       method: 'POST', headers, signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
@@ -70,7 +102,7 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
       const chunks = request.rag === true && state.persona === 'patient' && question
         ? await retrieveChunks(c, state, question) : [];
       const messages = [
-        { role: 'system', content: buildInstructions(c, state, undefined, chunks) },
+        { role: 'system', content: buildInstructions(c, state, undefined, chunks, { disclosure: config.disclosure }) },
         ...request.messages.map(message => {
           if (stageNote.test(message.text)) return { role: 'system', content: message.text };
           if (message.role === 'relative') {
@@ -84,15 +116,21 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
       const { text, calls } = await complete({ messages, tools });
       const invitedId = relativeInvitation(c, request)?.id;
       const toolCalls: PatientToolCall[] = [];
+      const accepted = new Set<unknown>();
       for (const call of calls) {
         // Cue refs ("cue1") stand in for withheld fact IDs in the prompt; map them back here.
         const raw = parseCall(call);
         const parsed = raw && resolveToolCall(c, raw);
+        if (parsed?.name === 'bad_news_received' && !explicitNews(c, state, question ?? '')) continue;
         if (parsed?.name === 'relative_speak') parsed.args.text = stripStageDirections(parsed.args.text);
-        if (parsed && canEmit(parsed, c, state, toolCalls, invitedId)) toolCalls.push(parsed);
+        if (parsed && canEmit(parsed, c, state, toolCalls, config.disclosure ?? 'observer', invitedId)) {
+          toolCalls.push(parsed);
+          accepted.add(call);
+        }
       }
-      if (!text && toolCalls.some(call => call.name === 'relative_speak')) return { text: '', toolCalls, source: 'openai' };
-      if (!text && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
+      const supportedTools = (line: string) => toolCalls.filter(call => call.name !== 'reveal_fact' ||
+        c.facts.some(fact => fact.id === call.args.factId && spokenFact(fact, line)));
+      if (!text && toolCalls.some(call => call.name === 'relative_speak')) return { text: '', toolCalls: supportedTools(''), source: 'openai' };
       let spoken = text;
       if (!spoken && calls.length) {
         // Small models often answer with tool calls only. Send the tool results back and ask for the spoken line.
@@ -101,10 +139,10 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
             messages: [
               ...messages,
               { role: 'assistant', content: '', tool_calls: calls },
-              ...calls.map((call: any, i: number) => ({
+              ...calls.map((call: unknown, i: number) => ({
                 role: 'tool',
-                tool_call_id: typeof call?.id === 'string' ? call.id : `call_${i}`,
-                content: '{"ok":true}',
+                tool_call_id: isRecord(call) && typeof call.id === 'string' ? call.id : `call_${i}`,
+                content: JSON.stringify({ ok: accepted.has(call) }),
               })),
             ],
             tools,
@@ -115,9 +153,10 @@ export function createTextBackend(config: { baseUrl: string; key?: string; model
           // Keep the filler below.
         }
       }
+      if (!spoken && !toolCalls.length) throw new Error('Text backend returned no patient dialogue or valid tool calls');
       if (!spoken) spoken = toolCalls.some(call => call.name === 'perform_exam') ? 'Like this?' : '…';
       if (spoken.search(roleBreaks) >= 0) return { text: roleConfusion, toolCalls: [], source: 'openai' };
-      return { text: spoken, toolCalls, source: 'openai' };
+      return { text: spoken, toolCalls: supportedTools(stripStageDirections(spoken)), source: 'openai' };
     },
 
     async grade(c: CaseFile, log: SessionLog, baseline: Report): Promise<Report> {
@@ -180,7 +219,7 @@ function parseCall(call: unknown): PatientToolCall | undefined {
   }
 }
 
-function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previous: PatientToolCall[], invitedId?: string): boolean {
+function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previous: PatientToolCall[], disclosure: DisclosureMode, invitedId?: string): boolean {
   if (state.persona && state.persona !== 'patient') return call.name === 'think' || call.name === 'set_mood';
   switch (call.name) {
     case 'relative_speak':
@@ -199,7 +238,7 @@ function canEmit(call: PatientToolCall, c: CaseFile, state: PatientState, previo
     }
     case 'reveal_fact': {
       const { factId } = call.args;
-      return state.allowedFactIds.includes(factId) && c.facts.some(fact => fact.id === factId);
+      return fullFactAvailable(c, state, factId, disclosure);
     }
     case 'show_cue': {
       const { cue, factId } = call.args;

@@ -3,34 +3,46 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import { relativeById } from '../shared/encounter';
-import type { CaseFile, CaseSummary, ChatRequest, Health, Mood, PatientState, RelativeEmotion, SessionLog, TranscriptTurn } from '../shared/types';
-import { stripStageDirections } from './keywords';
+import { allowedFactIds, disclosureMode, recentDialogue } from '../shared/disclosure';
+import { CHAT_HISTORY_LIMIT, type ObserverContextLine } from '../shared/types';
+import type { CaseFile, CaseSummary, ChatRequest, ChatResponse, Health, Mood, PatientState, RelativeEmotion, SessionLog, TranscriptTurn } from '../shared/types';
+import { stageNote, stripStageDirections } from './keywords';
 import { addressedRelative, consentCall, mockChat, needsMobilityClearance, relativeWaitRequest, requiredToolCalls } from './mock';
 import { createOpenAI } from './openai';
 import { CaseGenError, generateCase } from './caseGen';
 import { compareNote, noteFor, parseNote } from './note';
 import { heuristicReport } from './report';
 import { createObserver } from './observe';
-import { createTextBackend } from './text';
+import { createTextBackend, probeModel } from './text';
 
 const key = process.env.OPENAI_API_KEY?.trim();
 const textBaseUrl = process.env.TEXT_BASE_URL?.trim();
 const textKey = process.env.TEXT_API_KEY?.trim();
-const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-5.4-mini';
-const textBackend = textBaseUrl || key ? createTextBackend({
-  baseUrl: textBaseUrl || 'https://api.openai.com/v1',
-  key: textKey,
-  model: textModel,
-}) : undefined;
-const observe = createObserver({
+const textModel = process.env.TEXT_MODEL?.trim() || process.env.OPENAI_TEXT_MODEL?.trim() || 'gpt-6-luna';
+const disclosure = disclosureMode(process.env.PATIENT_DISCLOSURE);
+const backendConfig = {
   baseUrl: textBaseUrl || 'https://api.openai.com/v1',
   key: textKey || (!textBaseUrl || URL.parse(textBaseUrl)?.hostname === 'api.openai.com' ? key : undefined),
-  model: textModel,
-});
+  disclosure,
+};
+const customBackend = Boolean(textBaseUrl && URL.parse(textBaseUrl)?.hostname !== 'api.openai.com');
+const enabled = Boolean(backendConfig.key || customBackend);
+const [patientModel, observerModel, judgeModel] = enabled ? await Promise.all([
+  probeModel('text', { ...backendConfig, model: textModel }),
+  probeModel('observer', { ...backendConfig, model: process.env.OBSERVER_MODEL?.trim() || textModel }),
+  probeModel('judge', { ...backendConfig, model: process.env.JUDGE_MODEL?.trim() || (customBackend ? textModel : 'gpt-6.1-terra') }),
+]) : ['mock', 'keywords', 'heuristic'];
+const textBackend = enabled ? createTextBackend({ ...backendConfig, model: patientModel }) : undefined;
+const judgeBackend = enabled ? createTextBackend({ ...backendConfig, model: judgeModel }) : undefined;
+const observerStats = { ok: 0, failed: 0 };
+const observe = createObserver({
+  ...backendConfig, model: observerModel, anonymous: enabled && Boolean(textBaseUrl && !backendConfig.key),
+}, observerStats);
 const health: Health = {
   openai: Boolean(key),
   realtimeModel: process.env.OPENAI_REALTIME_MODEL?.trim() || 'gpt-realtime-2.1',
   textModel: textBackend?.label ?? 'mock',
+  observerModel, judgeModel, disclosure, observer: observerStats,
 };
 const openai = key ? createOpenAI({
   key, realtimeModel: health.realtimeModel,
@@ -88,6 +100,9 @@ function isCaseFile(value: unknown): value is CaseFile {
 function isState(value: unknown): value is PatientState {
   if (!(isRecord(value) && typeof value.trust === 'number' &&
     Array.isArray(value.allowedFactIds) && value.allowedFactIds.every(id => typeof id === 'string') &&
+    (value.revealedFactIds === undefined || (Array.isArray(value.revealedFactIds) && value.revealedFactIds.every(id => typeof id === 'string'))) &&
+    (value.probes === undefined || (isRecord(value.probes) && Object.values(value.probes).every(n =>
+      typeof n === 'number' && Number.isSafeInteger(n) && n >= 0))) &&
     typeof value.relativePresent === 'boolean' && typeof value.badNewsDelivered === 'boolean' &&
     (value.nonverbalNote === undefined || typeof value.nonverbalNote === 'string'))) return false;
   const { withdrawn = false, phase = 'conversation', location = 'room', persona = 'patient', relativesPresent = [], consent = {} } = value;
@@ -102,13 +117,16 @@ function isState(value: unknown): value is PatientState {
 
 function hasValidRelatives(c: CaseFile, state: PatientState, res: Response): boolean {
   if ((state.persona === 'patient' || relativeById(c, state.persona)) &&
-    state.relativesPresent.every(id => relativeById(c, id))) return true;
+    state.relativesPresent.every(id => relativeById(c, id))) {
+    const available = allowedFactIds(c.facts, state.trust, state.relativePresent || state.relativesPresent.length > 0);
+    state.allowedFactIds = state.allowedFactIds.filter(id => available.includes(id));
+    return true;
+  }
   res.status(400).json({ error: 'Patient state references an unknown relative.' });
   return false;
 }
 
 // Limits keep the paid LLM proxy and the mock regexes cheap.
-const MAX_MESSAGES = 80;
 const MAX_MESSAGE_CHARS = 2000;
 
 function isMessage(value: Record<string, unknown>): boolean {
@@ -122,10 +140,15 @@ function isHistory(value: unknown): value is TranscriptTurn[] {
     (turn.speaker === 'student' || turn.speaker === 'patient' || turn.speaker === 'relative' || turn.speaker === 'system'));
 }
 
+function isRecent(value: unknown): value is ObserverContextLine[] {
+  return Array.isArray(value) && value.length <= 4 && value.every(line => isRecord(line) && isMessage(line) &&
+    (line.speaker === 'patient' || line.speaker === 'student'));
+}
+
 function isChatRequest(value: unknown): value is ChatRequest {
   return isRecord(value) && typeof value.caseId === 'string' && isState(value.state) &&
     (value.rag === undefined || typeof value.rag === 'boolean') &&
-    Array.isArray(value.messages) && value.messages.length <= MAX_MESSAGES &&
+    Array.isArray(value.messages) &&
     value.messages.every(message => isRecord(message) && isMessage(message) &&
       (message.role === 'student' || message.role === 'patient' || message.role === 'relative'));
 }
@@ -165,7 +188,7 @@ app.post('/api/realtime/session', async (req: Request, res) => {
   }
   try {
     const sdp = await openai.realtime(c, body.state, body.sdp, body.history);
-    res.type('text/plain').send(sdp);
+    res.set('X-Patient-Disclosure', disclosure).type('text/plain').send(sdp);
   } catch (error) {
     console.error('[realtime] Session setup failed:', error);
     res.status(502).json({ error: 'Voice setup failed. Use text chat.' });
@@ -198,8 +221,11 @@ app.post('/api/observe', async (req: Request, res) => {
   const body: unknown = req.body;
   if (!isRecord(body) || typeof body.caseId !== 'string' || !isState(body.state) ||
       typeof body.studentLine !== 'string' || body.studentLine.length > MAX_MESSAGE_CHARS ||
+      (body.previousStudentLine !== undefined && (typeof body.previousStudentLine !== 'string' || body.previousStudentLine.length > MAX_MESSAGE_CHARS)) ||
+      (body.earlierStudentLine !== undefined && (typeof body.earlierStudentLine !== 'string' || body.earlierStudentLine.length > MAX_MESSAGE_CHARS)) ||
+      (body.recent !== undefined && !isRecent(body.recent)) ||
       typeof body.speaker !== 'string' || typeof body.line !== 'string' ||
-      !body.line.trim() || body.line.length > MAX_MESSAGE_CHARS) {
+      (!body.line.trim() && !body.studentLine.trim()) || body.line.length > MAX_MESSAGE_CHARS) {
     res.status(400).json({ error: 'Expected a caseId, patient state, speaker, and dialogue.' });
     return;
   }
@@ -209,7 +235,9 @@ app.post('/api/observe', async (req: Request, res) => {
     res.status(400).json({ error: 'Speaker is not in the encounter.' });
     return;
   }
-  res.json(await observe(c, { state: body.state, speaker: body.speaker, studentLine: body.studentLine, line: body.line }));
+  res.json(await observe(c, { state: body.state, speaker: body.speaker, studentLine: body.studentLine,
+    previousStudentLine: body.previousStudentLine, earlierStudentLine: body.earlierStudentLine, recent: body.recent,
+    studentAssessed: body.studentAssessed === true, line: body.line.trim() }));
 });
 
 app.post('/api/chat', async (req: Request, res) => {
@@ -218,12 +246,26 @@ app.post('/api/chat', async (req: Request, res) => {
     res.status(400).json({ error: 'Expected a caseId, patient state, and chat messages.' });
     return;
   }
+  body.messages = body.messages.slice(-CHAT_HISTORY_LIMIT);
   const c = await findCase(body.caseId, res);
   if (!c || !hasValidRelatives(c, body.state, res)) return;
-  if (relativeWaitRequest(c, body)) {
-    res.json(mockChat(c, body));
-    return;
+  // Start the independent wording assessment before generating any patient or relative speech.
+  const latest = body.messages.at(-1);
+  const preceding = body.messages.slice(0, -1);
+  const [previousStudentLine, earlierStudentLine] = preceding.filter(m => m.role === 'student' && !stageNote.test(m.text))
+    .slice(-2).reverse().map(m => m.text);
+  const tone = textBackend && latest?.role === 'student' && latest.text.trim() && !stageNote.test(latest.text)
+    ? observe(c, { state: body.state, speaker: body.state.persona, studentLine: latest.text, previousStudentLine, earlierStudentLine,
+      recent: recentDialogue(preceding), line: '' })
+    : [];
+  async function sendAnswer(answer: ChatResponse) {
+    for (const call of await tone) {
+      if (call.name !== 'bad_news_received' || !answer.toolCalls.some(c => c.name === call.name)) answer.toolCalls.push(call);
+    }
+    res.json(answer);
   }
+  const scriptedReply = () => mockChat(c, body, textBackend ? disclosure : 'keywords');
+  if (relativeWaitRequest(c, body)) return sendAnswer(scriptedReply());
   if (textBackend) {
     try {
       // A line addressed to a present relative is answered by that relative (own persona prompt + voice).
@@ -236,13 +278,11 @@ app.post('/api/chat', async (req: Request, res) => {
           const canReactToNews = body.state.badNewsDelivered && relative.authorized;
           const emotion = canReactToNews && (mood === undefined || mood === 'sad' || mood === 'fear')
             ? 'crying' : (mood && relativeEmotions[mood]) || 'worried';
-          res.json({ text: '', toolCalls: [{ name: 'relative_speak', args: { relative: relative.id, text, emotion } }], source: reply.source });
-          return;
+          return sendAnswer({ text: '', toolCalls: [{ name: 'relative_speak', args: { relative: relative.id, text, emotion } }], source: reply.source });
         }
       }
       if (body.state.persona === 'patient' && (body.state.withdrawn || needsMobilityClearance(c, body))) {
-        res.json(mockChat(c, body));
-        return;
+        return sendAnswer(scriptedReply());
       }
       // Consent answers come from the case (Relative.patientWantsPresent), not from the model's mood.
       const consent = body.state.persona === 'patient' ? consentCall(c, body) : undefined;
@@ -266,13 +306,12 @@ app.post('/api/chat', async (req: Request, res) => {
           if (!answer.toolCalls.some(existing => existing.name === call.name)) answer.toolCalls.push(call);
         }
       }
-      res.json(answer);
-      return;
+      return sendAnswer(answer);
     } catch (error) {
       console.error('[chat] Using the scripted patient:', error);
     }
   }
-  res.json(mockChat(c, body));
+  return sendAnswer(scriptedReply());
 });
 
 // Letter -> new case (start screen tool). Never overwrites: ids are fresh slugs and files are written with 'wx'.
@@ -333,9 +372,9 @@ app.post('/api/report', async (req: Request, res) => {
   // Clinical note vs case file (the client attaches its final note to the log).
   const note = log.note ? parseNote(JSON.stringify(log.note)) : undefined;
   const withNote = (r: typeof report) => note ? { ...r, noteCheck: compareNote(c, note) } : r;
-  if (textBackend) {
+  if (judgeBackend) {
     try {
-      res.json(withNote(await textBackend.grade(c, log, report)));
+      res.json(withNote(await judgeBackend.grade(c, log, report)));
       return;
     } catch (error) {
       console.error('[report] Using heuristic grading:', error);

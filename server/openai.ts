@@ -1,4 +1,5 @@
 import { voiceFor } from '../shared/voices';
+import { disclosureMode } from '../shared/disclosure';
 import { relativeById } from '../shared/encounter';
 import { buildInstructions, shareableChunks } from '../shared/patientPrompt';
 import { toolsFor } from '../shared/patientTools';
@@ -21,7 +22,7 @@ export async function withNetworkRetry(request: () => Promise<Response>, attempt
   }
 }
 
-type RealtimeSettings = Partial<Record<'OPENAI_REALTIME_REASONING' | 'OPENAI_TURN_EAGERNESS' | 'PATIENT_RAG', string>>;
+type RealtimeSettings = Partial<Record<'OPENAI_REALTIME_REASONING' | 'OPENAI_TURN_EAGERNESS' | 'PATIENT_RAG' | 'PATIENT_DISCLOSURE' | 'OPENAI_NOISE_REDUCTION', string>>;
 
 export function realtimeSession(
   c: CaseFile, state: PatientState, history: TranscriptTurn[] | undefined, realtimeModel: string, transcribeModel: string,
@@ -35,7 +36,8 @@ export function realtimeSession(
   // Pass grounding explicitly so the session builder does not consult process.env.
   const grounding = settings.PATIENT_RAG === 'on' ? shareableChunks(c, state) : [];
   return {
-    type: 'realtime', model: realtimeModel, instructions: buildInstructions(c, state, history, grounding, { realtime: true }),
+    type: 'realtime', model: realtimeModel,
+    instructions: buildInstructions(c, state, history, grounding, { realtime: true, disclosure: disclosureMode(settings.PATIENT_DISCLOSURE) }),
     output_modalities: ['audio'], max_output_tokens: 500, tools: toolsFor(persona, { realtime: true }),
     // LATENCY: the model thinks before it speaks; 'minimal' is the fastest setting (was: unset = model default).
     // Safe for disclosure because withheld facts are not in the prompt at all (see shared/patientPrompt.ts).
@@ -43,7 +45,9 @@ export function realtimeSession(
     reasoning: { effort: settings.OPENAI_REALTIME_REASONING?.trim() || 'minimal' },
     audio: {
       input: {
-        transcription: { model: transcribeModel },
+        transcription: { model: transcribeModel, language: 'en' },
+        noise_reduction: settings.OPENAI_NOISE_REDUCTION === 'off' ? null :
+          { type: settings.OPENAI_NOISE_REDUCTION === 'far_field' ? 'far_field' : 'near_field' },
         // LATENCY: semantic turn detection decides from the words whether the doctor has finished, so the
         // patient answers right after a complete question but does not jump into a mid-sentence pause.
         // High eagerness answers fastest. OPENAI_TURN_EAGERNESS can tune it in .env.

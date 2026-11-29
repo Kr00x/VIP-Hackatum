@@ -153,6 +153,7 @@ export interface RubricItem {
 export interface RubricResult {
   id: string;
   met: boolean | null; // null = not judged / not applicable yet
+  credit?: number; // 0..1 share of the weight earned when an item gives partial credit (e.g. critical facts)
   evidence?: string;
   t?: number;
 }
@@ -194,6 +195,7 @@ export interface CaseFile {
     age: number;
     sex: 'M' | 'F';
     occupation: string;
+    lifeStory?: string[]; // everyday biographical details the patient can share freely
     personality: string; // e.g. "dry humour, downplays everything"
     speechStyle: string; // e.g. "short sentences, lay language, deflects with jokes"
     avatar: { url: string; body: 'M' | 'F' }; // url under /avatars/
@@ -329,25 +331,38 @@ export interface SignalEvent {
 
 // ───────────────────────── Patient tool calls ─────────────────────────
 
+export type CasePatient = CaseFile['patient'];
+
 export type PatientToolCall =
   | { name: 'set_mood'; args: { mood: Mood } }
   | { name: 'show_cue'; args: { cue: CueType; factId?: string } }
   | { name: 'perform_exam'; args: { test: ExamTest } }
   | { name: 'body_action'; args: { action: BodyAction } }
   | { name: 'think'; args: { text: string } }
-  | { name: 'reveal_fact'; args: { factId: string } }
-  | { name: 'bad_news_received'; args: { reaction: BadNewsReaction } }
+  | { name: 'reveal_fact'; args: { factId: string }; speaker?: string }
+  | { name: 'bad_news_received'; args: { reaction: BadNewsReaction }; turnId?: string }
   // A present relative speaks (played with the relative's own TTS voice on the relative's avatar).
   | { name: 'relative_speak'; args: { relative: string; text: string; emotion?: RelativeEmotion } }
   | { name: 'relative_action'; args: { relative: string; action: RelativeAction } }
   // The patient answers whether this relative may stay / be told medical information.
-  | { name: 'consent'; args: { relative: string; allowed: 'yes' | 'no' } };
+  | { name: 'consent'; args: { relative: string; allowed: 'yes' | 'no' } }
+  // Never offered to the patient model: the observer reports how the student's last line treated the patient.
+  | { name: 'student_tone'; args: { tone: 'empathic' | 'dismissive'; evidence: string }; turnId?: string }
+  | { name: 'student_probe'; args: { factIds: string[]; pressed: boolean }; turnId?: string; speaker?: string };
 
 export type PatientToolName = PatientToolCall['name'];
 
 // ───────────────────────── Conversation + session state ─────────────────────────
 
+export interface ObserverContextLine {
+  speaker: 'student' | 'patient';
+  text: string;
+}
+
+export const CHAT_HISTORY_LIMIT = 60;
+
 export interface TranscriptTurn {
+  turnId?: string; // identifies the student's line across asynchronous observations
   t: number;
   speaker: 'student' | 'patient' | 'relative' | 'system';
   who?: string; // relative id when speaker is 'relative'
@@ -360,6 +375,7 @@ export interface PatientState {
   mood?: Mood;
   relativeMoods?: Partial<Record<string, Mood>>;
   allowedFactIds: string[]; // facts the patient may reveal now (if asked)
+  revealedFactIds?: string[]; // full details already disclosed during this encounter
   probes?: Record<string, number>; // completed student questions per fact, with one bonus per pressing turn
   relativePresent: boolean; // = relativesPresent.length > 0
   badNewsDelivered: boolean;
@@ -389,6 +405,7 @@ export interface ChatResponse {
 // ───────────────────────── Session log + report ─────────────────────────
 
 export interface SessionLog {
+  voiceLatencyMs?: number[]; // detected speech end to first output audio buffer start
   caseId: string;
   mode: AppMode;
   setting: Setting;
@@ -406,6 +423,7 @@ export interface SessionLog {
   phases: { t: number; phase: Phase; location: Location; relativesPresent: string[] }[];
   consent: Record<string, 'yes' | 'no' | 'unknown'>; // final state
   characterBreaks: { t: number; text: string }[]; // patient lines that broke the role (AI, voice, instructions …)
+  endedBy?: 'student' | 'time_limit'; // how the encounter ended
   rubric: RubricResult[]; // live deterministic results from the game (the server recomputes and adds LLM items)
   note?: import('./note').ClinicalNote; // final clinical note (live extraction), compared with the case in the report
 }
@@ -430,14 +448,22 @@ export interface Report {
 }
 
 export interface Health {
+  observer?: { ok: number; failed: number; lastError?: string };
   openai: boolean; // OPENAI_API_KEY present
   realtimeModel: string;
   textModel: string;
+  observerModel?: string; // model that listens along and keeps the books (facts said, mood, student tone)
+  judgeModel?: string; // model that grades the open report items after the encounter
+  disclosure?: import('./disclosure').DisclosureMode;
 }
 
 // ───────────────────────── App event bus ─────────────────────────
 
 export interface AppEvents {
+  'voice:latency': { ms: number };
+  'voice:mute': { muted: boolean };
+  'voice:status': { state: 'connecting' | 'live' | 'muted' | 'reconnecting' | 'text' | 'closed'; detail?: string };
+  'patient:configuration': { scripted: boolean; disclosure: import('./disclosure').DisclosureMode };
   'session:start': { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean };
   'session:end': { reason: 'user' | 'error' };
   'logic:start': { caseFile: CaseFile; state: PatientState }; // Training only, before the first game updates
@@ -445,7 +471,7 @@ export interface AppEvents {
   'transcript': TranscriptTurn;
   'patient:tool': PatientToolCall;
   'patient:speaking': { speaking: boolean };
-  'student:speaking': { speaking: boolean };
+  'student:speaking': { speaking: boolean; turnId?: string; patientLine?: string };
   'nonverbal:state': NonverbalState;
   'nonverbal:signal': SignalEvent;
   'trust:change': {

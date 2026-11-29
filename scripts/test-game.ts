@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mock } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { AppEvents, CaseFile, NonverbalSignal, SessionLog, StudentAction } from '../shared/types';
@@ -37,6 +38,7 @@ function signal(name: NonverbalSignal, on = true): void {
   bus.emit('nonverbal:signal', { t: Date.now(), signal: name, on });
 }
 
+
 function student(text: string): void {
   bus.emit('transcript', { t: Date.now(), speaker: 'student', text });
 }
@@ -58,6 +60,7 @@ const offState = bus.on('patient:state', ({ nonverbalNote }) => {
 
 try {
   game.start(fixture, 'training', 'bed');
+  bus.emit('patient:configuration', { scripted: true, disclosure: 'meaning' });
   assert.deepEqual(game.getState().allowedFactIds, ['symptoms', 'private']);
   assert.deepEqual(allowedFactIds(fixture.facts, 55, true), ['symptoms', 'medication']);
   bus.emit('patient:tool', { name: 'show_cue', args: { cue: 'looks_away', factId: 'medication' } });
@@ -90,6 +93,7 @@ try {
 
   const trainingHints = hints.length;
   game.start(fixture, 'test', 'desk');
+  bus.emit('patient:configuration', { scripted: true, disclosure: 'meaning' });
   signal('standing_over');
   assert.equal(game.getState().trust, 50);
   bus.emit('patient:speaking', { speaking: true });
@@ -101,6 +105,7 @@ try {
   now += stareDuration;
   bus.emit('student:speaking', { speaking: true });
   bus.emit('student:speaking', { speaking: true });
+  student('Let me interrupt you.');
   assert.equal(game.getState().trust, 37);
   assert.equal(game.getState().withdrawn, true);
   assert.equal(game.getState().phase, 'conversation');
@@ -121,7 +126,7 @@ try {
   assert.equal(log.recordOpenMs, stareDuration);
   assert.equal(log.screenStaringMs, stareDuration);
   student('I understand.');
-  assert.equal(game.stop().transcript.length, 1);
+  assert.equal(game.stop().transcript.length, 2);
 
   game.start(fixture, 'test', 'bed');
   signal('standing_over');
@@ -260,6 +265,7 @@ try {
   assert.equal(encounterGame.getState().withdrawn, true);
   assert.equal(encounterHints.at(-1)?.text, 'Alex has shut down. Acknowledge how they feel before going on.');
   turn('student', 'I understand.');
+  bus.emit('patient:tool', { name: 'student_tone', args: { tone: 'empathic', evidence: 'I understand.' } });
   bus.emit('nonverbal:signal', { t: now, signal: 'eye_level', on: true });
   assert.equal(encounterGame.getState().withdrawn, true);
   bus.emit('nonverbal:signal', { t: now, signal: 'nod', on: true });
@@ -403,7 +409,7 @@ try {
   stopListening.forEach((off) => off());
 }
 
-// ---- Training: live to-do list, trust for good practice, mistakes (red box + beep) ----
+// ---- Training: live to-do list, independent trust, mistakes (red box + beep) ----
 {
   let stubResults: SessionLog['rubric'] = [];
   const coachGame = createGame({ now: () => now, evaluateRubric: () => stubResults.map(result => ({ ...result })) });
@@ -424,14 +430,12 @@ try {
     stubResults = [{ id: 'greet_patient', met: true }, { id: 'open_question', met: true }, { id: 'introduce_name_role', met: true }];
     await evaluateNow();
     assert.equal(lists.at(-1)?.items.find(item => item.id === 'greet_patient')?.status, 'done');
-    // Trust: +2 per newly met item; introduction has its own trust action, so it is not counted twice.
-    assert.equal(coachGame.getState().trust, 54);
+    assert.equal(coachGame.getState().trust, 50);
     await evaluateNow();
-    assert.equal(coachGame.getState().trust, 54, 'an item already met does not count again');
-    // Cap: at most +20 from good practice in one encounter.
+    assert.equal(coachGame.getState().trust, 50);
     stubResults = RUBRIC.map(({ id }) => ({ id, met: true }));
     await evaluateNow();
-    assert.equal(coachGame.getState().trust, 70, 'good-practice trust is capped at +20');
+    assert.equal(coachGame.getState().trust, 50, 'completing the whole checklist leaves trust unchanged');
     // A broken rule is a mistake: red box text + tip, instead of an amber hint.
     stubResults = [...stubResults.filter(({ id }) => id !== 'no_unauthorized_disclosure'), { id: 'no_unauthorized_disclosure', met: false }];
     await evaluateNow();
@@ -462,9 +466,43 @@ try {
     assert.equal(mistakes.length, 0, 'Test mode shows no mistakes');
     assert.equal(coachGame.getState().trust, 46);
     coachGame.stop();
-    console.log('Live to-do list, good-practice trust (capped) and mistake alerts passed');
+    console.log('Live checklist, independent trust and mistake alerts passed');
   } finally {
     coachGame.stop();
     off.forEach((stop) => stop());
   }
 }
+const steady = createGame({ now: () => now });
+const frankForGaze = JSON.parse(readFileSync('cases/stroke-truck-driver.json', 'utf8')) as CaseFile;
+steady.start(frankForGaze, 'test', 'bed');
+try {
+  signal('eye_contact', true);
+  for (let i = 0; i < 8; i++) {
+    now += 5000;
+    student('When did that happen?');
+    bus.emit('patient:speaking', { speaking: true });
+    bus.emit('patient:speaking', { speaking: false });
+  }
+  assert.ok(steady.getState().trust <= 49, 'continuous gaze must not compound across answers');
+  bus.emit('patient:speaking', { speaking: true });
+  for (let i = 0; i < 6; i++) {
+    signal('eye_contact', false);
+    signal('eye_contact', true);
+    now += 10_000;
+  }
+  const gaze = steady.stop().trust.filter(e => e.reason.startsWith('Made eye contact'));
+  assert.ok(gaze.length > 0 && gaze.length <= 3);
+  assert.ok(gaze.every((e, i) => i === 0 || e.t - gaze[i-1].t >= 30_000));
+} finally { steady.stop(); }
+steady.start(frankForGaze, 'test', 'desk');
+try {
+  bus.emit('nonverbal:state', { t: now, source: 'keyboard', mode: 'near', eyeContact: true, faceVisible: true,
+    smile: 0, frown: 0, leaningIn: false, turnedAway: false, armsCrossed: false, zone: 'unknown', posture: 'seated',
+    head: { x: 0, y: 0, z: 0.2 } });
+  signal('eye_contact'); signal('eye_level');
+  assert.equal(steady.getState().trust, 45, 'keyboard defaults do not simulate a deliberate action');
+  for (let i = 0; i < 15; i++) { now += 5000; signal('nod'); signal('smile'); signal('smile', false); }
+  const log = steady.stop();
+  assert.ok(log.trust.at(-1)!.value <= 51);
+  assert.ok(!log.signals.some(e => e.signal === 'eye_level' || e.signal === 'eye_contact'));
+} finally { steady.stop(); }

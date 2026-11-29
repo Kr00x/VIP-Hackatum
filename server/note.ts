@@ -106,7 +106,7 @@ function evidence(c: CaseFile): Set<string>[] {
     : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   return [
     ...c.facts.flatMap(fact => [fact.text, fact.layPhrase]),
-    c.openingLine, c.patient.occupation,
+    c.openingLine, c.patient.occupation, ...c.patient.lifeStory ?? [],
     ...strings(record.summary), ...strings(record.history), ...strings(record.medications), ...strings(record.allergies),
     ...c.record.relatives.map(relative => `${relative.name} ${relative.relation}`),
   ].map(keywords).filter(words => words.size > 0);

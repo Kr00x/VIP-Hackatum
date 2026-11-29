@@ -429,10 +429,14 @@ export function createRealtimeConnection(): PatientConnection {
           session.pendingResponse ??= {};
           break;
         }
-        // Other Realtime errors use the same bus reporting as transcription failures.
-      case 'conversation.item.input_audio_transcription.failed':
         if (event.item_id) session.inputTurns.get(event.item_id)?.complete?.('');
         throw new Error(event.error?.message ?? 'Realtime service error');
+      case 'conversation.item.input_audio_transcription.failed':
+        // The side transcription could not read a bit of the student's audio (a cough, a breath, very short speech).
+        // The patient still heard the audio and answers it; only the text line is missing, so no on-screen error.
+        if (event.item_id) session.inputTurns.get(event.item_id)?.complete?.('');
+        console.warn('Student audio could not be transcribed', event.item_id, event.error?.message);
+        break;
     }
   }
 

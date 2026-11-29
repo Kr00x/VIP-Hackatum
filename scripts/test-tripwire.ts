@@ -159,6 +159,16 @@ try {
     'As an AI language model', "I'm ChatGPT", 'Ich bin ein Sprachmodell', 'As an AI',
   ]);
   assert.deepEqual(errors, []);
+
+  // OpenAI sometimes cannot transcribe a bit of the student's audio (a cough, a breath, very short speech). The patient
+  // still hears the audio and answers; only the text line is missing. That is not an error to show on screen.
+  const linesBefore = captions.length;
+  receive('input_audio_buffer.committed', { item_id: 'item_unclear' });
+  receive('conversation.item.input_audio_transcription.failed', {
+    item_id: 'item_unclear', error: { message: "Input transcription failed for item 'item_unclear'" },
+  });
+  assert.deepEqual(errors, [], 'a failed transcription is not shown as an error');
+  assert.equal(captions.length, linesBefore, 'and adds no empty student line');
 } finally {
   connection.stop();
   game.stop();

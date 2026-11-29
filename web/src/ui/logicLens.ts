@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 
-import { disclosureStyles, disclosureTopic, rung } from '../../../shared/disclosure';
-import type { AppEvents, CaseFact, CaseFile, Mood, PatientState } from '../../../shared/types';
+import { disclosureStyles, disclosureTopic, fullFactAvailable, type DisclosureMode } from '../../../shared/disclosure';
+import type { AppEvents, CaseFact, CaseFile, Health, Mood, PatientState } from '../../../shared/types';
 import { bus } from '../bus';
 import { tuning } from '../game/tuning';
 import { button, element } from './report';
+import { latencyLabel, latencyStats } from './voiceLatency';
 import './logicLens.css';
 
 type TrustChange = AppEvents['trust:change'];
@@ -13,12 +14,6 @@ const cautiousAt = 30; // shared/patientPrompt.ts, patientFeeling
 const openAt = 70;
 const recoveryMargin = 12; // game/index.ts, updateWithdrawal
 const historyLimit = 24;
-const feedLimit = 32;
-
-function excerpt(text: string, limit = 122): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length <= limit ? clean : clean.slice(0, limit - 1).trimEnd() + '…';
-}
 
 function stance(trust: number): string {
   return trust < cautiousAt ? 'Guarded' : trust < openAt ? 'Cautious' : 'Open';
@@ -36,9 +31,9 @@ function deltaLabel(delta: number): string {
   return delta < 0 ? `−${Math.abs(delta)}` : `+${delta}`;
 }
 
-function describeTrigger(change: TrustChange): { title: string; reason: string } {
+function describeTrigger(change: TrustChange, evidence?: string): { title: string; reason: string } {
   switch (change.trigger?.kind) {
-    case 'statement': return { title: `“${excerpt(change.trigger.text)}”`, reason: change.reason };
+    case 'statement': return { title: `“${evidence && change.trigger.text.includes(evidence) ? evidence : change.trigger.text}”`, reason: change.reason };
     case 'checklist': return { title: 'Checklist', reason: change.reason };
     case 'nonverbal': return { title: change.reason, reason: 'Nonverbal rule' };
     case 'interruption': return { title: change.reason, reason: 'Conversation timing' };
@@ -48,14 +43,16 @@ function describeTrigger(change: TrustChange): { title: string; reason: string }
 
 function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
   let state = initial;
-  let pendingTrust: TrustChange | undefined;
-  let pendingQuestion: string | undefined;
+  let toneEvidence: string | undefined;
+  let disclosure: DisclosureMode | undefined;
+  const recentTimes: number[] = [];
   const history = [initial.trust];
   const feed: HTMLLIElement[] = [];
   const styles = disclosureStyles(c);
   const groups = new Map<string, CaseFact[]>();
   const orderedFacts = [...c.facts].sort((a, b) => Number(a.disclose.type === 'on_ask') - Number(b.disclose.type === 'on_ask'));
   for (const fact of orderedFacts) {
+    if (styles.get(fact.id) === 'direct' && fact.disclose.type === 'on_ask') continue;
     const topic = disclosureTopic(fact);
     const group = groups.get(topic);
     if (group) group.push(fact);
@@ -78,6 +75,11 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
   panel.tabIndex = 0;
   panel.setAttribute('aria-labelledby', 'vip-lens-title');
   const title = element('h2', 'vip-lens-title', 'Patient logic');
+  const mode = element('p', 'vip-muted', 'Disclosure mode · connecting');
+  const latency = element('p', 'vip-muted', 'Voice timing · awaiting a spoken round');
+  const observer = element('p', 'vip-muted');
+  observer.setAttribute('role', 'status');
+  observer.hidden = true;
   title.id = 'vip-lens-title';
   const trust = element('section', 'vip-lens-trust');
   const trustHeading = element('div', 'vip-lens-heading');
@@ -109,8 +111,8 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
 
   const access = element('section', 'vip-lens-access');
   const facts = element('div', 'vip-lens-facts');
-  access.append(element('h3', '', 'Fact access'), facts);
-  panel.append(title, trust, decisions, access);
+  access.append(element('h3', '', 'Guarded facts'), facts);
+  panel.append(title, mode, latency, observer, trust, access, decisions);
   dock.append(toggle, panel);
 
   // Keep the overlay above the scene and below the room's top-right controls.
@@ -152,21 +154,24 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
         const isAllowed = allowed.has(fact.id);
         const chip = element('li', 'vip-chip vip-lens-chip');
         chip.dataset.tone = isAllowed && !state.withdrawn ? 'good' : 'neutral';
-        if (!isAllowed) {
+        if (state.revealedFactIds?.includes(fact.id)) {
+          chip.textContent = 'Said';
+        } else if (!isAllowed) {
           const gate = fact.disclose;
           chip.textContent = gate.type === 'trust' ? `Locked · trust ≥${gate.min}` : 'Locked · visitor must leave';
-        } else if (state.withdrawn) {
-          chip.textContent = 'Paused while withdrawn';
+        } else if (!disclosure) {
+          chip.textContent = 'Awaiting configuration';
+        } else if (styles.get(fact.id) === 'direct') {
+          chip.textContent = 'Unlocked · ready to share';
+        } else if (disclosure === 'meaning') {
+          chip.textContent = 'Model chooses stage · not yet said';
         } else {
           const probes = questionsAbout(fact, state);
-          const style = styles.get(fact.id);
-          const ladder = style === 'ladder' ? fact.ladder : undefined;
-          const stage = rung(fact, probes, false);
-          let content = fact.text;
-          if (ladder && stage < ladder.length) content = ladder[stage]?.trim() || 'More specific follow-up needed';
-          if (style === 'vague' && probes === 0) content = 'Vague until asked';
-          chip.textContent = `Available · ${excerpt(content)}`;
+          chip.textContent = fullFactAvailable(c, state, fact.id, disclosure) ? 'Full detail available · not yet said'
+            : probes === 0 ? 'First stage' : 'Second stage';
         }
+        if (entries.length > 1) chip.prepend(fact.id.replaceAll('_', ' ') + ' · ');
+        if (state.withdrawn && isAllowed && !state.revealedFactIds?.includes(fact.id)) chip.append(' · paused');
         chips.append(chip);
       }
       group.append(element('h4', '', topic.replace(/^your /, '').replace(/^./, letter => letter.toUpperCase())), chips);
@@ -174,42 +179,33 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
     }));
   }
 
-  function appendDecision(title: string, delta: number, reason: string, outcomes: string[]) {
+  function appendDecision(title: string, delta: number | undefined, reason: string) {
     const row = element('li', 'vip-lens-decision');
-    const deltaNode = element('strong', 'vip-lens-delta', deltaLabel(delta));
-    deltaNode.dataset.tone = delta > 0 ? 'good' : delta < 0 ? 'bad' : 'neutral';
     const effect = element('div', 'vip-lens-effect');
-    effect.append('→ ', deltaNode, ` · ${reason}`);
+    if (delta !== undefined) {
+      const deltaNode = element('strong', 'vip-lens-delta', deltaLabel(delta));
+      deltaNode.dataset.tone = delta > 0 ? 'good' : delta < 0 ? 'bad' : 'neutral';
+      effect.append(deltaNode, ' · ');
+    }
+    effect.append(reason);
     row.append(element('strong', 'vip-lens-trigger', title), effect);
-    if (outcomes.length) row.append(element('p', 'vip-lens-outcome', `→ ${outcomes.join(' · ')}`));
     feed.unshift(row);
-    if (feed.length > feedLimit) feed.pop();
+    if (!panel.hidden) render();
   }
 
   function update(next: PatientState) {
     if (next.phase === 'ended') return;
     const previous = state;
-    const change = pendingTrust?.value === next.trust && next.trust !== previous.trust ? pendingTrust : undefined;
-    const question = pendingQuestion;
-    pendingTrust = undefined;
-    pendingQuestion = undefined;
     state = next;
     const before = new Set(previous.allowedFactIds);
     const after = new Set(next.allowedFactIds);
     const unlocked = new Set<string>();
     const locked = new Set<string>();
-    const probed = new Set<string>();
     for (const [topic, entries] of groups) {
       for (const fact of entries) {
         const { id } = fact;
         if (after.has(id) && !before.has(id)) unlocked.add(topic);
         if (before.has(id) && !after.has(id)) locked.add(topic);
-        if (!after.has(id) || next.withdrawn) continue;
-        const previousCount = questionsAbout(fact, previous);
-        const nextCount = questionsAbout(fact, next);
-        const style = styles.get(id);
-        if ((style === 'vague' && previousCount === 0 && nextCount > 0) ||
-            (style === 'ladder' && rung(fact, previousCount, false) < rung(fact, nextCount, false))) probed.add(topic);
       }
     }
     const outcomes: string[] = [];
@@ -218,7 +214,6 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
       if (next.withdrawn) outcomes.push('Sharing paused while withdrawn');
     }
     if (locked.size) outcomes.push(`locked: ${[...locked].join(', ')}`);
-    if (probed.size) outcomes.push(`follow-up: ${[...probed].join(', ')}`);
     if (stance(previous.trust) !== stance(next.trust)) outcomes.push(stance(next.trust));
     if (previous.withdrawn !== next.withdrawn) outcomes.push(next.withdrawn ? 'Patient withdrew' : 'Patient re-engaged');
     if ((previous.mood ?? c.patient.baselineMood) !== (next.mood ?? c.patient.baselineMood)) {
@@ -229,16 +224,7 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
       history.push(next.trust);
       if (history.length > historyLimit) history.shift();
     }
-    if (change) {
-      const trigger = describeTrigger(change);
-      appendDecision(trigger.title, change.delta, trigger.reason, outcomes);
-    } else if (outcomes.length) {
-      const title = question && probed.size ? `“${excerpt(question)}”`
-        : unlocked.size ? 'No visitor is present'
-        : locked.size ? 'A visitor is present'
-        : 'Patient state changed';
-      appendDecision(title, 0, 'Trust unchanged', outcomes);
-    }
+    if (outcomes.length) appendDecision('Patient state changed', undefined, outcomes.join(' · '));
     if (!panel.hidden) render();
   }
 
@@ -254,25 +240,77 @@ function createLens(host: HTMLElement, c: CaseFile, initial: PatientState) {
     dock,
     handleShortcut,
     update,
-    onTrust(change: TrustChange) { pendingTrust = change; },
-    onQuestion(text: string) { pendingQuestion = text; },
+    onTrust(change: TrustChange) {
+      const trigger = describeTrigger(change, toneEvidence);
+      appendDecision(trigger.title, change.delta, trigger.reason);
+    },
+    onTool(call: AppEvents['patient:tool']) {
+      if (call.name === 'student_tone') {
+        toneEvidence = call.args.evidence;
+        queueMicrotask(() => { toneEvidence = undefined; });
+      }
+      if (call.name === 'student_probe') {
+        const topics = c.facts.filter(f => call.args.factIds.includes(f.id)).map(f => disclosureTopic(f).replace(/^your /, ''));
+        if (topics.length) appendDecision('Asked about ' + [...new Set(topics)].join(', '), undefined,
+          call.args.pressed ? 'Pressed for detail' : 'Follow-up question');
+      }
+    },
+    configure(config: AppEvents['patient:configuration']) {
+      disclosure = config.scripted ? 'keywords' : config.disclosure;
+      mode.textContent = 'Disclosure mode · ' + disclosure + (config.scripted ? ' (scripted patient)' : '');
+      if (!panel.hidden) render();
+    },
+    onTime(ms: number) {
+      if (!Number.isFinite(ms) || ms < 0) return;
+      recentTimes.push(ms);
+      if (recentTimes.length > 5) recentTimes.shift();
+      const times = latencyStats(recentTimes)!;
+      latency.textContent = `Median ${times.median} ms · last ${times.count} ${times.count === 1 ? 'round' : 'rounds'} · ${latencyLabel}`;
+    },
+    observerFailed() {
+      observer.textContent = 'Observer health · a new assessment failure was reported.';
+      observer.hidden = false;
+    },
   };
 }
 
 export function mountLogicLens(host: HTMLElement): void {
   let lens: ReturnType<typeof createLens> | undefined;
+  let polling: AbortController | undefined;
+  let timer = 0;
   const reset = () => {
     lens?.dock.remove();
     lens = undefined;
+    polling?.abort();
+    window.clearTimeout(timer);
   };
   bus.on('logic:start', ({ caseFile, state }) => {
     reset();
     lens = createLens(host, caseFile, state);
+    polling = new AbortController();
+    const { signal } = polling;
+    let previous: number | undefined;
+    async function checkObserver() {
+      try {
+        const response = await fetch('/api/health', { signal });
+        if (response.ok) {
+          const failed = ((await response.json()) as Health).observer?.failed;
+          if (!signal.aborted && failed !== undefined) {
+            if (previous !== undefined && failed > previous) lens?.observerFailed();
+            previous = failed;
+          }
+        }
+      } catch { /* An unreachable health endpoint has no observer count to compare. */ }
+      if (!signal.aborted) timer = window.setTimeout(checkObserver, 5000);
+    }
+    void checkObserver();
   });
   bus.on('session:start', ({ mode }) => { if (mode === 'test') reset(); });
   bus.on('session:end', reset);
   bus.on('trust:change', change => lens?.onTrust(change));
-  bus.on('logic:question', ({ text }) => lens?.onQuestion(text));
+  bus.on('patient:tool', call => lens?.onTool(call));
+  bus.on('patient:configuration', config => lens?.configure(config));
+  bus.on('voice:latency', ({ ms }) => lens?.onTime(ms));
   bus.on('patient:state', state => lens?.update(state));
   document.addEventListener('keydown', event => lens?.handleShortcut(event));
 }

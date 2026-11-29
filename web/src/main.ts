@@ -6,9 +6,12 @@ import { createVision } from './vision';
 import { createGame } from './game';
 import { createIdentity } from './game/identity';
 import { mountUI } from './ui';
+import { clock, stationSeconds } from './ui/timeLimit';
+import { heuristicReport } from '../../server/report';
+import { compareNote, noteFromFacts } from '../../server/note';
 import { mountLogicLens } from './ui/logicLens';
 import { createRealtimeConnection, createTextConnection, type PatientConnection } from './voice';
-import type { AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
+import type { AppEvents, AppMode, CaseFile, CaseSummary, Health, Report, SessionLog, Setting, TranscriptTurn } from '../../shared/types';
 import type { NoteResponse } from '../../shared/note';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -25,12 +28,14 @@ const game = createGame();
 
 let conn: PatientConnection | null = null;
 let identity: ReturnType<typeof createIdentity> | undefined;
-let current: { caseFile: CaseFile; mode: AppMode; setting: Setting } | null = null;
+let current: { caseFile: CaseFile; mode: AppMode; setting: Setting; limitSeconds: number } | null = null;
 let ended = true;
 let lastNote = '';
 let lastPatientText = '';
 let pulseTimer = 0;
 let voiceMode = false;
+let voiceState: AppEvents['voice:status']['state'] = 'closed';
+bus.on('voice:status', ({ state }) => { voiceState = state; });
 let patientEntered = false;
 let patientArrived: Promise<void> | null = null;
 let history: TranscriptTurn[] = [];
@@ -48,7 +53,12 @@ const ui = mountUI($('ui'), {
   listCases: () => getJson<CaseSummary[]>('/api/cases'),
   loadCase: (id) => getJson<CaseFile>(`/api/cases/${encodeURIComponent(id)}`),
   onStart: (o) => void startSession(o),
-  onEnd: () => void endSession('user'),
+  onEnd: reason => void endSession(reason),
+  onRecoverVoice: useVoice => {
+    if (ended || switching || voiceState !== 'closed') return;
+    voiceMode = useVoice;
+    void replaceConnection();
+  },
   onStudentText: (text) => {
     if (!conn) return;
     conn.sendStudentText(text).catch((err) => bus.emit('error', { message: `Could not send: ${err?.message ?? err}` }));
@@ -65,8 +75,8 @@ const ui = mountUI($('ui'), {
 });
 mountLogicLens($('ui'));
 
-function postJson<T>(url: string, body: unknown): Promise<T> {
-  return getJson<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return getJson<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
 }
 
 async function startSession(o: {
@@ -87,7 +97,8 @@ async function startSession(o: {
   heardBy = [];
   switching = null;
   pendingNotes = [];
-  current = { caseFile: o.caseFile, mode: o.mode, setting: o.setting };
+  const limitSeconds = stationSeconds(o.caseFile, location.search);
+  current = { caseFile: o.caseFile, mode: o.mode, setting: o.setting, limitSeconds };
 
   ui.showLoading('Preparing the room…');
   await sceneReady;
@@ -101,7 +112,7 @@ async function startSession(o: {
   scene.setHeartRate(restingPulse);
   identity?.dispose();
   identity = createIdentity(o.caseFile);
-  ui.showEncounter(o.caseFile, o.mode, o.setting);
+  ui.showEncounter(o.caseFile, o.mode, o.setting, limitSeconds);
 
   vision.setSetting(o.setting);
   vision
@@ -116,41 +127,43 @@ async function startSession(o: {
   bus.emit('session:start', { caseFile: o.caseFile, mode: o.mode, setting: o.setting, voice: o.voice });
   scene.setActiveSpeaker(game.getState().persona ?? 'patient');
 
-  await connect(o.caseFile);
+  await replaceConnection(false);
 }
 
 /** (Re)start the voice/text model as the current persona. Falls back to text when voice fails. */
 async function connect(c: CaseFile, withHistory = false) {
   const state = game.getState();
+  // The prompt accepts the last 24 witnessed turns. The full encounter stays in the game log.
   const opts = withHistory ? { history: witnessed(state.persona ?? 'patient').slice(-24) } : undefined;
-  conn = voiceMode ? createRealtimeConnection() : createTextConnection();
-  conn.onRemoteAudio = (stream) => scene.attachRemoteAudio(stream);
+  const connection = voiceMode ? createRealtimeConnection() : createTextConnection();
+  conn = connection;
+  connection.onRemoteAudio = (stream) => scene.attachRemoteAudio(stream);
   try {
-    await conn.start(c, state, opts);
-  } catch (err: any) {
-    console.error('[vip] voice start failed', err);
-    if (voiceMode) {
+    await connection.start(c, state, opts);
+  } catch (err) {
+    if (ended || conn !== connection) return;
+    connection.stop();
+    const detail = err instanceof Error ? err.message : String(err);
+    if (voiceMode && !withHistory) {
       voiceMode = false;
-      bus.emit('error', { message: `Voice failed (${err?.message ?? err}). Switched to text mode.` });
-      conn.stop();
-      conn = createTextConnection();
-      await conn.start(c, game.getState(), opts).catch((e) => bus.emit('error', { message: String(e) }));
-    }
+      bus.emit('error', { message: `Voice failed (${detail}). Switched to text mode.` });
+      await connect(c, true);
+    } else bus.emit('voice:status', { state: 'closed', detail });
   }
 }
 
-async function switchPersona(persona: string) {
+async function replaceConnection(withHistory = true) {
   if (!current || ended) return;
-  scene.setActiveSpeaker(persona);
   const run = (async () => {
     conn?.stop();
     conn = null;
-    await connect(current!.caseFile, true);
+    await connect(current!.caseFile, withHistory);
   })();
   switching = run;
-  await run.catch((err) => bus.emit('error', { message: `Could not switch speaker: ${err?.message ?? err}` }));
+  await run;
   if (switching !== run) return;
   switching = null;
+  if (ended || voiceState === 'closed') return;
   const notes = pendingNotes;
   pendingNotes = [];
   for (const n of notes) conn?.injectEvent(n.text, n.respond);
@@ -164,52 +177,47 @@ function stressPulse() {
   pulseTimer = window.setTimeout(() => scene.setHeartRate(restingPulse), 60_000);
 }
 
-async function endSession(reason: 'user' | 'error') {
+async function endSession(reason: 'student' | 'time_limit') {
   if (ended || !current) return;
   ended = true;
+  vision.stop();
   identity?.dispose();
   identity = undefined;
-  conn?.stop();
+  // Let the last spoken sentence and its observation arrive (at most 2.5 s, microphone already off) before closing.
+  const closing = conn;
   conn = null;
-  const log: SessionLog = game.stop();
-  bus.emit('session:end', { reason });
   ui.showLoading('Writing your feedback…');
-  // Final clinical note for the report's "note vs case file" section (both modes).
-  try {
-    const revealedFactIds = log.tools.flatMap(({ call }) => call.name === 'reveal_fact' ? [call.args.factId] : []);
-    log.note = (await postJson<NoteResponse>('/api/note', { caseId: log.caseId, transcript: log.transcript, revealedFactIds })).note;
-  } catch (err) {
-    console.warn('[vip] note failed', err);
-  }
+  await closing?.finish().catch(() => closing.stop());
+  const log: SessionLog = game.stop();
+  log.endedBy = reason;
+  const { caseFile, limitSeconds } = current;
+  bus.emit('session:end', { reason: reason === 'student' ? 'user' : reason });
+  ui.showLoading('Writing your feedback…');
+  const revealedFactIds = log.tools.flatMap(({ call }) => call.name === 'reveal_fact' ? [call.args.factId] : []);
+  const deadline = new AbortController();
+  const timeout = window.setTimeout(() => deadline.abort(), 20_000);
   let report: Report;
   try {
-    report = await getJson<Report>('/api/report', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(log),
-    });
+    try {
+      log.note = (await postJson<NoteResponse>('/api/note', {
+        caseId: log.caseId, transcript: log.transcript, revealedFactIds,
+      }, deadline.signal)).note;
+    } catch (err) {
+      deadline.signal.throwIfAborted();
+      log.note = noteFromFacts(caseFile, log.transcript, revealedFactIds);
+      console.warn('[vip] note failed', err);
+    }
+    report = await postJson<Report>('/api/report', log, deadline.signal);
   } catch (err) {
-    console.error('[vip] report failed', err);
-    report = fallbackReport(log, current.caseFile);
+    if (!deadline.signal.aborted) console.warn('[vip] report failed', err);
+    report = heuristicReport(caseFile, log);
+    report.noteCheck = compareNote(caseFile, log.note ?? noteFromFacts(caseFile, log.transcript, revealedFactIds));
+  } finally {
+    window.clearTimeout(timeout);
   }
   bus.emit('report:ready', report);
-  ui.showReport(report);
-}
-
-function fallbackReport(log: SessionLog, c: CaseFile): Report {
-  const revealed = new Set(log.tools.filter((x) => x.call.name === 'reveal_fact').map((x) => (x.call.args as any).factId));
-  return {
-    caseId: c.id,
-    generatedBy: 'heuristic',
-    score: { total: 0, history: 0, nonverbal: 0, cues: 0, empathy: 0 },
-    facts: c.facts.map((f) => ({ id: f.id, text: f.text, critical: !!f.critical, uncovered: revealed.has(f.id) })),
-    cues: [],
-    nonverbal: [],
-    trustCurve: log.trust.map((x) => ({ t: x.t, value: x.value })),
-    strengths: [],
-    improvements: ['The report service was unavailable – this is a minimal offline report.'],
-    diagnosis: c.diagnosis,
-  };
+  ui.showReport(report, { startedAt: log.startedAt, voiceLatencyMs: log.voiceLatencyMs,
+    expiredLimit: reason === 'time_limit' ? clock(limitSeconds) : undefined });
 }
 
 // ───────────── bus routing ─────────────
@@ -276,7 +284,7 @@ bus.on('encounter:phase', ({ phase, location, relativesPresent }) => {
 
 function deliverNote(text: string, respond: boolean) {
   if (!current || ended) return;
-  if (switching || !conn) pendingNotes.push({ text, respond });
+  if (switching || !conn || voiceState === 'closed') pendingNotes.push({ text, respond });
   else conn.injectEvent(text, respond);
 }
 
@@ -293,7 +301,11 @@ bus.on('director:note', ({ text, respond }) => {
   deliverNote(text, respond);
 });
 
-bus.on('persona:switch', ({ persona }) => void switchPersona(persona));
+bus.on('persona:switch', ({ persona }) => {
+  if (ended) return;
+  scene.setActiveSpeaker(persona);
+  if (voiceState !== 'closed') void replaceConnection();
+});
 
 bus.on('patient:speaking', ({ speaking }) => scene.setSpeaking(speaking, conn?.kind === 'text' ? lastPatientText : undefined));
 

@@ -1,8 +1,10 @@
 // Tiny typed event bus shared by all browser modules.
-import type { AppEvents as SharedAppEvents } from '../../shared/types';
+import type { AppEvents as SharedAppEvents, SessionLog } from '../../shared/types';
 
-type AppEvents = SharedAppEvents & {
+type AppEvents = Omit<SharedAppEvents, 'session:end'> & {
+  'session:end': { reason: SharedAppEvents['session:end']['reason'] | 'time_limit' };
   'identity:known': { id: string };
+  'patient:character-break': SessionLog['characterBreaks'][number];
 };
 
 type Handler<T> = (payload: T) => void;

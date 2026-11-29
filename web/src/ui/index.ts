@@ -3,7 +3,8 @@
 import type { AppMode, CaseFile, CaseSummary, Health, Phase, Report, Setting, StudentAction } from '../../../shared/types';
 import { encounterOf, relativeById, startOf } from '../../../shared/encounter';
 import { bus } from '../bus';
-import { button, element, renderReport, textList } from './report';
+import { button, element, renderReport, textList, type ReportContext } from './report';
+import { startStationClock } from './timeLimit';
 import { createLetterTool } from './letterTool';
 import { createNotePanel } from './notePanel';
 import { createHintSound, createMistakeBeep } from './hintSound';
@@ -11,12 +12,15 @@ import { createChecklistPanel } from './checklistPanel';
 import type { NoteRequest, NoteResponse } from '../../../shared/note';
 import './ui.css';
 import { installFeel } from './feel';
+import { createCredits } from './credits';
+import { voiceControls } from './voiceControls';
 
 export interface UIDeps {
   listCases(): Promise<CaseSummary[]>;
   loadCase(id: string): Promise<CaseFile>;
   onStart(o: { caseFile: CaseFile; mode: AppMode; setting: Setting; voice: boolean; visionSource: 'camera' | 'keyboard' }): void;
-  onEnd(): void;
+  onEnd(reason: 'student' | 'time_limit'): void;
+  onRecoverVoice(voice: boolean): void;
   onStudentText(text: string): void;
   getNote(r: NoteRequest): Promise<NoteResponse>; // live clinical note (training panel)
   generateCase(letter: string): Promise<{ id: string }>; // letter -> new case (start screen)
@@ -24,19 +28,28 @@ export interface UIDeps {
 
 export interface UIController {
   showStart(health: Health): void;
-  showEncounter(c: CaseFile, mode: AppMode, setting: Setting): void;
+  showEncounter(c: CaseFile, mode: AppMode, setting: Setting, limitSeconds: number): void;
   showLoading(text: string): void;
-  showReport(r: Report): void;
+  showReport(r: Report, context: ReportContext): void;
 }
 
 const settingLabels: Record<Setting, string> = { desk: 'Consultation desk', bed: 'Hospital bedside' };
+const caseOrder = ['stroke-truck-driver', 'stroke-son-hallway', 'tia-teacher-anxious', 'hannah-collins', 'claire-donnelly', 'gregory-hale'];
+const pairLabels: Record<string, string> = {
+  'stroke-truck-driver': 'Frank Miller · Scenario 1 of 2',
+  'stroke-son-hallway': 'Frank Miller · Scenario 2 of 2',
+  'hannah-collins': 'Same diagnosis · different person',
+  'claire-donnelly': 'Same diagnosis · different person',
+};
 
 function caseSourceBadge(source: CaseFile['source']): HTMLElement | string {
+  if (source?.kind === 'authored') return 'Written by the team';
+  if (source?.kind === 'generated') return 'Generated from examiner input';
   if (source?.kind === 'synthetic_letter') return 'Synthetic letter (GraSCCo)';
   if (source?.kind !== 'published_case_report') return '';
 
   const pmid = /^(?:PMID\s+)?(\d+)$/i.exec(source.id?.trim() ?? '')?.[1];
-  const text = `From a published case report${pmid ? ` (PMID ${pmid})` : ''}`;
+  const text = `Published case report${pmid ? ` · PMID\u00a0${pmid}` : ''}`;
   const url = pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : source.url;
   if (!url || !/^https?:\/\//i.test(url)) return text;
   const link = element('a', '', text);
@@ -160,7 +173,10 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const next = element('button', 'vip-primary', 'Review scenario');
     next.type = 'submit';
     next.disabled = true;
-    fields.append(caseGroup, mode.group, next);
+    const about = createCredits();
+    const actions = element('div', 'vip-actions');
+    actions.append(next, about.open);
+    fields.append(caseGroup, mode.group, actions);
     form.append(fields);
     const letter = createLetterTool({
       enabled: health.textModel !== 'mock',
@@ -168,23 +184,16 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       onCreated: id => { void listCases(id); },
     });
     content.append(heading, form, letter);
-    page.append(content);
+    page.append(content, about.panel);
     const signal = show(page);
     let selected: CaseSummary | undefined;
-    let selectedCase: Promise<CaseFile> | undefined;
-    let selectedBadge: HTMLElement | undefined;
-
-    function selectCase(summary: CaseSummary, badge: HTMLElement) {
-      selectedBadge?.replaceChildren();
-      selectedBadge = badge;
-      selected = summary;
-      const request = deps.loadCase(summary.id);
-      selectedCase = request;
-      void request.then(caseFile => {
-        if (!signal.aborted && selectedCase === request) badge.replaceChildren(caseSourceBadge(caseFile.source));
-      }, () => {
-        if (selectedCase === request) selectedCase = undefined;
-      });
+    const files = new Map<string, Promise<CaseFile>>();
+    function caseFileFor(id: string) {
+      const cached = files.get(id);
+      if (cached) return cached;
+      const request = deps.loadCase(id);
+      files.set(id, request);
+      void request.catch(() => files.delete(id));
       return request;
     }
 
@@ -195,7 +204,8 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         const cases = await deps.listCases();
         if (signal.aborted) return;
         caseCards.replaceChildren();
-        selectedCase = undefined;
+        const priority = (id: string) => caseOrder.includes(id) ? caseOrder.indexOf(id) : caseOrder.length;
+        cases.sort((a, b) => priority(a.id) - priority(b.id) || a.title.localeCompare(b.title, 'en'));
         selected = cases.find(summary => summary.id === preferredId) ?? cases[0];
         if (!selected) {
           caseStatus.textContent = 'No cases available.';
@@ -211,14 +221,17 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
           input.name = 'vip-case';
           input.value = summary.id;
           input.checked = summary === selected;
-          input.addEventListener('change', () => selectCase(summary, badge));
+          input.addEventListener('change', () => { selected = summary; });
           const description = element('span');
           description.append(element('strong', '', summary.title),
             element('span', 'vip-muted', `${summary.patientName}, ${summary.age} · ${settingLabels[summary.setting]}`));
+          if (pairLabels[summary.id]) description.append(element('small', 'vip-case-pair', pairLabels[summary.id]));
+          option.dataset.case = summary.id;
           card.append(input, description);
           option.append(card, badge);
           caseCards.append(option);
-          if (input.checked) selectCase(summary, badge);
+          void caseFileFor(summary.id).then(file => badge.replaceChildren(caseSourceBadge(file.source)),
+            () => { badge.textContent = 'Source unavailable'; });
         }
         caseStatus.textContent = '';
         next.disabled = false;
@@ -235,13 +248,13 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (!selected || !selectedBadge || fields.disabled) return;
+      if (!selected || fields.disabled) return;
       const options = { mode: mode.value(), voice: health.openai, visionSource: 'camera' as const };
       fields.disabled = true;
       status.textContent = '';
       next.textContent = 'Loading scenario…';
       try {
-        const caseFile = await (selectedCase ?? selectCase(selected, selectedBadge));
+        const caseFile = await caseFileFor(selected.id);
         if (signal.aborted) return;
         const scenario = element('section', 'vip-scenario');
         const title = element('h2', '', caseFile.title);
@@ -315,7 +328,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     });
   }
 
-  function showEncounter(c: CaseFile, mode: AppMode, setting: Setting) {
+  function showEncounter(c: CaseFile, mode: AppMode, setting: Setting, limitSeconds: number) {
     const trainingMode = mode === 'training';
     const hud = element('div', trainingMode ? 'vip-hud' : 'vip-hud vip-hud-test');
     const top = element('header', 'vip-hud-top');
@@ -328,19 +341,23 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     const example = element('p', 'vip-muted vip-example');
     orientation.append(situation, example);
     const timer = element('strong', 'vip-panel vip-timer');
-    if (trainingMode) left.append(timer);
+    left.append(timer);
     top.append(left);
     if (trainingMode) top.append(orientation);
     top.append(right);
     hud.append(top, bottom);
     const signal = show(hud);
+    const mic = voiceControls(deps.onRecoverVoice);
+    left.append(mic.controls, mic.recovery);
     left.append(status);
     const record = recordPanel(c, signal);
-    const end = button('End encounter', () => {
+    const end = button('End encounter', () => finish('student'));
+    function finish(reason: 'student' | 'time_limit') {
+      if (end.disabled) return;
       end.disabled = true;
       record.close();
-      if (!run(() => deps.onEnd(), 'Could not end the encounter.')) end.disabled = false;
-    });
+      if (!run(() => deps.onEnd(reason), 'Could not end the encounter.')) end.disabled = false;
+    }
     end.dataset.variant = 'danger';
     const topActions = element('div', 'vip-actions');
     topActions.append(record.toggle, end);
@@ -378,6 +395,7 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
     let present = initial.relativesPresent;
     let waiting: string[] = [];
     let voice = lastHealth.openai;
+    let disconnectDetail: string | undefined;
     let knocked = false;
     let disinfected = false;
     let keyboard = false;
@@ -497,25 +515,22 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
 
     drawSituation();
     drawActions();
-    const startedAt = Date.now();
-    const limitSeconds = (encounterOf(c).timeLimitMin ?? 10) * 60;
-    const clock = (seconds: number) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-    function updateTimer() {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      timer.textContent = clock(elapsed) + ' / ' + clock(limitSeconds);
-      timer.classList.toggle('vip-timer-warn', limitSeconds - elapsed <= 120);
-    }
-    if (trainingMode) updateTimer();
-    const timerId = trainingMode ? window.setInterval(updateTimer, 1000) : 0;
     const subscriptions = [
       bus.on('session:start', session => {
+        startStationClock(timer, mode, limitSeconds, signal, finish);
         voice = session.voice;
         drawSituation();
       }),
-      bus.on('error', ({ message }) => {
-        if (!message.endsWith('Switched to text mode.')) return;
-        voice = false;
+      bus.on('voice:status', next => {
+        mic.update(next);
+        disconnectDetail = next.state === 'closed' ? next.detail : undefined;
+        voice = next.state === 'live';
+        input.disabled = send.disabled = !['live', 'text', 'muted'].includes(next.state);
         drawSituation();
+      }),
+      bus.on('error', ({ message }) => {
+        // The recovery panel already displays this transport failure.
+        if (disconnectDetail && message.endsWith(disconnectDetail)) status.textContent = '';
       }),
       bus.on('encounter:phase', ({ phase: next, relativesPresent, waitingOutside }) => {
         if (next === 'outside_door' && phase !== next) knocked = false;
@@ -539,6 +554,11 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
         return;
       }
       if (!shortcutAllowed(event)) return;
+      if (event.key.toLowerCase() === 'm' && !mic.mute.disabled) {
+        event.preventDefault();
+        mic.mute.click();
+        return;
+      }
       const control = controls.find(item => item.key.toLowerCase() === event.key.toLowerCase());
       if (!control) return;
       event.preventDefault();
@@ -702,7 +722,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       window.clearTimeout(orientationTimer);
       window.clearTimeout(captionTimer);
       window.clearTimeout(quizTimer);
-      window.clearInterval(timerId);
       quiz?.close();
     }, { once: true });
   }
@@ -717,6 +736,6 @@ export function mountUI(root: HTMLElement, deps: UIDeps): UIController {
       screen.append(message);
       show(screen);
     },
-    showReport(report) { show(renderReport(report, () => showStart(lastHealth))); },
+    showReport(report, context) { show(renderReport(report, () => showStart(lastHealth), context)); },
   };
 }

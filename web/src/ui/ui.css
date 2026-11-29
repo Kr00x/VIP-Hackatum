@@ -268,6 +268,7 @@
 }
 
 #ui .vip-setup { width: min(100%, 940px); }
+#ui .vip-setup h1[tabindex="-1"]:focus { box-shadow: none; }
 #ui .vip-setup-form, #ui .vip-scenario { width: 100%; }
 #ui fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 #ui legend {
@@ -300,6 +301,22 @@
   text-overflow: ellipsis;
 }
 #ui .vip-case-source a { color: inherit; text-underline-offset: .15em; }
+#ui .vip-case-source { white-space: normal; color: var(--vip-text-dim); }
+#ui .vip-case-pair { font-size: var(--vip-fs-xs); color: var(--vip-text-dim); }
+#ui .vip-case-option[data-case="hannah-collins"] { grid-column-start: 1; }
+#ui .vip-credits:not([open]) { display: none; }
+#ui .vip-credits-heading, #ui .vip-voice-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--vip-space-2);
+}
+#ui .vip-credits-heading { justify-content: space-between; margin-bottom: var(--vip-space-3); }
+#ui .vip-credits-group {
+  padding-block: var(--vip-space-3); border-bottom: 1px solid var(--vip-line);
+}
+#ui .vip-credits-group summary { cursor: pointer; font-weight: 700; }
+#ui .vip-credit { margin-top: var(--vip-space-3); font-size: var(--vip-fs-sm); }
+#ui .vip-credit a { color: var(--vip-accent); text-underline-offset: .15em; }
+#ui .vip-voice-recovery { display: grid; gap: var(--vip-space-2); font-size: var(--vip-fs-sm); }
+#ui .vip-voice-controls .vip-chip { background: var(--vip-surface-2); }
 #ui .vip-case-card {
   display: flex;
   align-items: flex-start;
@@ -479,6 +496,10 @@ body:has(#ui > .vip-hud-test) #vision-preview { visibility: hidden; }
 }
 #ui .vip-timer-warn { color: var(--vip-warn); }
 #ui .vip-timer-warn::after { background: var(--vip-warn); box-shadow: 0 0 10px var(--vip-warn); }
+#ui .vip-timer-over { color: var(--vip-bad); }
+#ui .vip-timer-over::after { background: var(--vip-bad); box-shadow: 0 0 10px var(--vip-bad); }
+#ui .vip-hint.vip-time-limit { box-shadow: inset 3px 0 0 var(--vip-bad); }
+#ui .vip-time-limit > :last-child { display: inline-block; margin-top: 6px; }
 #ui .vip-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #ui .vip-hud-right .vip-actions { justify-content: end; }
 #ui .vip-record {

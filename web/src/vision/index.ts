@@ -7,15 +7,13 @@ import { loadPose, readPose } from './pose';
 import { createPreview } from './preview';
 import { createModeTracker, createSignalTracker, emptyState, trackingMode } from './signals';
 import { visionThresholds as config } from './thresholds';
+import { modelAssets, preferLocal, wasmSource } from './assets';
 
 export interface VisionController {
   start(opts: { source: 'camera' | 'video' | 'keyboard'; videoUrl?: string; preview?: HTMLElement }): Promise<void>;
   setSetting(setting: Setting): void;
   stop(): void;
 }
-
-// Pinned to the installed @mediapipe/tasks-vision version.
-const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm';
 
 type FaceReading = ReturnType<ReturnType<typeof createFaceTracker>['sample']>;
 type PoseReading = ReturnType<typeof readPose>;
@@ -140,16 +138,22 @@ function createSession(opts: Parameters<VisionController['start']>[0], getSettin
       await element.play();
       if (video !== element) return;
 
-      const wasm = await FilesetResolver.forVisionTasks(WASM_URL);
+      const wasm = await FilesetResolver.forVisionTasks(wasmSource);
+      const [loader, binary, facePath, posePath] = await Promise.all([
+        preferLocal(wasm.wasmLoaderPath), preferLocal(wasm.wasmBinaryPath),
+        preferLocal(modelAssets.face), preferLocal(modelAssets.pose),
+      ]);
+      wasm.wasmLoaderPath = loader;
+      wasm.wasmBinaryPath = binary;
       if (video !== element) return;
-      const loadedFace = await withCpuFallback((delegate) => loadFace(wasm, delegate));
+      const loadedFace = await withCpuFallback((delegate) => loadFace(wasm, delegate, facePath));
       if (video !== element) {
         closeModel(loadedFace);
         return;
       }
       faceModel = loadedFace;
 
-      const loadedPose = await withCpuFallback((delegate) => loadPose(wasm, delegate));
+      const loadedPose = await withCpuFallback((delegate) => loadPose(wasm, delegate, posePath));
       if (video !== element) {
         closeModel(loadedPose);
         return;

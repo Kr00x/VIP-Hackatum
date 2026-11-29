@@ -2,11 +2,11 @@ import { PoseLandmarker, type FilesetResolver, type NormalizedLandmark } from '@
 import type { Posture, Zone } from '../../../shared/types';
 import { visionThresholds as config } from './thresholds';
 
-export function loadPose(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, delegate: 'GPU' | 'CPU') {
+export function loadPose(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, delegate: 'GPU' | 'CPU', modelAssetPath: string) {
   return PoseLandmarker.createFromOptions(wasm, {
     baseOptions: {
       delegate,
-      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+      modelAssetPath,
     },
     runningMode: 'VIDEO',
     numPoses: 1,

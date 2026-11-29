@@ -1,11 +1,11 @@
 import { FaceLandmarker, type FaceLandmarkerResult, type FilesetResolver } from '@mediapipe/tasks-vision';
 import { visionThresholds as config } from './thresholds';
 
-export function loadFace(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, delegate: 'GPU' | 'CPU') {
+export function loadFace(wasm: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>, delegate: 'GPU' | 'CPU', modelAssetPath: string) {
   return FaceLandmarker.createFromOptions(wasm, {
     baseOptions: {
       delegate,
-      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+      modelAssetPath,
     },
     runningMode: 'VIDEO',
     numFaces: 1,

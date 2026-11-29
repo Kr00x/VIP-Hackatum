@@ -183,6 +183,14 @@
 
 #ui .vip-lens-chip[data-tone="good"] { color: var(--vip-good, #4ade80); }
 
+#ui .vip-panel.vip-lens-panel { gap: var(--vip-space-2); }
+#ui .vip-lens-fact-group {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: center;
+}
+#ui .vip-lens-fact-group h4 { font-weight: 500; }
+#ui .vip-lens-chart { block-size: var(--vip-space-6); }
+
 @media (max-width: 700px) {
   #ui .vip-panel.vip-lens-panel { max-block-size: min(60dvh, calc(100dvh - 13rem)); }
 }

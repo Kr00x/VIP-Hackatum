@@ -44,7 +44,7 @@ Set the keys and backends you want in `.env` or in the shell (see configuration 
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. Without an OpenAI key, the app uses its scripted patient and text mode. Without a camera, the keyboard simulation
+Wait for `VIP server listening` in the terminal, then open <http://127.0.0.1:5173>. Without an OpenAI key, the app uses its scripted patient and text mode. Without a camera, the keyboard simulation
 starts by itself. If PowerShell refuses to run `npm`, use `npm.cmd`.
 
 To run a second copy at the same time, set both ports in the shell: `$env:VITE_PORT = "5174"; $env:PORT = "8788"; npm run dev`.

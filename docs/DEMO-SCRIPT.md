@@ -8,10 +8,12 @@ Two people: **A** talks to the patient, **B** explains and operates the keys. Ba
       `$env:OPENAI_NOISE_REDUCTION = "far_field"` before the start.
 - [ ] **Chrome**, laptop on mains power. Allow microphone and camera for `127.0.0.1` once. Without a camera the keyboard simulation starts by itself.
 - [ ] **Node 24** (`node --version`), `npm ci`, `npm run fetch-models` (webcam models from disk).
-- [ ] **Key** in the shell or in `.env`; then `npm run dev` and open <http://127.0.0.1:5173>.
+- [ ] **Key** in the shell or in `.env`; then `npm run dev`, wait for `VIP server listening` in the terminal and open <http://127.0.0.1:5173>.
+      If the start screen says "Could not load the case list", press *Retry*.
+- [ ] **Credit** on the OpenAI account behind the key. `/api/health` does not show the balance: with none left the page looks ready and the encounter starts in *Text mode* with the notice "the OpenAI account has no credits left".
 - [ ] **Models:** <http://127.0.0.1:8787/api/health> shows `"openai":true`, `"disclosure":"observer"` and three text models. A `gpt-5.4-mini` there means
       the key may not use the default model; the demo still works.
-- [ ] **Test run** on the demo laptop, in the room: one question to Frank, badge *Voice live*, sound audible, `L` opens the logic view.
+- [ ] **Test run** on the demo laptop, in the room: one question to Frank, the badge at the top left shows *Voice live* (not *Text mode*), sound audible, `L` opens the logic view.
 - [ ] **Second window** with [PATIENT-EVAL.md](PATIENT-EVAL.md) open at the table *Comparison*.
 - [ ] **Backup video** on the desktop: an automated recording is in `docs/media/demo-voice.mp4`; record your own with a real voice on the demo laptop if you can. The event's API keys are capped: do not leave an encounter open while waiting.
 - [ ] Start screen visible, first card selected (*Frank Miller · Scenario 1 of 2*), **Training**. Press `M` whenever nobody is speaking to the patient.
@@ -50,7 +52,7 @@ Both start at trust 47, so the miscarriage, the drugs and the family illnesses a
 
 Show the table in [PATIENT-EVAL.md](PATIENT-EVAL.md). B says:
 
-- "We ran the same fixed questions against the speaking model, for the team's state and for this branch, three times each."
+- "We asked the real speaking model the same fixed questions, in text instead of audio, for the team's state and for this branch, three times each."
 - "Truth by the third question: team 65/162<!-- EVAL:truth-by-q3-team -->, this branch 152/162<!-- EVAL:truth-by-q3-observer -->. Truth already in the first answer, where
   zero is right: team 14/216<!-- EVAL:truth-on-q1-team -->, this branch 0/216<!-- EVAL:truth-on-q1-observer -->."
 - "Contradictions on a repeated question in long interviews: 0/150<!-- EVAL:repeat-contradiction-observer -->. A blind judge told Hannah and Claire apart in
